@@ -2,15 +2,21 @@
 import argparse,os,subprocess,sys
 from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
-SUITES=sorted({p.parent.relative_to(ROOT).as_posix()
-               for p in (ROOT/'runtime').rglob('test_*.py')})
+SUITES = sorted({
+    test.parent.relative_to(ROOT).as_posix()
+    for directory in ('runtime', 'tests', 'scripts')
+    for test in (ROOT / directory).rglob('test_*.py')
+})
 
 def main():
     parser=argparse.ArgumentParser()
     parser.add_argument('--layer', choices=['all','portable','integration'], default='all')
     args=parser.parse_args()
+    module_paths = [ROOT / 'runtime', ROOT / 'runtime/optimization']
+    if args.layer != 'portable':
+        module_paths.append(ROOT)
     env=dict(os.environ,OPENBLAS_NUM_THREADS='1', OMP_NUM_THREADS='1',
-             PYTHONPATH=os.pathsep.join((str(ROOT/'runtime'), str(ROOT/'runtime/optimization'))))
+             PYTHONPATH=os.pathsep.join(map(str, module_paths)))
     if args.layer == 'integration':
         import json,hashlib
         registry=Path(env.get('WCPP_ACTIVE_MODEL', str(Path(env.get('WCPP_RUNTIME_ROOT','/workspace/WCPP'))/'runtime/active-model.json')))
