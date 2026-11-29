@@ -32,3 +32,11 @@ python scripts/kpi_local_market_experiment.py evaluate --cohort certified_archiv
 认证样本默认重建的 80 场直接读取历史归档赛果原文，6 场读取当时的归档核验回执。给认证生成器加上 `--extra-results "$P/supplemental-results"` 能对最后 6 场的 ESPN 与 FotMob 原文也逐条验哈希。两个模式的预测输入和赛果一致。[补充结果证据](https://github.com/kaka597000/kaka597000-Football-Analysis-Data/tree/data/five-league-kpi-20261129/workspace-updates/20261129-five-league-kpi/supplemental-results)
 
 每个评分文件分别记录首选、展示三选、90 分钟胜平负和实际盘口全赢。除逐场有效分母外，还记录全批分母、出分率、未结算及整盘走盘。共同可评场逐场比较两个方法的改对、改错与净值，置信区间以比赛日为单位重抽样。历史 B0 按其矩阵胜平负并列规则复算，另存正式发行按唯一最低价选胜平负的覆盖和计数。[配对评分器](../runtime/research_program/kpi_stage1_scorecard.py)
+
+## 真实赛前首版
+
+以下命令使用当下的真实时间，发行窗口、四场完整名单、工件、训练源码与原始证据均须与选型锁相符。后续新报价写入新的输入快照，所有尝试引用同一份计划和既有发行目录。缺价时写入带原因的尝试，首次正式预测只在开球前且证据合格时生成。首版将候选和 B0 共同冻结，同次证据保留 Sharp 作为第三条对照。
+
+```bash
+python scripts/issue_kpi_local_market.py --fixtures "$P/forward/prepared-fixtures.json" --artifact "$P/artifact.json.gz" --protocol "$P/protocol.json" --evidence-root "$P/forward" --out "$P/forward-issuance"
+```
