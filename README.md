@@ -1,45 +1,138 @@
 # Football-Analysis · WCPP
 
-足球赛前分析与可复现研究。当前模型/test独立运行，综合人工判断另轨保存；所有发布分析追加冻结，首次版本与修订分别评价。
+面向真实赛前报价的足球预测与可复现冻结系统。仓库已统一收敛为单一活动模型 **`WCPP-SHARP-KERNEL-1`**，不再维护旧版双模型路由与多引擎注册表；对任意满足 90 分钟常规时间赛果且具备合格赛前双市场报价的赛事开放预测，并自动输出盘口质量分层与赛事域标签，保证复盘统计不被稀释。
 
-[当前状态](CURRENT_STATE.md) · [模型与代码用途](models/README.md) · [架构](ARCHITECTURE.md) · [运行](OPERATIONS.md)
+[当前状态](CURRENT_STATE.md) · [系统架构](ARCHITECTURE.md) · [模块与代码用途](models/README.md) · [核心算法说明](docs/sharp-consensus-score-kernel-20261128.md) · [模块清单](configs/module-portfolio.json) · [执行规范](AGENTS.md)
 
-## 运行
+---
 
-先阅读 [执行规则](AGENTS.md) 和 [用户需求](docs/user-primary-score-requirements.md)。活动版本和工件路径读取外部注册表；克隆源码不能恢复完整运行资产。未知队列、工件哈希不符或身份不合格时不得静默换模型。
+## 核心模型：`WCPP-SHARP-KERNEL-1`
+
+模型实现位于 [`runtime/sharp_consensus_kernel.py`](runtime/sharp_consensus_kernel.py)，纯 `numpy` + `scipy` 实现，无重型 ML 框架依赖：
+
+1. **多机构 Power-Devig 尖端共识（`C1`）**：通过幂次去水 $\sum_i o_i^{-k} = 1$ 消除传统比例去水的冷门/平局抽水偏差（Favorite-Longshot Bias），按固定尖端权重汇总已验证机构概率（`Pinnacle 0.40`、`Betfair / Betfair Exchange 0.20`、`Bet365 0.20`、其余已验证机构均值 `0.20`）。
+2. **保边际结构化比分核（`C2b`）与主备解耦（`D1`）**：在精确 I-Projection 投影到市场 `(WDL, Asian Total)` **之前**施加 8 参数对称结构化比分先验，确保胜平负与大小球边际零偏移；第一首选比分（`primary`）取 `C1` 最大概率格，两项互异备选比分取 `C2b` 除首选外的最高两格，组成 `top3` / `decoupled_top3`。
+3. **四分之一盘严格全赢率选边（`strict_full_win_direction`）**：针对 `.25 / .75` 四分之一盘与整数盘口，直接按 $\arg\max P(\text{FULL\_WIN}) / (1 - P(\text{PUSH}))$ 选边，并同步输出旧平赔净值方向与非对称反转标记（`quarter_line_asymmetry_flip`）。
+
+> **历史时间外开发诊断摘要**（`2019/20–2023/24` 拟合 `8,955` 场，`2024/25–2026/27` 合计 `4,004` 场时间外检验）：相对单机构比例去水基线 `B0`，`WCPP-SHARP-KERNEL-1` 在三季合计上取得首选 `+7`（`536/4,004`）、三选 `+38`（`1,371/4,004`）、大小球全赢 `+8`（`2,381/4,004`）；在 `86` 场真实报价时点认证样本的 `47` 场非走盘四分之一盘中，严格全赢率由旧方向 `55.32% (26/47)` 提升至 `65.96% (31/47)`。历史开发诊断不代表未来实盘承诺，真实表现须以赛前首次冻结复盘为准。
+
+---
+
+## 赛事准入与自动复盘分桶
+
+系统取消 20 项赛事白名单硬拒绝：只要满足 **90 分钟常规时间**（`score_basis in (None, 'regulation_90')`）且在预测截止前 1 小时内具备同事件、可追溯 HTTPS 来源与 SHA-256 的 **1X2 + 大小球双市场报价**，即可直接预测。
+
+每场预测输出均自动附加以下审计与分桶字段，确保复盘可严格分层统计：
+
+| 字段 | 取值与判定规则 | 用途 |
+| :--- | :--- | :--- |
+| `in_primary_scope` | `true` / `false`（是否属于 [`configs/analysis-scope.json`](configs/analysis-scope.json) 中的 20 项常用优先赛事） | 区分核心关注赛事与扩展赛事 |
+| `calibration_domain` | `in_domain_big5`（五大联赛 `eng.1 / esp.1 / ger.1 / ita.1 / fra.1`）或 `ood_transfer`（其余全部赛事） | 区分拟合域内与跨域迁移表现 |
+| `market_quality_tier` | **`tier1_sharp_consensus`**：命中至少 2 家尖端机构（`pinnacle` / `betfair exchange` / `betfair` / `bet365`）且主盘 1X2 过圆 `<= 1.05`<br>**`tier2_standard`**：通过基础双市场报价校验但不满足 Tier 1 条件 | 将高流动性尖端共识盘与单机构/高抽水盘口分桶复盘 |
+| `h2h_overround` | 主盘 1X2 过圆 $\sum 1 / o_i$ | 盘口抽水率审计 |
+| `sharp_book_count` | 命中去重尖端机构数量 | 市场共识深度审计 |
+
+---
+
+## 目录结构
+
+```text
+Football-Analysis/
+├── configs/
+│   ├── analysis-scope.json          # 20 项优先赛事标注清单（active_route_gap 均为 false）
+│   ├── module-portfolio.json        # 单一模型模块清单与准入/分层规范
+│   └── *-alias-reviews.json         # 已审核球队别名映射
+├── runtime/
+│   ├── sharp_consensus_kernel.py    # 唯一核心模型 WCPP-SHARP-KERNEL-1 与自动分层
+│   ├── quote_contract.py            # 赛前报价校验（quote_audit）、时点/URL/SHA-256 契约
+│   ├── competition_scope.py         # 90 分钟基础准入、优先范围与校准域分类
+│   ├── predict_active.py            # 单模型预测与追加冻结 CLI 入口
+│   ├── prediction_engine.py         # WCPP-SHARP-KERNEL-1 引擎调用封装
+│   ├── prediction_service.py        # 单模型输出、执行审计与诊断组装
+│   ├── prediction_diagnostics.py    # 单队进球、比分分布与同线盘口变动只读诊断
+│   ├── publication.py               # 幂等追加冻结与原子文件交付恢复
+│   ├── automation/                  # 赛程采集、盘口快照/桥接与邮件通知
+│   ├── data_sources/                # 公开与授权采集客户端、配额账本与场地核验
+│   ├── database/                    # 追加式证据存储、赛果投影与定时刷新调度
+│   └── research/                    # 冻结校验、伤停/首发核验、盘口变动与赛果复盘辅助
+├── scripts/
+│   ├── check_repository.py          # 凭证泄漏与异常二进制/大文件静态扫描
+│   ├── check_module_portfolio.py    # 单一模型清单与配置一致性校验
+│   └── run_tests.py                 # 分隔离进程运行 portable / all 测试套件
+├── docs/                            # 治理规范、采集策略与历史研究归档文档
+└── requirements.txt                 # 仅 numpy、scipy 及 Windows tzdata
+```
+
+---
+
+## 快速开始
+
+### 1. 安装依赖（Python 3.12）
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+### 2. 运行单场赛前预测与追加冻结
+
+```bash
+# CLI：执行预测、写入追加式不可覆盖冻结并原子输出 JSON
+python runtime/predict_active.py fixture.json \
+  --freeze-root /workspace/WCPP/forecasts/issued-analyses \
+  --out /workspace/WCPP/outputs/prediction.json
+
+# 断点恢复未完成交付（不重跑推理、不重复生成冻结）
+python runtime/predict_active.py --resume-publication \
+  --freeze-root /workspace/WCPP/forecasts/issued-analyses \
+  --out /workspace/WCPP/outputs/prediction.json
+```
+
+或通过 Python 编程接口直接计算（只返回预测与只读诊断，不写盘）：
+
+```python
+import sys
+sys.path.insert(0, "runtime")
+from prediction_service import run
+
+result = run(fixture)
+print(
+    result["primary"],
+    result["top3"],
+    result["wdl"],
+    result["full_win_total"]["strict_full_win_direction"],
+    result["market_quality_tier"],
+    result["calibration_domain"],
+)
+```
+
+### 3. 数据采集入口
 
 ```bash
 python runtime/data_sources/cli.py --plan batch-plan.json \
-  --cache-dir /workspace/WCPP/cache/api-first --out /workspace/WCPP/staging/new-api-evidence.json
-python runtime/predict_active.py fixture.json \
-  --registry /workspace/WCPP/runtime/active-model.json \
-  --out /workspace/WCPP/outputs/new-paired-prediction.json
+  --cache-dir /workspace/WCPP/cache/api-first \
+  --out /workspace/WCPP/staging/new-api-evidence.json
 ```
 
-输入必须是真实、已核验的比赛。采集先适用API/缓存，再补网页缺项。预测CLI自动保存双模型冻结；程序化 `run()` 只计算。输出使用新路径，恢复失败交付见运行文档。
+### 4. 验证与测试
 
-如需独立融合参考，见[融合入口](docs/unified-model-fusion.md)。当前等权融合为未训练研究基准，不替换两模型或综合判断。
-
-## 安装与测试
-
-Python 3.12；基础和测试依赖统一在仓库根目录维护：
+全部测试离线运行，不发送真实外部网络请求：
 
 ```bash
-python -m pip install -r requirements.txt -r requirements-test.txt
 python scripts/check_repository.py
-python scripts/run_tests.py
+python -B -m scripts.check_module_portfolio
+python scripts/run_tests.py --layer portable
+python scripts/run_tests.py --layer all
 ```
 
-测试不发送真实API请求。外部资产缺失时普通检查明确跳过；有完整资产的云环境必须执行严格集成检查，命令见 [OPERATIONS.md](OPERATIONS.md)。可选深度学习实验另用 `runtime/research/requirements.txt`，不自动接入活动预测。
+---
 
-## 规则与资料
+## 安全、治理与历史回溯
 
-- [赛事范围](docs/analysis-scope-18.md)：分类、阶段及90分钟口径先核实；准入不等于模型验收。
-- [项目目标](docs/project-goals.md)：未来完整冻结样本的Primary Top1为最高指标，70%/80%目标尚未证明达到。
-- [采集流程](docs/api-first-collection.md)与[公开来源](docs/public-data-sources.md)：来源登记、接口权限、字段覆盖、模型使用分别核验。
-- [冻结](docs/analysis-freeze-policy.md)、[比分审计](docs/score-distribution-adjustment.md)与[市场规则](docs/market-and-lineup-policy.md)：缺项不补造，实际盘口单列判断，TOP3不足不强凑。
-- [无人值守运行](docs/unattended-operation.md)：数据仓库Actions按固定源码运行，候选不自动晋级。
-- [流程Skills及存储](docs/football-storage-and-skills.md)：GitHub保存权威版本，展示副本须有实际写入与验证回执。
-- [版本管理](docs/version-management.md)与[变更记录](CHANGELOG.md)：测试、提交、推送并核验远端；历史记录追加保留。
+- **凭证安全**：所有 API Key 与 SMTP 密码仅从环境变量读取，严禁写入代码、日志或冻结记录；提交前运行 `scripts/check_repository.py` 校验。
+- **数据合规**：严禁访问中国体育彩票官网及任何镜像（澳客允许）；赔率与水位变动仅作为报价历史证据，不将其等同于资金流。
+- **冻结与复盘纪律**：预测记录采用追加式 SHA-256 哈希链保存（默认轨 `sharp-consensus-kernel`），永不覆盖或回填既有冻结；复盘保留全批次覆盖分母，并按 `in_primary_scope`、`calibration_domain`、`market_quality_tier` 分桶汇报。
+- **旧模型回溯**：清理前的历史模型（`v2`–`v7`、`continental`、`aus_expert`、`nations_league`、`jleague_cup`、`emperor_cup`、`upset*`、旧双模型路由及历史参数目录 `models/main-v1*`）完整保留在 Git 标签 `archive/pre-single-model-cleanup`，如需核查可随时检出：
 
-密钥只从环境读取，禁止入库。数据库、冻结和大型工件在独立数据仓库/运行目录管理；`manifests/`只登记身份，不是完整备份。用户已接受公开数据仓库。中国体彩官方及镜像禁访，澳客允许；赔率变化不等于资金流。
+```bash
+git checkout archive/pre-single-model-cleanup
+```
