@@ -32,7 +32,9 @@ MAX_AGE_SECONDS = 3600
 # These IDs/names were observed together, not inferred from a league-name search.
 LEAGUES = {'lg_BEJAVP29': ('UEFANLA', 'A'), 'lg_4GXKQVPJ': ('UEFANLB', 'B'),
            'lg_FDN4KCTA': ('UEFANLC', 'C')}
-BOOKMAKERS = frozenset({'crown', 'hkjc', 'm8bet', 'macau', 'nova88', 'sbobet'})
+SHARP_BOOKMAKERS = frozenset({'pinnacle', 'betfair', 'betfair exchange', 'bet365'})
+BOOKMAKERS = frozenset({'crown', 'hkjc', 'm8bet', 'macau', 'nova88', 'sbobet'}) | SHARP_BOOKMAKERS
+SUPPORTED_MARKETS = {'totals': 'totals', 'h2h': 'h2h', '1x2': 'h2h'}
 ALIAS_REVIEW = {'version': 'infer-nations-turkey-20261112-1',
                 'reviewed_at': '2026-11-12T13:43:21.438909+00:00',
                 'espn_id': '465', 'espn_name': 'Türkiye', 'provider_name': 'Turkey'}
@@ -193,15 +195,20 @@ def build(root, events_meta, odds_meta, identity_meta, *, cutoff, now=None, fixt
             continue
         rows = []
         for quote in response.get('odds', []):
-            if (quote.get('market_type') != 'totals' or quote.get('period') != 'full_time'
+            market = SUPPORTED_MARKETS.get(quote.get('market_type'))
+            if (market is None or quote.get('period') != 'full_time'
                     or quote.get('format') != 'decimal' or quote.get('status') != 'open'):
                 excluded['unsupported_market_period_or_status'] += 1
                 continue
-            if quote.get('bookmaker') not in BOOKMAKERS:
+            raw_book = quote.get('bookmaker')
+            book_key = raw_book.strip().casefold() if isinstance(raw_book, str) else None
+            if book_key not in BOOKMAKERS:
                 excluded['unreviewed_or_aggregate_bookmaker'] += 1
                 continue
-            value = {'bookmaker': quote['bookmaker'], 'market': 'totals', 'line': quote.get('line'),
+            value = {'bookmaker': raw_book, 'market': market,
                      'odds': quote.get('prices'), 'quoted_at': quote.get('as_of')}
+            if market == 'totals':
+                value['line'] = quote.get('line')
             row = {'provider': 'infersports', 'cohort': target['cohort'],
                    'match_id': target['match_id'], 'entity_id': target['home_id'],
                    'field': 'market_quote', 'period': 'regulation_90',
@@ -214,13 +221,14 @@ def build(root, events_meta, odds_meta, identity_meta, *, cutoff, now=None, fixt
                 row['identity_alias_reviews'] = aliases
             try:
                 validate(row, root, now=now)
-                line = value['line']
-                for side in ('over', 'under'):
-                    if side + '_line' in quote and quote[side + '_line'] != line:
-                        raise ValueError('different side lines')
-                components = quote.get('handicap_components')
-                if components is not None and (line * 2 == round(line * 2) or components != [line - .25, line + .25]):
-                    raise ValueError('different split-line components')
+                if market == 'totals':
+                    line = value['line']
+                    for side in ('over', 'under'):
+                        if side + '_line' in quote and quote[side + '_line'] != line:
+                            raise ValueError('different side lines')
+                    components = quote.get('handicap_components')
+                    if components is not None and (line * 2 == round(line * 2) or components != [line - .25, line + .25]):
+                        raise ValueError('different split-line components')
             except (ValueError, KeyError, TypeError):
                 excluded['invalid_quote_or_timestamp'] += 1
                 continue
@@ -228,7 +236,7 @@ def build(root, events_meta, odds_meta, identity_meta, *, cutoff, now=None, fixt
         groups = defaultdict(dict)
         for row in rows:
             value = row['value']
-            group = groups[(value['bookmaker'], value['line'])]
+            group = groups[(value['bookmaker'], value['market'], value.get('line'))]
             signature = digest(value)
             if signature in group:
                 excluded['duplicate_quote'] += 1
@@ -253,6 +261,13 @@ def build(root, events_meta, odds_meta, identity_meta, *, cutoff, now=None, fixt
                          'identity_alias_reviews': aliases})
     count = sum(len(s['observations']) for s in snapshots)
     covered = sum(bool(s['observations']) for s in snapshots)
+    sharp_present = sorted({
+        str(row['value']['bookmaker']).strip().casefold()
+        for s in snapshots
+        for row in s['observations']
+        if row.get('field') == 'market_quote'
+        and str(row['value'].get('bookmaker', '')).strip().casefold() in SHARP_BOOKMAKERS
+    })
     return {'schema': 'WCPP-MARKET-CHANNEL-1', 'created_at': now.isoformat(),
             'provider': 'infersports', 'market_model_ready': count > 0,
             'verified_quote_count': count, 'eligible_fixture_count': len(eligible),
@@ -264,6 +279,7 @@ def build(root, events_meta, odds_meta, identity_meta, *, cutoff, now=None, fixt
             'provider_events_pages': 1 if isinstance(events_meta, dict) else len(events_meta),
             'retrospective_identity_replay': replay, 'identity_review_at': alias_cutoff,
             'source_odds_events': len(odds_by_event), 'market_max_age_seconds': MAX_AGE_SECONDS,
+            'sharp_books_present': sharp_present,
             'excluded': dict(excluded), 'identity_mappings': mappings, 'snapshots': snapshots,
             'quote_time_inferred_from_capture': False, 'tls_verification_disabled': False,
             'active_model_changed': False}
@@ -374,7 +390,7 @@ def collect(out, fixtures=None, *, date=None, limit=100, max_pages=3, max_events
                     break
                 try:
                     requests += 1
-                    meta = fetch(BASE + '/v1/events/' + event_id + '/odds?' + urlencode({'markets': 'totals', 'format': 'decimal'}),
+                    meta = fetch(BASE + '/v1/events/' + event_id + '/odds?' + urlencode({'markets': 'h2h,totals', 'format': 'decimal'}),
                                  out / (event_id + '-odds.json'), credential=credential)
                     metadata['odds'].append(meta)
                 except Exception as exc:

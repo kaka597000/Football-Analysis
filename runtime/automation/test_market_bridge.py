@@ -7,7 +7,8 @@ from pathlib import Path
 import tempfile
 import unittest
 
-from runtime.automation.market_bridge import attach_total_quote
+from runtime.automation.market_bridge import attach_market_bundle, attach_total_quote
+from runtime.prediction_service import run as run_prediction
 from runtime.quote_contract import digest, snapshot
 
 
@@ -197,6 +198,176 @@ class MarketBridgeTests(unittest.TestCase):
             self.assertNotIn('total_quote', result)
             self.assertEqual(result['match_id'], self.fixture['match_id'])
             self.assertEqual(audit['status'], 'NO_ELIGIBLE_RETAINED_TOTAL_QUOTE')
+
+    def test_multi_book_bundle_reaches_tier1_sharp_consensus_end_to_end(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'multi'
+            root.mkdir(parents=True)
+            identity = root / 'identity.json'
+            identity.write_text('{"source":"synthetic identity"}', encoding='utf-8')
+            odds = root / 'odds.json'
+            odds.write_text('{"source":"synthetic multi-book market"}', encoding='utf-8')
+            evidence = {
+                'file': odds.name,
+                'sha256': hashlib.sha256(odds.read_bytes()).hexdigest(),
+                'url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+                'query_time': self.cutoff.isoformat(),
+                'identity_verified': True,
+            }
+            id_ev = {
+                'file': identity.name,
+                'sha256': hashlib.sha256(identity.read_bytes()).hexdigest(),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                'captured_at': self.cutoff.isoformat(),
+            }
+            base_row = {
+                'provider': 'the-odds-api',
+                'cohort': 'eng.1',
+                'match_id': 'espn:1',
+                'provider_match_id': 'evt-tier1-001',
+                'entity_id': 'espn:10',
+                'field': 'market_quote',
+                'period': 'regulation_90',
+                'observed_at': self.cutoff.isoformat(),
+                'event_kickoff_at': self.fixture['kickoff_at'],
+                'evidence': evidence,
+                'identity_evidence': id_ev,
+            }
+            fresh_ts = (self.now - timedelta(minutes=5)).isoformat()
+            stale_ts = (self.now - timedelta(minutes=75)).isoformat()
+            rows = [
+                # Pinnacle fresh 1X2 (overround ~1.025 <= 1.05) + totals 2.5
+                dict(base_row, value={'bookmaker': 'pinnacle', 'market': 'h2h', 'quoted_at': fresh_ts,
+                                      'odds': {'home': 2.05, 'draw': 3.55, 'away': 3.90}}),
+                dict(base_row, value={'bookmaker': 'pinnacle', 'market': 'totals', 'line': 2.5, 'quoted_at': fresh_ts,
+                                      'odds': {'over': 1.92, 'under': 1.98}}),
+                # Betfair Exchange EU key fresh 1X2 + totals 2.5
+                dict(base_row, value={'bookmaker': 'betfair_ex_eu', 'market': 'h2h', 'quoted_at': fresh_ts,
+                                      'odds': {'home': 2.08, 'draw': 3.60, 'away': 3.85}}),
+                dict(base_row, value={'bookmaker': 'betfair_ex_eu', 'market': 'totals', 'line': 2.5, 'quoted_at': fresh_ts,
+                                      'odds': {'over': 1.94, 'under': 1.96}}),
+                # Bet365 fresh 1X2, but totals on mismatched line 3.0 -> 1X2 kept, totals rejected
+                dict(base_row, value={'bookmaker': 'bet365', 'market': 'h2h', 'quoted_at': fresh_ts,
+                                      'odds': {'home': 2.00, 'draw': 3.50, 'away': 3.80}}),
+                dict(base_row, value={'bookmaker': 'bet365', 'market': 'totals', 'line': 3.0, 'quoted_at': fresh_ts,
+                                      'odds': {'over': 2.40, 'under': 1.60}}),
+                # Stale sharp/soft book (>1h old) -> rejected without dropping fresh books
+                dict(base_row, value={'bookmaker': 'draftkings', 'market': 'h2h', 'quoted_at': stale_ts,
+                                      'odds': {'home': 1.95, 'draw': 3.40, 'away': 3.75}}),
+            ]
+            target = dict(self.fixture, home_id=self.fixture['home'], away_id=self.fixture['away'],
+                          cutoff_at=self.cutoff.isoformat())
+            snap = snapshot(rows, target, root, provider='the-odds-api', now=self.cutoff,
+                            market_max_age_seconds=3600)
+            # Re-inject stale row into snapshot only via cutoff advance to test bridge-level age isolation
+            channel = {'schema': 'WCPP-MARKET-CHANNEL-1', 'snapshots': [snap]}
+            (root / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
+
+            attached, audit = attach_market_bundle(self.fixture, tmp, now=self.now)
+            self.assertEqual(audit['status'], 'ATTACHED')
+            self.assertEqual(attached['total_quote']['bookmaker'], 'pinnacle')
+            self.assertEqual(audit['expected_market_quality_tier'], 'tier1_sharp_consensus')
+            self.assertEqual(audit['sharp_book_count'], 3)
+            self.assertEqual(audit['tier1_gap_reasons'], [])
+            self.assertIn('betfair exchange', audit['attached_1x2_books'])
+            self.assertIn('pinnacle', audit['attached_1x2_books'])
+            self.assertIn('bet365', audit['attached_1x2_books'])
+            self.assertEqual(audit['attached_total_books'], ['betfair exchange', 'pinnacle'])
+            self.assertEqual(audit['excluded']['TOTAL_LINE_MISMATCH_WITH_PRIMARY'], 1)
+            self.assertTrue(any(r['reason'] == 'TOTAL_LINE_MISMATCH_WITH_PRIMARY' for r in audit['rejected_quotes']))
+            self.assertEqual(len(attached['market_snapshots']), 5)  # 3x 1x2 + 2x totals(2.5)
+
+            # End-to-end into WCPP-SHARP-KERNEL-1 must classify as Tier 1!
+            pred = run_prediction(attached)
+            self.assertEqual(pred['status'], 'AVAILABLE')
+            self.assertEqual(pred['market_quality_tier'], 'tier1_sharp_consensus')
+            self.assertEqual(pred['sharp_book_count'], 3)
+            self.assertLessEqual(pred['h2h_overround'], 1.05)
+
+    def test_single_soft_book_bundle_reports_tier1_gap_reasons(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'soft'
+            self.channel(
+                root,
+                provider='espn',
+                bookmaker='draftkings',
+                line=2.5,
+                extra_rows=[{'market': 'h2h', 'line': None, 'odds': {'home': 2.00, 'draw': 3.25, 'away': 3.60}}],
+            )
+            attached, audit = attach_market_bundle(self.fixture, tmp, now=self.now)
+            self.assertEqual(audit['status'], 'ATTACHED')
+            self.assertEqual(audit['expected_market_quality_tier'], 'tier2_standard')
+            self.assertIn('INSUFFICIENT_SHARP_BOOKS', audit['tier1_gap_reasons'])
+            self.assertIn('H2H_OVERROUND_ABOVE_1_05', audit['tier1_gap_reasons'])
+            self.assertEqual(len(attached['market_snapshots']), 2)
+
+    def test_bridge_cutoff_drops_only_stale_book_while_keeping_tier1_fresh_books(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'window'
+            root.mkdir(parents=True)
+            identity = root / 'identity.json'
+            identity.write_text('{"source":"synthetic identity"}', encoding='utf-8')
+            odds = root / 'odds.json'
+            odds.write_text('{"source":"synthetic multi-book market"}', encoding='utf-8')
+            snap_cutoff = self.cutoff - timedelta(minutes=20)
+            evidence = {
+                'file': odds.name,
+                'sha256': hashlib.sha256(odds.read_bytes()).hexdigest(),
+                'url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+                'query_time': snap_cutoff.isoformat(),
+                'identity_verified': True,
+            }
+            id_ev = {
+                'file': identity.name,
+                'sha256': hashlib.sha256(identity.read_bytes()).hexdigest(),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                'captured_at': snap_cutoff.isoformat(),
+            }
+            base_row = {
+                'provider': 'the-odds-api',
+                'cohort': 'eng.1',
+                'match_id': 'espn:1',
+                'provider_match_id': 'evt-window-001',
+                'entity_id': 'espn:10',
+                'field': 'market_quote',
+                'period': 'regulation_90',
+                'observed_at': snap_cutoff.isoformat(),
+                'event_kickoff_at': self.fixture['kickoff_at'],
+                'evidence': evidence,
+                'identity_evidence': id_ev,
+            }
+            # At snap_cutoff (now - 20m): bet365 was 50m old -> by prediction cutoff (now), it is 70m old (>1h stale!)
+            # Meanwhile pinnacle & betfair_ex_eu were 25m old at prediction cutoff (<=1h fresh!)
+            expiring_ts = (self.now - timedelta(minutes=70)).isoformat()
+            fresh_ts = (self.now - timedelta(minutes=25)).isoformat()
+            rows = [
+                dict(base_row, value={'bookmaker': 'pinnacle', 'market': 'h2h', 'quoted_at': fresh_ts,
+                                      'odds': {'home': 2.05, 'draw': 3.55, 'away': 3.90}}),
+                dict(base_row, value={'bookmaker': 'pinnacle', 'market': 'totals', 'line': 2.5, 'quoted_at': fresh_ts,
+                                      'odds': {'over': 1.92, 'under': 1.98}}),
+                dict(base_row, value={'bookmaker': 'betfair_ex_eu', 'market': 'h2h', 'quoted_at': fresh_ts,
+                                      'odds': {'home': 2.08, 'draw': 3.60, 'away': 3.85}}),
+                dict(base_row, value={'bookmaker': 'bet365', 'market': 'h2h', 'quoted_at': expiring_ts,
+                                      'odds': {'home': 2.00, 'draw': 3.50, 'away': 3.80}}),
+            ]
+            target = dict(self.fixture, home_id=self.fixture['home'], away_id=self.fixture['away'],
+                          cutoff_at=snap_cutoff.isoformat())
+            snap = snapshot(rows, target, root, provider='the-odds-api', now=snap_cutoff,
+                            market_max_age_seconds=3600)
+            self.assertEqual(len(snap['observations']), 4)
+            (root / 'market-channel.json').write_text(
+                json.dumps({'schema': 'WCPP-MARKET-CHANNEL-1', 'snapshots': [snap]}),
+                encoding='utf-8',
+            )
+            attached, audit = attach_market_bundle(self.fixture, tmp, now=self.now)
+            self.assertEqual(audit['status'], 'ATTACHED')
+            self.assertEqual(audit['expected_market_quality_tier'], 'tier1_sharp_consensus')
+            self.assertEqual(audit['attached_1x2_books'], ['betfair exchange', 'pinnacle'])
+            self.assertEqual(audit['excluded']['stale_current_evidence'], 1)
+            self.assertTrue(any(
+                r['bookmaker'] == 'bet365' and r['reason'] == 'STALE_OVER_WINDOW'
+                for r in audit['rejected_quotes']
+            ))
 
 
 if __name__ == '__main__':

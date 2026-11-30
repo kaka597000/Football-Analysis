@@ -28,6 +28,17 @@ except ModuleNotFoundError:
 ODDS = 'https://api.the-odds-api.com/v4/sports/soccer_uefa_nations_league/odds/'
 ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard'
 MAX_AGE_SECONDS = 60
+COLLECT_MAX_AGE_SECONDS = 3600
+DEFAULT_REGIONS = 'eu,uk'
+SHARP_BOOKMAKER_KEYS = (
+    'pinnacle',
+    'betfair_ex_eu',
+    'betfair_ex_uk',
+    'betfair_exchange',
+    'betfair_sb_uk',
+    'betfair',
+    'bet365',
+)
 SCOPES = {
     'uefa.nations': ('soccer_uefa_nations_league', 'league-phase', 'league-phase'),
     'eng.1': ('soccer_epl', 'regular-season', 'regular'),
@@ -35,8 +46,11 @@ SCOPES = {
     'ger.1': ('soccer_germany_bundesliga', 'regular-season', 'regular'),
     'ita.1': ('soccer_italy_serie_a', 'regular-season', 'regular'),
     'fra.1': ('soccer_france_ligue_one', 'regular-season', 'regular'),
+    'ned.1': ('soccer_netherlands_eredivisie', 'regular-season', 'regular'),
+    'por.1': ('soccer_portugal_primeira_liga', 'regular-season', 'regular'),
     'nor.1': ('soccer_norway_eliteserien', 'regular-season', 'regular'),
     'swe.1': ('soccer_sweden_allsvenskan', 'regular-season', 'regular'),
+    'jpn.1': ('soccer_japan_j_league', 'regular-season', 'regular'),
     'bra.1': ('soccer_brazil_campeonato', 'brasileiro-serie-a', 'regular'),
 }
 
@@ -200,7 +214,17 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
                   'home_id': 'espn:' + sides['home']['id'], 'away_id': 'espn:' + sides['away']['id'],
                   'kickoff_at': event['date'], 'cutoff_at': cutoff}
         rows = []
-        for bookmaker in source.get('bookmakers', []):
+        raw_books = source.get('bookmakers', [])
+        bookmakers_ordered = sorted(
+            enumerate(raw_books),
+            key=lambda pair: (
+                SHARP_BOOKMAKER_KEYS.index(str(pair[1].get('key', '')).strip().casefold())
+                if isinstance(pair[1], dict) and str(pair[1].get('key', '')).strip().casefold() in SHARP_BOOKMAKER_KEYS
+                else len(SHARP_BOOKMAKER_KEYS),
+                pair[0],
+            ),
+        )
+        for _, bookmaker in bookmakers_ordered:
             for market in bookmaker.get('markets', []):
                 key = market.get('key')
                 if key not in {'h2h', 'totals'}:
@@ -267,12 +291,20 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
         mappings.append(mapping)
     count = sum(len(s['observations']) for s in snapshots)
     covered = sum(bool(s['observations']) for s in snapshots)
+    sharp_present = sorted({
+        str(row['value']['bookmaker']).strip().casefold()
+        for s in snapshots
+        for row in s['observations']
+        if row.get('field') == 'market_quote'
+        and str(row['value'].get('bookmaker', '')).strip().casefold() in SHARP_BOOKMAKER_KEYS
+    })
     return {'schema': 'WCPP-MARKET-CHANNEL-1', 'created_at': now.isoformat(),
             'market_model_ready': count > 0, 'verified_quote_count': count,
             'eligible_fixture_count': len(eligible), 'covered_fixture_count': covered,
             'coverage': covered / len(eligible) if eligible else None,
             'coverage_scope': f'ESPN {competition} {stage} future fixtures on requested UTC day',
             'source_odds_events': len(odds), 'market_max_age_seconds': market_max_age_seconds,
+            'sharp_books_present': sharp_present,
             'excluded': dict(excluded), 'identity_mappings': mappings, 'snapshots': snapshots,
             'identity_alias_review': dict(alias_registry(competition), sha256=review_sha(alias_registry(competition))),
             'tls_verification_disabled': False, 'active_model_changed': False,
@@ -335,7 +367,9 @@ def fetch(url, public_url, path):
             'url': public_url, 'requested_at': requested, 'captured_at': captured}
 
 
-def collect(out, *, competition='uefa.nations', date=None, market_max_age_seconds=MAX_AGE_SECONDS):
+def collect(out, *, competition='uefa.nations', date=None,
+            market_max_age_seconds=COLLECT_MAX_AGE_SECONDS,
+            regions=DEFAULT_REGIONS, bookmakers=None):
     sport_key = SCOPES[competition][0]
     day = date or datetime.now(timezone.utc).strftime('%Y%m%d')
     datetime.strptime(day, '%Y%m%d')
@@ -351,7 +385,9 @@ def collect(out, *, competition='uefa.nations', date=None, market_max_age_second
             board_url = ESPN.replace('/uefa.nations/', '/' + competition + '/')
             identity = fetch(board_url + '?dates=' + day + '&limit=1000',
                              board_url + '?dates=' + day + '&limit=1000', out / 'identity.json')
-            params = {'regions': 'eu', 'markets': 'h2h,totals', 'oddsFormat': 'decimal'}
+            params = {'regions': regions, 'markets': 'h2h,totals', 'oddsFormat': 'decimal'}
+            if bookmakers:
+                params['bookmakers'] = ','.join(bookmakers) if not isinstance(bookmakers, str) else bookmakers
             public = ODDS.replace('soccer_uefa_nations_league', sport_key) + '?' + urlencode(params)
             odds = fetch(public + '&' + urlencode({'apiKey': key}), public, out / 'odds.json')
             write(out / 'source-metadata.json', {'odds': odds, 'identity': identity})
@@ -371,8 +407,13 @@ if __name__ == '__main__':
     parser.add_argument('--out', required=True)
     parser.add_argument('--competition', choices=SCOPES, default='uefa.nations')
     parser.add_argument('--date', help='UTC scoreboard day in YYYYMMDD format')
-    parser.add_argument('--market-max-age-seconds', type=int, default=MAX_AGE_SECONDS)
+    parser.add_argument('--regions', default=DEFAULT_REGIONS,
+                        help='Comma-separated Odds API regions (default covers eu,uk sharp books)')
+    parser.add_argument('--bookmakers', default=None,
+                        help='Optional comma-separated bookmaker keys filter')
+    parser.add_argument('--market-max-age-seconds', type=int, default=COLLECT_MAX_AGE_SECONDS)
     args = parser.parse_args()
     result = collect(args.out, competition=args.competition, date=args.date,
-                     market_max_age_seconds=args.market_max_age_seconds)
+                     market_max_age_seconds=args.market_max_age_seconds,
+                     regions=args.regions, bookmakers=args.bookmakers)
     print(json.dumps({k: v for k, v in result.items() if k not in {'snapshots', 'identity_mappings'}}))

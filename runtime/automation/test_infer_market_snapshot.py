@@ -337,6 +337,37 @@ class InferSnapshotTests(unittest.TestCase):
                 adapter.fetch(adapter.BASE + '/v1/events', path, credential='synthetic-private-key')
             self.assertFalse(path.exists())
 
+    def test_sharp_books_h2h_totals_and_per_book_freshness_isolation(self):
+        def mutate(e, o, b):
+            o['odds'] = [
+                {
+                    'bookmaker': 'pinnacle', 'market_type': '1x2', 'period': 'full_time',
+                    'prices': {'home': 2.05, 'draw': 3.55, 'away': 3.90}, 'format': 'decimal',
+                    'status': 'open', 'as_of': '2026-11-12T15:35:00Z',
+                },
+                {
+                    'bookmaker': 'pinnacle', 'market_type': 'totals', 'period': 'full_time',
+                    'line': 2.5, 'handicap_components': None,
+                    'prices': {'over': 1.92, 'under': 1.98}, 'format': 'decimal',
+                    'status': 'open', 'as_of': '2026-11-12T15:35:00Z',
+                },
+                {
+                    'bookmaker': 'bet365', 'market_type': 'h2h', 'period': 'full_time',
+                    'prices': {'home': 2.00, 'draw': 3.50, 'away': 3.80}, 'format': 'decimal',
+                    'status': 'open', 'as_of': '2026-11-12T15:30:00Z',
+                },
+                {
+                    'bookmaker': 'betfair', 'market_type': 'h2h', 'period': 'full_time',
+                    'prices': {'home': 2.10, 'draw': 3.50, 'away': 3.70}, 'format': 'decimal',
+                    'status': 'open', 'as_of': '2026-11-12T14:00:00Z',  # >1h stale
+                },
+            ]
+        result = self.run_case(mutate)
+        self.assertTrue(result['market_model_ready'])
+        self.assertEqual(result['verified_quote_count'], 3)
+        self.assertEqual(result['sharp_books_present'], ['bet365', 'pinnacle'])
+        self.assertEqual(result['snapshots'][0]['excluded']['stale_current_evidence'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

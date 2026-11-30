@@ -111,6 +111,46 @@ class MatchAlertsTests(unittest.TestCase):
         self.assertIn('OVER_ODDS_SHORTENING', hs_high['triggered_signals'])
         self.assertGreaterEqual(hs_high['signals_detail']['over_implied_prob_shift'], 0.03)
 
+    def test_correlated_total_goal_signals_stay_watch_unless_strong_or_cross_dimension(self):
+        # Moderate high total (0.40 <= p_total_ge_4 < 0.48, p_total_ge_5 < 0.25) AND line=3.0 over:
+        # Both HIGH_TOTAL_MASS and HIGH_LINE_OVER_FAVORED share total_goal_dimension -> must stay 'watch'.
+        pred_same_dim = _base_prediction(1.80, 1.45, line=3.0, direction='over')
+        out_same_dim = analyze(pred_same_dim, fixture={})
+        hs = out_same_dim['high_scoring_alert']
+        self.assertIn('HIGH_TOTAL_MASS', hs['triggered_signals'])
+        self.assertIn('HIGH_LINE_OVER_FAVORED', hs['triggered_signals'])
+        self.assertEqual(hs['triggered_dimensions'], ['total_goal_dimension'])
+        self.assertFalse(hs['signals_detail']['strong_total_mass'])
+        self.assertEqual(hs['level'], 'watch')
+
+        # Adding an independent second dimension (OVER_ODDS_SHORTENING) upgrades to 'high'.
+        fixture_move = {
+            'match_id': 'espn:777001',
+            'cutoff_at': '2026-11-30T12:45:00Z',
+            'kickoff_at': '2026-11-30T14:00:00Z',
+            'market_snapshots': [
+                _snapshot('Pinnacle', 'totals', {'over': 2.05, 'under': 1.85}, line=3.0, quoted_at='2026-11-30T12:00:00Z'),
+                _snapshot('Pinnacle', 'totals', {'over': 1.80, 'under': 2.12}, line=3.0, quoted_at='2026-11-30T12:30:00Z'),
+            ],
+        }
+        movement = analyze_movement(fixture_move)
+        out_cross = analyze(pred_same_dim, fixture=fixture_move, market_movement=movement)
+        hs_cross = out_cross['high_scoring_alert']
+        self.assertEqual(hs_cross['triggered_dimensions'], ['total_goal_dimension', 'odds_movement_dimension'])
+        self.assertEqual(hs_cross['level'], 'high')
+
+        # Cross-dimension resonance between non-strong total_goal_dimension and blowout_dimension -> 'high'.
+        pred_blowout = _base_prediction(2.75, 0.50, line=2.5, direction='over')
+        out_blowout = analyze(pred_blowout, fixture={})
+        hs_b = out_blowout['high_scoring_alert']
+        self.assertGreaterEqual(hs_b['p_total_ge_4'], 0.40)
+        self.assertLess(hs_b['p_total_ge_4'], 0.48)
+        self.assertLess(hs_b['p_total_ge_5'], 0.25)
+        self.assertIn('HIGH_TOTAL_MASS', hs_b['triggered_signals'])
+        self.assertIn('BLOWOUT_RISK', hs_b['triggered_signals'])
+        self.assertEqual(hs_b['triggered_dimensions'], ['total_goal_dimension', 'blowout_dimension'])
+        self.assertEqual(hs_b['level'], 'high')
+
     def test_blowout_risk_and_top_blowout_scores(self):
         # Heavy home favorite (lh=2.8, la=0.5 -> fav win > 0.80, p_margin_ge_3 > 0.35)
         pred = _base_prediction(2.8, 0.5, line=3.5, direction='under')

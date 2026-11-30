@@ -16,6 +16,7 @@ PORTABLE_MODULES = [
     'test_publication_recovery',
     'test_refactor_contracts',
     'test_review_contracts',
+    'test_single_model_review',
 ]
 
 

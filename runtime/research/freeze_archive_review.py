@@ -30,6 +30,8 @@ VERSION = 'WCPP-FREEZE-ARCHIVE-REVIEW-1'
 DEFAULT_ISSUED_SUBDIR = 'forecasts/issued-analyses'
 DEFAULT_SLATES_SUBDIR = 'forecasts/slates'
 DEFAULT_REVIEWS_SUBDIR = 'forecasts/reviews'
+DEFAULT_SINGLE_MODEL_TRACK = 'sharp-consensus-kernel'
+LEGACY_ARCHIVE_TAG = 'archive/pre-single-model-cleanup'
 SHANGHAI_TZ = ZoneInfo('Asia/Shanghai')
 EPS = 1e-12
 FINAL_REGULATION_STATUSES = {
@@ -428,6 +430,7 @@ def _summarize_rows(rows):
         if outcome in total_counts:
             total_counts[outcome] += 1
             total_eval += 1
+    non_push_total = total_eval - total_counts['push']
 
     obs_totals = [r['actual_total_goals'] for r in settled if r['actual_total_goals'] is not None]
     ge4 = sum(1 for r in settled if r['actual_total_ge_4'])
@@ -444,6 +447,8 @@ def _summarize_rows(rows):
         'settled_count': len(settled),
         'settled_available_count': len(settled_avail),
         'unsettled_count': issued - len(settled),
+        'top1_hits': exact_hits,
+        'top1_rate': _safe_rate(exact_hits, len(settled_avail)),
         'exact_primary_hits': exact_hits,
         'exact_primary_rate': _safe_rate(exact_hits, len(settled_avail)),
         'exact_primary_rate_full_denominator': _safe_rate(exact_hits, len(settled)),
@@ -457,8 +462,11 @@ def _summarize_rows(rows):
         'wdl_log_loss_mean': round(sum(logloss) / len(logloss), 6) if logloss else None,
         'asian_total': {
             'evaluated_count': total_eval,
+            'non_push_count': non_push_total,
+            'win': total_counts['win'],
             'strict_full_win': total_counts['win'],
-            'strict_full_win_rate': _safe_rate(total_counts['win'], total_eval),
+            'strict_full_win_rate': _safe_rate(total_counts['win'], non_push_total),
+            'strict_full_win_rate_all': _safe_rate(total_counts['win'], total_eval),
             'half_win': total_counts['half_win'],
             'push': total_counts['push'],
             'half_loss': total_counts['half_loss'],
@@ -506,20 +514,31 @@ def _extract_favorite_side(payload):
     return None
 
 
-def evaluate_freezes(
-    freeze_root,
+def _guard_legacy_dual_model(rec, *, track=None):
+    payload = rec.get('payload') or {}
+    rec_track = rec.get('track') or track
+    if (rec_track == 'current-test-pair'
+            or (('current_model' in payload or 'test_model' in payload)
+                and payload.get('model_version') != 'WCPP-SHARP-KERNEL-1')):
+        raise ValueError(
+            'Legacy dual-model freezes (current-test-pair / current_model / test_model) '
+            f'are not supported on main; checkout git tag {LEGACY_ARCHIVE_TAG} to replay historical dual-model freezes.'
+        )
+
+
+def evaluate_records(
+    selected_records,
     results_by_match_id,
     *,
+    freeze_root=None,
     stage='prematch',
-    track=None,
+    track=DEFAULT_SINGLE_MODEL_TRACK,
     revision_policy='first',
 ):
-    """Evaluate verified frozen predictions against regulation-90 results with bucket breakdowns."""
-    verified = iter_freeze_records(freeze_root, stage=stage, track=track)
-    selected = _select_records(verified, revision_policy=revision_policy)
-
+    """Evaluate selected verified single-model records against 90-minute results."""
     rows = []
-    for rec in selected:
+    for rec in selected_records:
+        _guard_legacy_dual_model(rec, track=track)
         fixture = rec.get('fixture') or {}
         payload = rec.get('payload') or {}
         mid = rec['match_id']
@@ -628,11 +647,13 @@ def evaluate_freezes(
 
     return {
         'version': VERSION,
+        'model_version': 'WCPP-SHARP-KERNEL-1',
         'generated_at': datetime.now(SHANGHAI_TZ).isoformat(),
-        'freeze_root': str(Path(freeze_root).resolve()),
+        'freeze_root': str(Path(freeze_root).resolve()) if freeze_root else None,
         'stage': stage,
         'track': track,
         'revision_policy': revision_policy,
+        'legacy_dual_model_archive_tag': LEGACY_ARCHIVE_TAG,
         'overall': _summarize_rows(rows),
         'buckets': {
             'in_primary_scope': _bucket_breakdown(rows, lambda r: r['primary_scope_bucket']),
@@ -644,6 +665,32 @@ def evaluate_freezes(
         },
         'matches': rows,
     }
+
+
+def evaluate_freezes(
+    freeze_root,
+    results_by_match_id,
+    *,
+    stage='prematch',
+    track=None,
+    revision_policy='first',
+):
+    """Evaluate verified frozen predictions against regulation-90 results with bucket breakdowns."""
+    if track == 'current-test-pair':
+        raise ValueError(
+            'Legacy dual-model track "current-test-pair" is archived; '
+            f'checkout git tag {LEGACY_ARCHIVE_TAG} to replay historical dual-model freezes.'
+        )
+    verified = iter_freeze_records(freeze_root, stage=stage, track=track)
+    selected = _select_records(verified, revision_policy=revision_policy)
+    return evaluate_records(
+        selected,
+        results_by_match_id,
+        freeze_root=freeze_root,
+        stage=stage,
+        track=track,
+        revision_policy=revision_policy,
+    )
 
 
 def _fmt_pct(value):
@@ -669,7 +716,7 @@ def render_markdown(report):
         f"| 精确比分首选命中 | `{overall['exact_primary_hits']}/{overall['settled_available_count']}`（{_fmt_pct(overall['exact_primary_rate'])}） |",
         f"| Top3 比分命中 | `{overall['top3_hits']}/{overall['settled_available_count']}`（{_fmt_pct(overall['top3_rate'])}） |",
         f"| 1X2 胜平负命中 | `{overall['wdl_hits']}/{overall['settled_available_count']}`（{_fmt_pct(overall['wdl_rate'])}） |",
-        f"| 亚盘大小球严格全赢 | `{overall['asian_total']['strict_full_win']}/{overall['asian_total']['evaluated_count']}`（{_fmt_pct(overall['asian_total']['strict_full_win_rate'])}，走盘 `{overall['asian_total']['push']}` / 半赢 `{overall['asian_total']['half_win']}` / 半输 `{overall['asian_total']['half_loss']}`） |",
+        f"| 亚盘大小球严格全赢 `win/(total-push)` | `{overall['asian_total']['strict_full_win']}/{overall['asian_total']['non_push_count']}`（{_fmt_pct(overall['asian_total']['strict_full_win_rate'])}；五类明细：赢 `{overall['asian_total']['win']}` / 半赢 `{overall['asian_total']['half_win']}` / 走盘 `{overall['asian_total']['push']}` / 半输 `{overall['asian_total']['half_loss']}` / 输 `{overall['asian_total']['loss']}`） |",
         '',
         '## 2. 自动分桶统计',
     ]
@@ -698,7 +745,7 @@ def render_markdown(report):
                 f"| `{stats['exact_primary_hits']}/{stats['settled_available_count']}` ({_fmt_pct(stats['exact_primary_rate'])}) "
                 f"| `{stats['top3_hits']}/{stats['settled_available_count']}` ({_fmt_pct(stats['top3_rate'])}) "
                 f"| `{stats['wdl_hits']}/{stats['settled_available_count']}` ({_fmt_pct(stats['wdl_rate'])}) "
-                f"| `{tot['strict_full_win']}/{tot['evaluated_count']}` ({_fmt_pct(tot['strict_full_win_rate'])}) "
+                f"| `{tot['strict_full_win']}/{tot['non_push_count']}` ({_fmt_pct(tot['strict_full_win_rate'])}) "
                 f"| {_fmt_pct(obs['total_ge_4_rate'])} / {_fmt_pct(obs['margin_ge_3_rate'])} / {_fmt_pct(obs['favorite_upset_rate'])} |"
             )
 
