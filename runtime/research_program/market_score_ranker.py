@@ -7,7 +7,7 @@ import numpy as np
 
 from research.analysis_freeze import aware, digest
 from .elo_kelly_shadow import devig
-from .kpi_score_candidate import FEATURE_NAMES, LEAGUES, form_features
+from .kpi_score_candidate import FEATURE_NAMES, LEAGUES, form_features, mask_xg
 from .live_score_form import side_form
 from .market_baseline import _paired_capture, predict as market_forecast, quote_only_matrices
 from .score_form import cell_index
@@ -164,19 +164,29 @@ def predict(artifact, fixture):
     if (artifact['version']!=VERSION or artifact_identity(artifact)!=artifact['artifact_sha256']
             or artifact['arm'] not in ARMS):
         raise ValueError('ranker artifact integrity or arm mismatch')
+    use_xg = artifact.get('use_xg')
+    if 'use_xg' in artifact and type(use_xg) is not bool:
+        raise ValueError('invalid ranker xG configuration')
+    if use_xg is not None:
+        base.update(feature_triggered=False, form_component=None, fallback_reason=None)
     if (fixture.get('cohort') not in LEAGUES or fixture.get('stage')!='regular'
             or fixture.get('score_basis')!='regulation_90'):
+        if use_xg is not None:
+            base['fallback_reason'] = 'outside_trained_scope'
         return dict(base,status='ABSTAIN',reasons=['OUTSIDE_TRAINED_SCOPE'])
     cutoff,kickoff=[aware(fixture[k]) for k in ('cutoff_at','kickoff_at')]
     if not aware(artifact['built_at'])<=cutoff<kickoff or artifact['selection_end']>=kickoff.date().isoformat():
         raise ValueError('invalid prediction cutoff')
     market=market_forecast(fixture)
     if market['status']!='AVAILABLE':
+        if use_xg is not None:
+            base['fallback_reason'] = 'missing_verified_market'
         return dict(base,status='ABSTAIN',reasons=market['reasons'])
     quote=market['quote_snapshot']
     line=quote['total']['line']
     main={'bookmaker':quote['bookmaker'],'h2h':quote['h2h']['prices'],'total':dict(quote['total']['prices'],line=line)}
     arm=artifact['arm']
+    trace = {'feature_triggered': False, 'form_component': None, 'fallback_reason': None}
     form=np.full((2,len(FEATURE_NAMES)),np.nan)
     fallback=None
     if arm.startswith('path_rank'):
@@ -186,8 +196,20 @@ def predict(artifact, fixture):
         snapshot=fixture.get('recent_league_form')
         if snapshot and snapshot.get('cohort')==fixture['cohort'] and snapshot.get('match_id')==fixture['match_id']:
             home,away=[side_form(fixture,snapshot,k) for k in ('home','away')]
+            trace['prior_window'] = {side: {'matches': values['n'], 'xg_pairs': values['xg_n']}
+                                     for side, values in (('home', home), ('away', away))}
             if min(home['n'],away['n']):
                 form=form_features(fixture['cohort'],home,away,fixture['neutral'])
+                paired = min(home['xg_n'], away['xg_n']) > 0
+                if use_xg is not None and (not use_xg or not paired):
+                    mask_xg(form[None, :, :])
+                trace.update(feature_triggered=use_xg and paired,
+                             form_component='form_xg' if use_xg and paired else 'form_goals',
+                             fallback_reason='missing_paired_prior_xg' if use_xg and not paired else None)
+            else:
+                trace['fallback_reason'] = 'insufficient_prior_matches'
+        else:
+            trace['fallback_reason'] = 'missing_recent_form'
         if np.isnan(form).all():
             fallback=fallback or arm
             arm=arm.replace('form_rank','market_rank')
@@ -201,6 +223,8 @@ def predict(artifact, fixture):
         distribution=mix(distribution[None,:,:],artifact['form_model' if is_form else 'market_model'],x[None,:],fraction)[0]
     numerics=score_picks(distribution,line=line)
     numerics['wdl']=PRICES[stable_wdl([numerics['wdl_probabilities'][d] for d in PRICES])]
+    if use_xg is not None:
+        base.update(trace)
     return dict(base, **numerics, status='AVAILABLE',top3=top_three_scores(distribution),arm=arm,
                 fallback_from=fallback,quote_snapshot_sha256=market['quote_snapshot_sha256'],
                 native_quote_books=1+len(peers),configured_book_scope=book_scope,matrix=distribution.tolist(),matrix_sha256=digest(distribution.tolist()))

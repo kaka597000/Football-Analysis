@@ -92,10 +92,16 @@ def predict(artifact, fixture):
     if (artifact.get('version') != VERSION or artifact_identity(artifact) != artifact.get('artifact_sha256')
             or artifact['selected_recipe'] not in RECIPES):
         raise ValueError('invalid candidate artifact')
-    base = {'version': VERSION, 'artifact_sha256': artifact['artifact_sha256']}
+    recipe = artifact['selected_recipe']
+    use_xg = artifact.get('use_xg', True)
+    if type(use_xg) is not bool or (not use_xg and recipe in ('form_xg', 'blend_25', 'blend_50')):
+        raise ValueError('selected recipe conflicts with artifact xG configuration')
+    base = {'version': VERSION, 'artifact_sha256': artifact['artifact_sha256'],
+            'selected_recipe': recipe, 'feature_triggered': False, 'form_component': None}
     if (not league_bucket(fixture['cohort']) or fixture.get('stage') != 'regular'
             or fixture.get('score_basis') != 'regulation_90'):
-        return dict(base, status='ABSTAIN_OUTSIDE_TRAINED_SCOPE')
+        return dict(base, status='ABSTAIN_OUTSIDE_TRAINED_SCOPE', fallback_reason='outside_trained_scope',
+                    fallback_reasons=['outside_trained_scope'])
     cutoff, kickoff = (aware(fixture[k]) for k in ('cutoff_at', 'kickoff_at'))
     if not aware(artifact['built_at']) <= cutoff < kickoff or artifact['selection_end'] >= kickoff.date().isoformat():
         raise ValueError('candidate publication or selection cutoff')
@@ -106,26 +112,42 @@ def predict(artifact, fixture):
                                     dict(market['quote_snapshot']['total']['prices'], line=market['quote_snapshot']['total']['line']))
         m = full[:SHAPE[0], :SHAPE[1]]
         m /= m.sum()
-    recipe = artifact['selected_recipe']
     form = None
-    if fixture.get('recent_league_form') and (recipe != 'market' and recipe != 'market_tilt' or m is None):
+    reasons = []
+    market_recipe = recipe in ('market', 'market_tilt')
+    if m is None and recipe not in ('form_goals', 'form_xg'):
+        reasons.append('missing_verified_market')
+    need_form = not market_recipe or m is None
+    if need_form and fixture.get('recent_league_form'):
         from .live_score_form import side_form
         snapshot = fixture['recent_league_form']
         if (snapshot.get('cohort'), snapshot.get('match_id')) != (fixture['cohort'], fixture['match_id']):
             raise ValueError('recent form scope mismatch')
         h, a = [side_form(fixture, snapshot, key) for key in ('home', 'away')]
+        base['prior_window'] = {side: {'matches': values['n'], 'xg_pairs': values['xg_n']}
+                                for side, values in (('home', h), ('away', a))}
         if min(h['n'], a['n']):
             feature_row = form_features(fixture['cohort'], h, a, fixture['neutral'])[None, :, :]
-            arm = 'form_goals' if recipe == 'form_goals' or not min(h['xg_n'], a['xg_n']) else 'form_xg'
+            wants_xg = use_xg and recipe != 'form_goals'
+            paired = min(h['xg_n'], a['xg_n']) > 0
+            arm = 'form_xg' if wants_xg and paired else 'form_goals'
+            if wants_xg and not paired:
+                reasons.append('missing_paired_prior_xg')
             if arm == 'form_goals':
                 mask_xg(feature_row)
             form = poisson_matrix(expected_form(artifact[arm], feature_row)[0], SHAPE)
+            base.update(form_component=arm, feature_triggered=(arm == 'form_xg'))
+        else:
+            reasons.append('insufficient_prior_matches')
+    elif need_form:
+        reasons.append('missing_recent_form')
+    base.update(fallback_reason=reasons[0] if reasons else None, fallback_reasons=reasons)
     if m is None and form is None:
         return dict(base, status='ABSTAIN_NO_VERIFIED_MARKET_OR_FORM', quote_status=market)
     if m is None:
         chosen, pathway = form, 'FORM_WITHOUT_LIVE_MARKET'
     elif recipe in ('form_goals', 'form_xg') and form is not None:
-        chosen, pathway = form, recipe
+        chosen, pathway = form, base['form_component']
     else:
         market_used = recalibrate(m[None, :, :], artifact['tilt'])[0] if recipe != 'market' else m
         if recipe in ('blend_25','blend_50') and form is not None:

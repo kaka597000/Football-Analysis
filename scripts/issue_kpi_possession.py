@@ -2,8 +2,9 @@
 
 import argparse
 from collections import Counter
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import gzip
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
@@ -36,7 +37,8 @@ def _idlist(fixtures):
 
 
 def _window(fixtures, universe_path, selection_lock, artifact_path, protocol_path):
-    locked = read(selection_lock)
+    lock_bytes = selection_lock.read_bytes()
+    locked = json.loads(lock_bytes)
     required = {'artifact_file_sha256': sha(artifact_path), 'protocol_sha256': sha(protocol_path)}
     universe_hash = sha(universe_path)
     if (any(locked.get(key) != value for key, value in required.items())
@@ -56,7 +58,7 @@ def _window(fixtures, universe_path, selection_lock, artifact_path, protocol_pat
             or not all(lock_time < target[3] and begin <= target[3] < end for target in _idlist(planned).values())
             or _idlist(planned) != _idlist(prepared)):
         raise ValueError('prepared fixtures differ from the complete locked prospective window')
-    bound = {'schema': SCHEMA, 'universe_sha256': universe_hash, 'selection_lock_sha256': sha(selection_lock),
+    bound = {'schema': SCHEMA, 'universe_sha256': universe_hash, 'selection_lock_sha256': sha256(lock_bytes).hexdigest(),
              **required, 'fixture_count': len(planned), 'league_counts': universe['league_counts'],
              'window': [begin.isoformat(), end.isoformat()],
              'fixtures': [{k: row[k] for k in ('match_id', 'cohort', 'stage', 'kickoff_at', 'home', 'away')}
@@ -104,6 +106,11 @@ def _old_at(market, clock):
         for book in market['book_provenance'].values() for row in book.values())
 
 
+def _model_row(fixture, teams):
+    return {**{key: fixture[key] for key in ('match_id', 'cohort', 'game_date')},
+            'season': '2627', **{f'{side}_name': teams[side]['displayName'] for side in SIDES}}
+
+
 def _predict(fixture, teams, market, predict):
     line, controls = None, {'B0': None, 'sharp': None}
     if market['status'] == 'AVAILABLE':
@@ -111,8 +118,7 @@ def _predict(fixture, teams, market, predict):
         controls = kpi_sharp_replay.baseline_forecasts(market['model_row'])
         b0 = controls['B0']
         controls['B0'] = dict(b0, historical_wdl=b0.get('wdl'), wdl=b0.get('issued_wdl'))
-    row = {key: fixture[key] for key in ('match_id', 'cohort', 'game_date')}
-    row.update(season='2627', line=line, **{f'{side}_name': teams[side]['displayName'] for side in SIDES})
+    row = dict(_model_row(fixture, teams), line=line)
     forecasts = predict(row, controls)
     for name in ('sum', 'pos', 'B0', 'sharp'):
         pick = forecasts.get(name)
@@ -148,7 +154,7 @@ def _first(out, fixture, plan_sha):
             'route': record['payload']['predictions']['route']}
 
 
-def _issue_one(fixture, *, out, evidence_root, plan_sha, history_sha, predict):
+def _issue_one(fixture, *, out, evidence_root, plan_sha, history_sha, predict=None, prepare=None):
     if existing := _first(out, fixture, plan_sha):
         return existing
     cutoff = _now()
@@ -160,6 +166,16 @@ def _issue_one(fixture, *, out, evidence_root, plan_sha, history_sha, predict):
         teams = _espn_schedule(fixture, evidence_root, fixture['cutoff_at'])
     except (AttributeError, KeyError, OSError, TypeError, ValueError):
         return _attempt(out, plan_sha, fixture, 'ESPN_SCHEDULE_OR_STATUS_UNVERIFIED')
+    native_audit = None
+    if prepare is not None:
+        predict, native_audit = prepare(_model_row(fixture, teams))
+        cutoff = _now()
+        observed = native_audit.get('observed_at')
+        if observed and analysis_freeze.aware(observed) > cutoff:
+            raise ValueError('native observation exceeds issue cutoff')
+        if cutoff >= kickoff:
+            return _attempt(out, plan_sha, fixture, 'KICKOFF_REACHED_DURING_NATIVE_OBSERVATION')
+        fixture['cutoff_at'] = cutoff.isoformat()
     if cutoff - analysis_freeze.aware(fixture['market_evidence']['espn']['captured_at']) > market_baseline.MAXIMUM_QUOTE_AGE:
         return _attempt(out, plan_sha, fixture, 'ESPN_SCHEDULE_CAPTURE_TOO_OLD')
 
@@ -178,6 +194,8 @@ def _issue_one(fixture, *, out, evidence_root, plan_sha, history_sha, predict):
                'generated_at': generated.isoformat(), 'model_input': row, 'market': market,
                'predictions': forecasts, 'issuance_code_sha256': sha(__file__),
                'formal_kpi_eligible': False, 'active_route': False}
+    if native_audit is not None:
+        payload['native_input'] = native_audit
     try:
         analysis_freeze.save(payload, fixture, stage='prematch', track=TRACK, root=out / 'freeze',
                              idempotency_key=plan_sha)
@@ -188,18 +206,51 @@ def _issue_one(fixture, *, out, evidence_root, plan_sha, history_sha, predict):
     return _first(out, fixture, plan_sha)
 
 
-def issue(fixtures, *, artifact, protocol, evidence_root, out, universe, selection_lock, history):
-    from scripts.kpi_possession_experiment import History, forecast_one, load_artifact
+def _native_predictor(rows, model, archive_path, selection_lock):
+    from scripts.kpi_possession_experiment import History, forecast_one, normal, season_start
+    from scripts.kpi_possession_native_input import NativeArchive
+
+    base = History.from_completed(rows, {})
+    archive = None
+    loader_sha = sha(Path(__file__).with_name('kpi_possession_native_input.py'))
+
+    def prepare(row):
+        nonlocal archive
+        target = normal(row)
+        window = {r['match_id']: r for side in SIDES for r in base.before(target, side)}
+        prior = list(window.values())
+        events = {}
+        audit = {'reason': 'NATIVE_ARCHIVE_NOT_SUPPLIED'}
+        if archive_path is not None:
+            try:
+                if archive is None:
+                    archive = NativeArchive(archive_path, selection_lock)
+                year = season_start(target['season'], date.fromisoformat(target['game_date']))
+                schedule = [r for r in rows if r['cohort'] == target['cohort'] and r['game_date'] < target['game_date']]
+                events, audit = archive.for_window(prior, target['cohort'], year, schedule)
+            except FileNotFoundError:
+                audit = {'reason': 'NATIVE_ARCHIVE_FILES_NOT_CACHED'}
+        audit['window_match_ids'] = list(window)
+        audit['loader_sha256'] = loader_sha
+        completed = History.from_completed(prior, events)
+        return lambda r, controls: forecast_one(r, completed, model, controls), audit
+
+    return prepare
+
+
+def issue(fixtures, *, artifact, protocol, evidence_root, out, universe, selection_lock, history,
+          statsbomb_cache=None):
+    from scripts.kpi_possession_experiment import load_artifact
 
     artifact, protocol, out = Path(artifact), Path(protocol), Path(out).resolve()
     evidence_root, universe, selection_lock, history = map(Path, (evidence_root, universe, selection_lock, history))
     locked = load_artifact(artifact, protocol)
     prepared, plan = _window(fixtures, universe, selection_lock, artifact, protocol)
     rows = _history_rows(history, set(_idlist(prepared)), _now())
-    completed = History.from_completed(rows, {})
-
-    def predict(row, controls):
-        return forecast_one(row, completed, locked['eras']['modern'], controls)
+    lock_bytes = selection_lock.read_bytes()
+    if sha256(lock_bytes).hexdigest() != plan['selection_lock_sha256']:
+        raise ValueError('selection lock changed during issuance')
+    prepare = _native_predictor(rows, locked['eras']['modern'], statsbomb_cache, json.loads(lock_bytes))
 
     history_sha = sha(history)
     out.mkdir(parents=True, exist_ok=True)
@@ -213,7 +264,7 @@ def issue(fixtures, *, artifact, protocol, evidence_root, out, universe, selecti
             write_new(plan_path, dict(plan, registered_at=_now().isoformat()))
         plan_sha = sha(plan_path)
         matches = {row['match_id']: _issue_one(row, out=out, evidence_root=evidence_root, plan_sha=plan_sha,
-                                              history_sha=history_sha, predict=predict) for row in prepared}
+                                              history_sha=history_sha, prepare=prepare) for row in prepared}
     return {'plan_sha256': plan_sha, 'planned': len(prepared),
             'frozen': sum(row['status'] == 'FROZEN' for row in matches.values()), 'matches': matches}
 
@@ -222,10 +273,11 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ('fixtures', 'artifact', 'protocol', 'evidence-root', 'out', 'universe', 'selection-lock', 'history'):
         parser.add_argument('--' + key, type=Path, required=True)
+    parser.add_argument('--statsbomb-cache', type=Path, help='Verified offline StatsBomb snapshot directory')
     args = parser.parse_args()
     result = issue(read(args.fixtures), artifact=args.artifact, protocol=args.protocol,
                    evidence_root=args.evidence_root, out=args.out, universe=args.universe,
-                   selection_lock=args.selection_lock, history=args.history)
+                   selection_lock=args.selection_lock, history=args.history, statsbomb_cache=args.statsbomb_cache)
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

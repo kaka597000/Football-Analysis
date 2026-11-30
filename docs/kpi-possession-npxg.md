@@ -6,9 +6,9 @@
 
 <img src="https://raw.githubusercontent.com/statsbomb/open-data/4b73468fc5b0f1950f9f66fada70ad3a4f9327cb/img/SB%20-%20Icon%20Lockup%20-%20Colour%20positive.png" width="120" alt="StatsBomb">
 
-## 在 Python 3.12 环境复现
+## 在 Python 3.12 环境评分
 
-从源码仓根目录运行。以下示例将配对数据仓放在相邻目录，使用一个新的工作目录。第一条评分命令仅需要已发布的封存预测与市场面板。
+从源码仓根目录运行。以下示例将配对数据仓放在相邻目录，在新建目录写入评分输出。评分只需要已发布的封存预测和市场面板。
 
 ```bash
 paired_root=../kaka597000-Football-Analysis-Data
@@ -16,6 +16,30 @@ study_dir="$paired_root/workspace-updates/20261129-five-league-possession-npxg"
 work_dir=$(mktemp -d)
 python scripts/kpi_possession_score.py --panels "$study_dir/inputs/market-panels" \
   --forecasts "$study_dir/forecasts" --out "$work_dir/score-from-sealed"
+```
+
+`results.json` 在各窗口、联赛、球队激活层和认证子集的 `candidate_evaluation` 中保存 `feature_triggered_matches`、`total_matches` 和 `feature_trigger_rate_pct`。单场至少一队实际用到合格的此前六场原生射门与控球数据即计为触发。评分器核对双方球队记录、触发球队数，以及触发球队的原生数据源和六个不同的历史比赛标识。已触发时，两轨仍可能算出相同的比分或进球均值。补充 2.5 球均价分组的触发率以具备真实双边均价的比赛为分母。
+
+有比赛且触发为零的分组标记为 `REJECTED_NO_FEATURE_TRIGGER`，该组只输出触发诊断和适用的 B0、Sharp 基线。`fallback_routes` 按整场共同回退计数，`fallback_route_pct_of_all_matches` 给出各路径占该组全部比赛的百分比。`fallback_reason` 按封存的球队侧记录计数，并列出缺少原因记录的球队侧。空组标记为 `NOT_EVALUATED_EMPTY_POPULATION`。有触发场次的窗口仍按预登记回退策略核算全批，`by_active_sides.any` 另列实际触发场次的结果。
+
+默认选择五个窗口，可重复使用 `--panel` 指定所需窗口。CLI 在写出 JSON 与摘要后，按所选窗口全批的状态退出。全部窗口有触发时返回 `0`，状态为 `EVALUATED`。全部窗口零触发时返回 `1`，状态为 `REJECTED_NO_FEATURE_TRIGGER`。部分窗口零触发时也返回 `1`，状态为 `PARTIALLY_REJECTED_NO_FEATURE_TRIGGER`，合格窗口的结果照常保存。单独评估 2015/16 补充样本可使用 `--panel supplementary`，其触发覆盖为 409 / 1,826 场。
+
+```bash
+python scripts/kpi_possession_score.py --panel supplementary \
+  --panels "$study_dir/inputs/market-panels" --forecasts "$study_dir/forecasts" \
+  --out "$work_dir/score-2015-16"
+```
+
+## 逐字节重放原封存结果
+
+`--legacy-replay` 专用于 #135 已发布的五个窗口和原始封存输入，按原协议生成版本 1 评分文件。从封存预测重放时，用新的输出目录，并检查两个结果文件。
+
+```bash
+python scripts/kpi_possession_score.py --legacy-replay \
+  --panels "$study_dir/inputs/market-panels" --forecasts "$study_dir/forecasts" \
+  --out "$work_dir/review-from-sealed-v1"
+cmp "$study_dir/review/results.json" "$work_dir/review-from-sealed-v1/results.json"
+cmp "$study_dir/review/summary.md" "$work_dir/review-from-sealed-v1/summary.md"
 ```
 
 重建特征会从固定的 StatsBomb 公共版本下载约 6.7 GB 事件文件。已有核验缓存可在相同目录使用 `--offline`。原始事件与逐场衍生输入由使用者在本地生成。下列命令只在工作目录写入复跑结果。
@@ -32,7 +56,7 @@ python scripts/kpi_possession_experiment.py predict \
   --artifact "$work_dir/artifact.json" --events "$work_dir/statsbomb/matches.jsonl" \
   --certified-history "$work_dir/prospective/canonical-history-2627.jsonl" \
   --out "$work_dir/forecasts"
-python scripts/kpi_possession_score.py --panels "$study_dir/inputs/market-panels" \
+python scripts/kpi_possession_score.py --legacy-replay --panels "$study_dir/inputs/market-panels" \
   --forecasts "$work_dir/forecasts" --out "$work_dir/review"
 cmp "$study_dir/artifact.json" "$work_dir/artifact.json"
 diff -rq "$study_dir/forecasts" "$work_dir/forecasts"

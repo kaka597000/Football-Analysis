@@ -41,11 +41,12 @@ def side_form(fixture, snapshot, side):
         a,b=r.get('xgf'),r.get('xga')
         if (a is None)!=(b is None) or (a is not None and any(type(v) not in (int,float) or not math.isfinite(v) or v<0 or v>30 for v in (a,b))):
             raise ValueError('invalid paired xG')
-        if a is not None and r.get('xg_observed_at') is not None:
-            if not kickoff<aware(r['xg_observed_at'])<=cutoff:
+        separate_xg = any(r.get(field) is not None for field in ('xg_observed_at', 'xg_source_url', 'xg_source_sha256'))
+        if a is not None and separate_xg:
+            if not r.get('xg_observed_at') or not kickoff<aware(r['xg_observed_at'])<=cutoff:
                 raise ValueError('xG outside evidence cutoff')
-            if (not re.fullmatch('[0-9a-f]{64}',r['xg_source_sha256']) or
-                    urlsplit(r['xg_source_url']).scheme not in ('http','https') or not urlsplit(r['xg_source_url']).netloc):
+            if (not re.fullmatch('[0-9a-f]{64}', r.get('xg_source_sha256') or '') or
+                    urlsplit(r.get('xg_source_url') or '').scheme not in ('http','https') or not urlsplit(r['xg_source_url']).netloc):
                 raise ValueError('independent xG source required')
         seen.add(r['id'])
         records.append(dict(r,date=kickoff.date().isoformat()))

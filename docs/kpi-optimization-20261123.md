@@ -8,16 +8,25 @@
 
 - 默认双模型入口附加独立盘口基线、严格全赢选边参照和实际 Test 近况输入诊断。盘口基线核验同一事件、同一次采集、同一家机构、带来源报价时点的两类市场。对比分分布的计算只使用盘口与泊松结构。
 - `scripts/train_kpi_candidate.py` 分别拟合近期进失球和真实xG的进球率、盘口比分分布校准。训练使用目标日期前的比赛信息，按赛季固定切分。
+- xG 拟合预检按完整拟合队列计算覆盖率。两队各自在目标赛日前最近六场同联赛比赛中至少有一对真实 xG/xGA，才覆盖该目标。每对必须来自同一来源，两个数均有效、非负且有限，实测 `0.0` 有效。报告另列目标场自身的赛后 xG，以及有盘口评价中回退到进球分支的场次。重建来源缺原始发布时间时，证据为回顾性日期代理。
 - `scripts/forecast_kpi_candidate.py` 运行独立候选和盘口对照，并从同一赛前输入冻结两个首版。缺盘口时可记录合格近期数据的独立比分与胜平负预测，大小球记录缺项。
 - `runtime/research_program/kpi_validation.py review` 校验首版冻结与终场证据，计算四指标、逐场净增、覆盖、真实盘口五类结算。组别中有待完赛样本时继续列出。
 
 ```bash
+python scripts/train_kpi_candidate.py FIXTURES.jsonl --preflight-only
 python scripts/train_kpi_candidate.py FIXTURES.jsonl --protocol PROTOCOL.json --out TRAINING
+python scripts/train_kpi_candidate.py FIXTURES.jsonl --protocol PROTOCOL.json --out GOALS_ONLY --no-use-xg
 python scripts/forecast_kpi_candidate.py --fixtures FUTURE.json --artifact ARTIFACT.json --out ISSUED
 python runtime/research_program/kpi_validation.py review --plan PLAN.json --captures CAPTURE1.json CAPTURE2.json --results RESULTS.json --evidence-root EVIDENCE --out REVIEW.json
 ```
 
-历史输入来自数据仓库本批归档，字段和来源有哈希。比赛概率证据通过 SHA-256 绑定到预测首版，复盘读取实际终场来源和真实盘线。
+历史输入来自数据仓库本批归档，支持已规范化的 `.jsonl` 和 `.jsonl.gz`。工件保存所读取文件的 SHA-256。比赛概率证据通过 SHA-256 绑定到预测首版，复盘读取实际终场来源和真实盘线。
+
+开启 xG 时，完整拟合队列的双队覆盖率必须严格大于 50%。预检在拟合或建立训练输出前打印 JSON。仅进球模式继续拟合进失球和盘口分支。
+
+数据仓 `workspace-updates/20261123-kpi-optimization/source-assets.tar.gz` 中的 `normalized/closing-proxy-with-xg.jsonl.gz` 使用双方赛后总 xG。`normalized/closing-proxy.jsonl.gz` 是合并 Understat 前的版本。旧档的日期隔离重放与具有可核 xG 首次可用时刻的赛前输入分别列示。
+
+新签发的普通 KPI 预测保存 `feature_triggered`、`form_component` 和 `fallback_reasons`。新工件若选中需要 xG 的配方，计划在赛前锁定 `required_feature`。一场都没有触发时，`kpi_validation.py review` 输出诊断并以非零状态退出。已触发但还未结算时，报告列出待结算场次。旧首版缺少使用记录时保留为未知。
 
 ## 样本与决定
 

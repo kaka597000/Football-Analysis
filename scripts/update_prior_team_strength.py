@@ -10,7 +10,7 @@ from pathlib import Path
 
 import numpy as np
 
-from train_prior_team_strength import signature
+from train_prior_team_strength import require_xg_control, signature
 from research_program import prior_team_strength as model
 from research_program.future_validation import read, write_new
 from research_program.kpi_score_candidate import artifact_identity
@@ -38,13 +38,14 @@ def simple(picks):
 
 def main(args):
     out = args.out
-    out.mkdir(parents=True, exist_ok=False)
     model_state, form = read(args.state), read(args.form_artifact)
+    require_xg_control(form)
     for artifact in (model_state, form):
         if artifact_identity(artifact) != artifact['artifact_sha256']:
             raise ValueError('input artifact identity mismatch')
     if signature(args.history) != model_state['source_sha256']:
         raise ValueError('history does not match the fitted state')
+    out.mkdir(parents=True, exist_ok=False)
     with args.history.open() as handle:
         history = sorted((json.loads(line) for line in handle), key=lambda r:r['game_date'])
     states = {k:model.LeagueStrength.restore(v) for k,v in model_state['states'].items()}

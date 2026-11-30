@@ -17,9 +17,11 @@ HERE=Path(__file__).resolve().parents[1]
 sys.path[:0]=[str(HERE/'runtime'),str(HERE/'runtime/v5'),str(HERE/'scripts'),str(HERE)]
 from research_program import market_score_ranker as ranker
 from research_program.future_validation import sha
-from research_program.kpi_score_candidate import form_features, LEAGUES
-from research_program.score_form import WINDOW, summarize
-from train_kpi_candidate import score_arrays, summary, DIRECTIONS
+from research_program.kpi_score_candidate import form_features, LEAGUES, mask_xg
+from research_program.score_form import WINDOW
+from train_kpi_candidate import (DIRECTIONS, bilateral_prior_xg, fallback_counts, form_cutoff, prior_form,
+                                 prior_window_counts, prior_xg_fallback, read_archive_rows,
+                                 require_priced_partitions, require_training_preflight, score_arrays, summary)
 SHAPE = ranker.SHAPE
 
 MODERN={'fit':('1920','2021','2122','2223','2324'),'select':('2425',),'check_2526':('2526',),'check_2627':('2627',)}
@@ -37,8 +39,7 @@ class Fixture:
 def read_fixture_rows(path, partitions):
     labels={season:name for name,seasons in partitions.items() for season in seasons}
     games=[]
-    for line in path.open():
-        r=json.loads(line)
+    for r in read_archive_rows(path):
         if r['cohort'] in LEAGUES and r['season'] in labels:
             if not r['historical_proxy'] or r['score_basis']!='regulation_90' or r['stage']!='regular':
                 raise ValueError('expected date-only completed top-flight regulation label')
@@ -50,16 +51,14 @@ def read_fixture_rows(path, partitions):
     for day,items in groupby(sorted(games,key=lambda r:r['game_date']), lambda r:r['game_date']):
         batch=list(items); target=date.fromisoformat(day)
         for r in batch:
-            home,away=[summarize(list(reversed(history[r['cohort'],r[side]])),target)
+            cutoff = form_cutoff(r, target)
+            home,away=[prior_form(history[r['cohort'],r[side]], target, cutoff, r[side])
                        for side in ('home','away')]
             f=Fixture(r,labels[r['season']],[r['home_goals'],r['away_goals']],form_features(r['cohort'],home,away))
             output.append(f)
         for r in batch:
-            xg=r.get('xg_understat') or r.get('xg') or {}
-            for side,opponent in (('home','away'),('away','home')):
-                history[r['cohort'],r[side]].append({
-                    'date':day,'gf':r[side+'_goals'],'ga':r[opponent+'_goals'],
-                    'xgf':xg.get(side),'xga':xg.get(opponent)})
+            for side in ('home', 'away'):
+                history[r['cohort'],r[side]].append(r)
     for first, second in zip(partitions, list(partitions)[1:]):
         if max(f.raw['game_date'] for f in output if f.split==first) >= min(f.raw['game_date'] for f in output if f.split==second):
             raise ValueError('chronological bucket overlap')
@@ -93,11 +92,24 @@ def blend_models(market, x_market, x_form, x_path, trained):
     return result
 
 
-def train(source, protocol, out, legacy=False, jobs=4):
-    out.mkdir(parents=True,exist_ok=True)
+def train(source, protocol, out, legacy=False, jobs=4, *, use_xg=None, preflight_only=False):
     plan=LEGACY if legacy else MODERN
     all_rows=read_fixture_rows(source,plan)
+    if use_xg is None:
+        use_xg = not legacy
+    examples = [(f.raw, f.split, f.goals, f.features) for f in all_rows]
+    preflight = require_training_preflight(source, examples, use_xg, partitions=plan, require_market=True)
+    if preflight_only:
+        return preflight
+    require_priced_partitions(examples, plan)
+    out.mkdir(parents=True,exist_ok=True)
     dataset=[f for f in all_rows if f.raw.get('market')]
+    coverage = bilateral_prior_xg(np.stack([f.features for f in dataset]))
+    windows = [prior_window_counts(f.features) for f in dataset]
+    fallback = np.asarray([prior_xg_fallback(f.features) for f in dataset], dtype=object)
+    for fixture, has_xg in zip(dataset, coverage, strict=True):
+        if not use_xg or not has_xg:
+            mask_xg(fixture.features[None, :, :])
     print('Constructing aligned market score priors',len(dataset),flush=True)
     if jobs>1:
         with ProcessPoolExecutor(max_workers=jobs) as pool:
@@ -141,14 +153,19 @@ def train(source, protocol, out, legacy=False, jobs=4):
               'built_at':instant,'selection_end':max(f.raw['game_date'] for f in dataset if f.split=='select'),
               'training_end':max(f.raw['game_date'] for f in dataset if f.split=='fit'),
               'market_model':models['market'],'form_model':models['form'],'protocol_sha256':sha(protocol),
-              'source_sha256':sha(source),'path_models_research_only':True}
+              'source_sha256':preflight['source_data_sha256'],'path_models_research_only':True,
+              'use_xg':use_xg,'xg_training_preflight':preflight}
     artifact['artifact_sha256']=ranker.artifact_identity(artifact)
     write(out/'artifact.json',artifact)
     if 'path' in models:
         write(out/'path-model.json',{'version':ranker.VERSION,'training_source':sha(source),'model':models['path']})
     metadata={'input':str(source),'fit_policy':plan,'preselected_offline_arm':research,'preselected_live_arm':selected,
               'live_research_challenger':challenger,'split_population':dict(Counter(f.split for f in all_rows)),
-              'fit_market_xg':sum(bool(f.raw.get('xg_understat') or f.raw.get('xg')) for f in dataset if f.split=='fit'),
+              'xg_training_preflight':preflight,
+              'xg_priced_population':{name:{'priced_matches':int((split==name).sum()),
+                                             'bilateral_xg_inputs':int(coverage[split==name].sum()) if use_xg else 0,
+                                             'fallback_reasons':fallback_counts(fallback[split==name]) if use_xg else {}}
+                                      for name in plan},
               'selection_results':tune,'live_replica_selection_results':live_tune,'outcomes':{}}
     for phase in list(plan)[2:]:
         mask=split==phase
@@ -156,36 +173,48 @@ def train(source, protocol, out, legacy=False, jobs=4):
         live_predictions=collect(live_arms,mask)
         metadata['outcomes'][phase]={'offline':{k:summary(v) for k,v in all_predictions.items()},
                                      'native_single_book':{k:summary(v) for k,v in live_predictions.items()}}
-        with (out/(phase+'-paired.jsonl')).open('w') as file:
-            for idx,f in enumerate(t for t in dataset if t.split==phase):
+        with (out/(phase+'-paired.jsonl')).open('x') as file:
+            for idx, index in enumerate(np.flatnonzero(mask)):
+                f = dataset[index]
                 cells={k:v for k,v in all_predictions.items()}
                 cells.update({'native_'+k:v for k,v in live_predictions.items()})
                 r={'id':f.raw['match_id'],'cohort':f.raw['cohort'],'date':f.raw['game_date'],
-                   'actual':f.goals,'line':f.raw['market']['total']['line'],'forecast':{}}
+                   'actual':f.goals,'line':f.raw['market']['total']['line'], 'prior_window':windows[index], 'forecast':{}}
                 for k,v in cells.items():
                     top=[f'{n//SHAPE[1]}-{n%SHAPE[1]}' for n in v['top'][idx]]
+                    form = k.removeprefix('native_').startswith(('form_rank', 'path_rank'))
+                    triggered = form and use_xg and bool(coverage[index])
                     r['forecast'][k]={'top3':top,'wdl':DIRECTIONS[v['wdl'][idx]],
-                                      'settlement':int(v['settlement'][idx])}
+                                      'settlement':int(v['settlement'][idx]),'feature_triggered':triggered,
+                                      'form_component':('form_xg' if triggered else 'form_goals') if form else None,
+                                      'fallback_reason':fallback[index] if form and use_xg else None}
                 file.write(json.dumps(r,allow_nan=False)+'\n')
             for f in all_rows:
                 if f.split==phase and not f.raw.get('market'):
                     r={'id':f.raw['match_id'],'cohort':f.raw['cohort'],'date':f.raw['game_date'],
-                       'actual':f.goals,'line':None,'forecast':{}}
+                       'actual':f.goals,'line':None, 'feature_triggered':False,
+                       'fallback_reason':'missing_verified_market', 'forecast':{}}
                     file.write(json.dumps(r,allow_nan=False)+'\n')
     write(out/'summary.json',metadata)
     print(json.dumps({k:v for k,v in metadata.items() if k not in ('selection_results','live_replica_selection_results')},indent=2),flush=True)
 
 
 def write(path,data):
-    path.write_text(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False)+'\n')
+    with path.open('x') as handle:
+        handle.write(json.dumps(data,ensure_ascii=False,indent=2,allow_nan=False)+'\n')
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
     parser.add_argument('source',type=Path)
-    parser.add_argument('--protocol',required=True,type=Path)
-    parser.add_argument('--out',required=True,type=Path)
+    parser.add_argument('--protocol',type=Path)
+    parser.add_argument('--out',type=Path)
     parser.add_argument('--legacy',action='store_true')
     parser.add_argument('--jobs',type=int,default=4)
+    parser.add_argument('--use-xg', action=argparse.BooleanOptionalAction, default=None,
+                        help='enable xG for form features (default: enabled for modern archives, disabled with --legacy)')
+    parser.add_argument('--preflight-only', action='store_true', help='report coverage without fitting a model')
     args=parser.parse_args()
-    train(args.source,args.protocol,args.out,args.legacy,args.jobs)
+    if not args.preflight_only and (args.protocol is None or args.out is None):
+        parser.error('training requires --protocol and --out')
+    train(args.source,args.protocol,args.out,args.legacy,args.jobs,use_xg=args.use_xg,preflight_only=args.preflight_only)

@@ -85,6 +85,30 @@ class KPIValidationTests(TestCase):
         self.assertEqual(m['actual_ou']['hits'], 0)
         self.assertFalse(result['targets_met_on_complete_population'])
 
+    def test_required_xg_is_locked_with_evidence_and_zero_trigger_has_no_comparison(self):
+        self.specs[0]['required_feature'] = 'prior_team_xg'
+        plan = self.plan(2)
+        fixture, candidate, baseline = self.inputs(0)
+        with self.assertRaisesRegex(ValueError, 'frozen usage'):
+            kpi.capture(plan, fixture, candidate, baseline, freeze_root=self.freeze)
+        candidate.update(feature_triggered=False, fallback_reasons=['missing_paired_prior_xg'],
+                         forecast_evidence_sha256='f' * 64)
+        record = kpi.read(kpi.capture(plan, fixture, candidate, baseline, freeze_root=self.freeze)['path'])
+        label = self.result(0, 2, 0)
+        rejected = self.review(plan, [record], [label])
+        self.assertEqual(rejected['status'], 'NO_FEATURE_TRIGGER')
+        self.assertEqual(rejected['xg_coverage']['feature_triggered_matches'], 0)
+        self.assertEqual(rejected['xg_coverage']['unrecorded_matches'], 1)
+        self.assertNotIn('paired_vs_market_baseline', rejected)
+        fixture, candidate, baseline = self.inputs(1)
+        candidate.update(feature_triggered=True, fallback_reasons=[], forecast_evidence_sha256='d' * 64)
+        active = kpi.read(kpi.capture(plan, fixture, candidate, baseline, freeze_root=self.freeze)['path'])
+        pending = self.review(plan, [record, active], [label])
+        self.assertEqual(pending['status'], 'AWAITING_TRIGGERED_RESULTS')
+        evaluated = self.review(plan, [record, active], [label, self.result(1, 1, 1)])
+        self.assertEqual(evaluated['xg_coverage']['feature_triggered_fraction'], .5)
+        self.assertIn('paired_vs_market_baseline', evaluated)
+
     def test_strict_total_excludes_pushes_and_reports_uncertainty(self):
         plan = self.plan(2)
         original = [self.capture(plan, n, 2.) for n in range(2)]

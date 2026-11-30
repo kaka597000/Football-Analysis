@@ -5,6 +5,7 @@ import numpy as np
 
 from research_program import market_score_ranker as ranker
 from research_program import test_market_baseline as market_tests
+from research_program.kpi_score_candidate import FEATURE_NAMES
 
 
 class ScoreRankerTests(TestCase):
@@ -45,6 +46,22 @@ class ScoreRankerTests(TestCase):
         self.assertEqual(result['fallback_from'],'form_rank_25')
         self.assertEqual(unused.call_args.args[1],'quoted')
         self.assertEqual(len(set(result['top3'])),3)
+
+    def test_explicit_goals_only_ranker_masks_live_xg(self):
+        fixture = dict(market_tests.MarketBaselineTests().fixture(), cohort='eng.1', stage='regular', neutral=False)
+        fixture['recent_league_form'] = {'cohort': fixture['cohort'], 'match_id': fixture['match_id']}
+        artifact = {'version': ranker.VERSION, 'arm': 'form_rank_25', 'form_model': 'form', 'use_xg': False,
+                    'built_at': '2026-11-23T10:00:00Z', 'selection_end': '2025-05-31'}
+        artifact['artifact_sha256'] = ranker.artifact_identity(artifact)
+        form = {'n': 6, 'xg_n': 5, 'xgf': 3., 'xga': 2.8, 'gf': 1., 'ga': .9,
+                'gap': 4, 'points': 2., 'btts': .5, 'over25': .3}
+        with patch.object(ranker, 'side_form', return_value=form), patch.object(ranker, 'design_row', wraps=ranker.design_row) as design:
+            with patch.object(ranker, 'mix', side_effect=lambda anchors, text, features, fraction: anchors):
+                ranker.predict(artifact, fixture)
+        form_input = design.call_args.args[3]
+        self.assertTrue(np.all(form_input[:, FEATURE_NAMES.index('own_xg_n')] == 0.))
+        np.testing.assert_array_equal(form_input[:, FEATURE_NAMES.index('own_xgf')],
+                                      form_input[:, FEATURE_NAMES.index('own_gf')])
 
     def test_peer_only_same_capture_and_valid_clock(self):
         fixture = market_tests.MarketBaselineTests().fixture()

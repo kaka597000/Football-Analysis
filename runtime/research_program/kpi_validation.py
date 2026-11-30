@@ -43,7 +43,12 @@ def _artifact(spec):
     version, sha256 = spec['version'], spec['artifact_sha256']
     if not version or not re.fullmatch('[0-9a-f]{64}', sha256):
         raise ValueError('locked candidate or market specification identity required')
-    return {'version': version, 'artifact_sha256': sha256}
+    result = {'version': version, 'artifact_sha256': sha256}
+    if 'required_feature' in spec:
+        if spec['required_feature'] != 'prior_team_xg':
+            raise ValueError('unknown required forecast feature')
+        result['required_feature'] = spec['required_feature']
+    return result
 
 
 def _registered_receipt(payload, root):
@@ -165,6 +170,14 @@ def _selection(prediction, identity, cutoff, issued_at, actual_line):
         if not isinstance(evidence_hash, str) or not re.fullmatch('[0-9a-f]{64}', evidence_hash):
             raise ValueError('forecast evidence digest must be SHA-256')
         selected['forecast_evidence_sha256'] = evidence_hash
+    if 'required_feature' in identity:
+        triggered = prediction.get('feature_triggered')
+        reasons = prediction.get('fallback_reasons')
+        if (type(triggered) is not bool or not isinstance(reasons, list)
+                or not all(isinstance(reason, str) and reason.strip() for reason in reasons)
+                or (not triggered and not reasons) or (triggered and primary is None) or not evidence_hash):
+            raise ValueError('feature experiment requires frozen usage and fallback evidence')
+        selected.update(feature_triggered=triggered, fallback_reasons=reasons)
     return selected
 
 
@@ -293,6 +306,24 @@ def _paired(rows, metric):
             'net_rate': _rate(net, n)}
 
 
+def xg_coverage(forecasts):
+    total = len(forecasts)
+    triggered = sum(row.get('feature_triggered') is True for row in forecasts)
+    observed = sum(type(row.get('feature_triggered')) is bool for row in forecasts)
+    reasons = Counter()
+    fallback_matches = 0
+    for row in forecasts:
+        codes = row.get('fallback_reasons') or ([row['fallback_reason']] if row.get('fallback_reason') else [])
+        if codes:
+            fallback_matches += 1
+            reasons.update(set(codes))
+    return {'total_matches': total, 'feature_triggered_matches': triggered,
+            'feature_triggered_fraction': _rate(triggered, total) if observed == total else None,
+            'unrecorded_matches': total - observed, 'fallback_matches_with_evidence': fallback_matches,
+            'fallback_reasons': {k: {'matches': v, 'fraction_of_all': v / total}
+                                 for k, v in sorted(reasons.items())}}
+
+
 def review(plan_record, captures, results, *, evidence_root=None):
     """Score the fixed cohort without substituting late picks or removing missing games."""
     plan = _plan(plan_record)
@@ -317,6 +348,20 @@ def review(plan_record, captures, results, *, evidence_root=None):
         if mid not in registered or mid in labels:
             raise ValueError('duplicate or unregistered actual')
         labels[mid] = _actual(result, registered[mid], evidence_root, now)
+    usage = {}
+    if 'required_feature' in plan['candidate']:
+        evidence = {mid: item[1]['candidate'] for mid, item in predictions.items()}
+        coverage = xg_coverage([evidence.get(mid, {}) for mid in registered])
+        issued_active = coverage['feature_triggered_matches']
+        settled_active = sum(row['feature_triggered'] and labels.get(mid) is not None for mid, row in evidence.items())
+        coverage['settled_feature_triggered_matches'] = settled_active
+        usage = {'required_feature': plan['candidate']['required_feature'], 'xg_coverage': coverage}
+        if not settled_active:
+            return {'schema': 'WCPP-KPI-FEATURE-DIAGNOSTIC-1', 'plan_sha256': plan_record['record_sha256'],
+                    'population': len(registered), 'missing_first_captures': sorted(registered.keys() - evidence.keys()),
+                    'pending_matches': [mid for mid in registered if labels.get(mid) is None],
+                    'status': 'AWAITING_TRIGGERED_RESULTS' if issued_active else 'NO_FEATURE_TRIGGER',
+                    'automatic_promotion': False, **usage}
     rows = []
     for mid in registered:
         line, picks = predictions.get(mid, (None, {}))
@@ -344,7 +389,7 @@ def review(plan_record, captures, results, *, evidence_root=None):
         'targets_met_on_complete_population': meets_targets,
         'targets_supported_by_per_metric_wilson_95': statistically_supported,
         'confidence_interval_scope': 'NOMINAL_PER_METRIC_PER_MATCH; NO JOINT_OR_CLUSTER_CLAIM',
-        'automatic_promotion': False, 'rows': rows,
+        'automatic_promotion': False, 'rows': rows, **usage,
     }
 
 
@@ -380,7 +425,9 @@ def main():
         result = review(read(args.plan), [read(p) for p in args.captures], read(args.results),
                         evidence_root=args.evidence_root)
     write_new(args.out, result)
+    if result.get('status') == 'NO_FEATURE_TRIGGER':
+        return 1
 
 
 if __name__ == '__main__':
-    main()
+    raise SystemExit(main())

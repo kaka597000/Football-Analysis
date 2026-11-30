@@ -124,17 +124,23 @@ def objective(values):
             -values.get('logloss', float('inf')))
 
 
+def require_xg_control(artifact):
+    if artifact.get('use_xg') is False or not artifact.get('form_xg') or not artifact.get('form_goals'):
+        raise ValueError('the six-match xG control requires an xG-enabled form artifact')
+
+
 def run(args):
+    history = read(args.form_artifact)
+    require_xg_control(history)
     out = args.out
     out.mkdir(parents=True, exist_ok=False)
     examples, population = read_examples(args.source)
     rows, partitions, actual, features = zip(*examples)
     actual, partitions = np.array(actual), np.array(partitions)
-    markets = historical_markets(args.source, rows, args.cache, args.jobs)
-    history = read(args.form_artifact)
     if (form.artifact_identity(history) != history['artifact_sha256']
             or history['selection_end'] >= min(r['game_date'] for r in rows if r['season'] == '2526')):
         raise ValueError('incompatible six-game control')
+    markets = historical_markets(args.source, rows, args.cache, args.jobs)
     x = np.stack(features)
     has_history = x[:, :, form.FEATURE_NAMES.index('own_n')].min(axis=1) > 0
     has_xg = x[:, :, form.FEATURE_NAMES.index('own_xg_n')].min(axis=1) > 0
