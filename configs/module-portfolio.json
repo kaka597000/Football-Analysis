@@ -119,6 +119,16 @@
   },
   "candidates": [
     {
+      "id": "kpi_score_kernel_v2",
+      "status": "validation",
+      "role": "第一阶段联合比分核、事前置信分层和只读预测参考",
+      "prediction_values_modified": false,
+      "evidence": {
+        "repository": "kaka597000/Football-Analysis",
+        "path": "docs/phase1-kpi-optimization-20261130.md"
+      }
+    },
+    {
       "id": "active-current-test",
       "status": "active",
       "evidence": {
