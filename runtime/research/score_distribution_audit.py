@@ -267,7 +267,7 @@ def _aware(value):
 def _reference(reference, *, expected_track, match_id, cutoff, verify_record):
     if not isinstance(reference, dict) or not reference.get('path') or not reference.get('sha256'):
         raise ValueError('complete issued freeze reference required')
-    record = verify_record(json.loads(Path(reference['path']).read_text()))
+    record = verify_record(json.loads(Path(reference['path']).read_text(encoding='utf-8')))
     if (record['record_sha256'] != reference['sha256'] or record['track'] != expected_track
             or record['stage'] != 'prematch' or record['match_id'] != match_id):
         raise ValueError('issued reference identity, track or checksum mismatch')
