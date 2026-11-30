@@ -12,11 +12,9 @@ import json
 from pathlib import Path
 
 try:
-    from runtime.v2_test.data_contract import aware, digest, public_url, snapshot
-    from runtime.research_program.future_validation import quote_audit
+    from runtime.quote_contract import aware, digest, public_url, quote_audit, snapshot
 except ModuleNotFoundError:
-    from v2_test.data_contract import aware, digest, public_url, snapshot
-    from research_program.future_validation import quote_audit
+    from quote_contract import aware, digest, public_url, quote_audit, snapshot
 
 
 def _source(root, metadata, cutoff):

@@ -1,81 +1,77 @@
-"""Check the documented module and route inventory using local files."""
+"""Check the single-model module portfolio and priority scope configuration."""
 import argparse
-import hashlib
 import json
 from pathlib import Path
 
-from runtime.competition_scope import CONFIG, inventory
+from runtime.competition_scope import CONFIG, inventory, policy
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "configs/module-portfolio.json"
-ROUTE_LISTS = ("retained_active_routes", "historical_only_routes", "missing_competitions")
+MANIFEST = ROOT / 'configs/module-portfolio.json'
 
 
-def check(manifest, registry_path=None):
-    registered = manifest["routing"]["recorded_registry"]
-    roots = [item["path"] for item in manifest["modules"]]
+def check(manifest):
+    roots = [item['path'] for item in manifest['modules']]
     if len(set(roots)) != len(roots):
-        raise ValueError("duplicate module group")
+        raise ValueError('duplicate module group')
 
     errors = []
-    for item in manifest["modules"] + manifest["candidates"]:
-        if item["status"] not in manifest["states"]:
+    for item in manifest['modules'] + manifest.get('candidates', []):
+        if item['status'] not in manifest['states']:
             errors.append(f"unrecognized status: {item['status']}")
     for root in roots:
         if not (ROOT / root).exists():
             errors.append(f"missing module group: {root}")
 
     sources = sorted(
-        path.relative_to(ROOT).as_posix() for path in (ROOT / "runtime").rglob("*.py")
-        if not path.name.startswith("test_")
+        path.relative_to(ROOT).as_posix()
+        for path in (ROOT / 'runtime').rglob('*.py')
+        if not path.name.startswith('test_')
     )
     for source in sources:
-        if not any(source == root or source.startswith(root + "/") for root in roots):
+        if not any(source == root or source.startswith(root + '/') for root in roots):
             errors.append(f"unclassified source: {source}")
 
-    if ROOT / manifest["routing"]["scope_path"] != CONFIG:
-        errors.append("inventory must refer to the formal scope")
-    route_keys = registered["retained_active_routes"] + registered["historical_only_routes"]
-    if len(route_keys) != len(set(route_keys)):
-        errors.append("duplicate recorded route")
+    if ROOT / manifest['routing']['scope_path'] != CONFIG:
+        errors.append('inventory must refer to the priority scope config')
 
-    # Without an explicit registry, reconcile only the recorded keys with policy.
-    registry = {"models": dict.fromkeys(route_keys)}
-    if registry_path is not None:
-        contents = registry_path.read_bytes()
-        registry = json.loads(contents)
-        if (hashlib.sha256(contents).hexdigest() != registered["sha256"]
-                or any(registry.get(key) != registered[key] for key in ("version", "status"))):
-            errors.append("registry identity differs from the recorded snapshot")
+    scope_cfg = policy()
+    gap_codes = [c['code'] for c in scope_cfg['competitions'] if c.get('active_route_gap')]
+    if gap_codes:
+        errors.append(f"unexpected active_route_gap entries: {gap_codes}")
 
-    scope = inventory(registry)
-    if scope["scope_count"] != registered["scope_count"]:
-        errors.append("formal scope count differs from the snapshot")
-    for key in ROUTE_LISTS:
-        if sorted(scope[key]) != sorted(registered[key]):
-            errors.append(f"route inventory differs: {key}")
+    scope = inventory()
+    expected = manifest['routing']['single_model_coverage']
+    if scope['scope_count'] != expected['scope_count']:
+        errors.append('priority scope count differs from manifest')
+    if scope['active_model'] != expected['version']:
+        errors.append('active model version differs from manifest')
+    if sorted(scope['missing_competitions']) != sorted(expected['missing_competitions']):
+        errors.append('missing competitions differ from manifest')
+
+    active_cfg = manifest.get('active_model') or {}
+    engine_rel = active_cfg.get('engine')
+    if not engine_rel or not (ROOT / engine_rel).is_file():
+        errors.append(f"missing active model engine: {engine_rel}")
 
     return {
-        "module_groups": len(roots),
-        "runtime_sources": len(sources),
-        "registry_verified": registry_path is not None and not errors,
-        "scope_count": scope["scope_count"],
-        "in_scope_routes": len(scope["retained_active_routes"]),
-        "historical_routes": len(scope["historical_only_routes"]),
-        "missing_competitions": scope["missing_competitions"],
-        "errors": errors,
+        'active_model': scope['active_model'],
+        'module_groups': len(roots),
+        'runtime_sources': len(sources),
+        'scope_count': scope['scope_count'],
+        'open_regulation_90': scope['open_regulation_90'],
+        'missing_competitions': scope['missing_competitions'],
+        'errors': errors,
     }
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--registry", type=Path, help="Optional original registry for snapshot verification")
-    args = parser.parse_args()
-    report = check(json.loads(MANIFEST.read_text(encoding="utf-8")), args.registry)
-    print(json.dumps(report, indent=2))
-    return bool(report["errors"])
+    parser.parse_args()
+    report = check(json.loads(MANIFEST.read_text(encoding='utf-8')))
+    print(json.dumps(report, indent=2, ensure_ascii=False))
+    return bool(report['errors'])
 
 
-if __name__ == "__main__":
+if __name__ == '__main__':
     raise SystemExit(main())

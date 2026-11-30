@@ -20,11 +20,11 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 try:
     from runtime.automation.collection_status import classify_failure
     from runtime.automation.market_identity import scheduled_competition, team_match
-    from runtime.v2_test.data_contract import aware, digest, public_url, safe_content, snapshot, validate
+    from runtime.quote_contract import aware, digest, public_url, safe_content, snapshot, validate
 except ModuleNotFoundError:
     from automation.collection_status import classify_failure
     from automation.market_identity import scheduled_competition, team_match
-    from v2_test.data_contract import aware, digest, public_url, safe_content, snapshot, validate
+    from quote_contract import aware, digest, public_url, safe_content, snapshot, validate
 
 BASE = 'https://api.infersports.dev'
 ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard'

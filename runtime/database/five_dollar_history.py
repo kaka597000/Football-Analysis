@@ -10,10 +10,20 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]/'v4'))
-from provider_feed import scrub
 from scope_registry import LEAGUES, normalize_name, season_for
 from store import Store, now, digest
+
+_PRIVATE_FIELDS = {'key', 'api_key', 'apikey', 'token', 'authorization', 'access_token', 'secret'}
+
+
+def scrub(value, key):
+    if isinstance(value, dict):
+        return {k: scrub(v, key) for k, v in value.items() if k.lower() not in _PRIVATE_FIELDS}
+    if isinstance(value, list):
+        return [scrub(v, key) for v in value]
+    if isinstance(value, str):
+        return value.replace(key, '[REDACTED]') if key else value
+    return value
 
 TARGETS = {
     'eng.1': (4160026622, 'England Premier League', 'GB-ENG'),

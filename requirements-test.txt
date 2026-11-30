@@ -1,5 +1,3 @@
-lightgbm==4.6.0
-scikit-learn==1.8.0
-xgboost-cpu==3.4.1
-catboost==1.2.10
-optuna==5.0.0
+# Test dependencies — core unittest suite relies only on Python stdlib + requirements.txt.
+# Heavy ML packages (lightgbm, scikit-learn, xgboost, catboost, optuna) were removed during
+# the single-model cleanup (see git tag archive/pre-single-model-cleanup).

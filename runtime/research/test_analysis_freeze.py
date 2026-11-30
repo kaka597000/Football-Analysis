@@ -79,38 +79,37 @@ class FreezeTests(unittest.TestCase):
             self.assertEqual(resumed, first)
             self.assertEqual(len(list(Path(root).glob('*/*.json'))), 1)
 
-    def test_default_cli_saves_exact_pair_before_output(self):
+    def test_default_cli_saves_exact_single_model_before_output(self):
         sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
         import predict_active
+        from prediction_diagnostics import attach as attach_diagnostics
         with tempfile.TemporaryDirectory() as directory:
             folder = Path(directory)
             fixture = self.fixture()
             source = folder / 'fixture.json'; source.write_text(json.dumps(fixture))
             target = folder / 'output.json'
-            pair = {'match_id': fixture['match_id'],
-                    'current_model': {'primary': '1-0', 'matrix': [[0, 0], [1, 0]]},
-                    'test_model': {'primary': '0-0', 'matrix': [[1, 0], [0, 0]]}}
+            single = attach_diagnostics({
+                'match_id': fixture['match_id'],
+                'model_version': 'WCPP-SHARP-KERNEL-1',
+                'status': 'AVAILABLE',
+                'primary': '1-0',
+                'top3': ['1-0', '2-0', '1-1'],
+                'matrix': [[0.0, 0.0], [1.0, 0.0]],
+                'input': copy.deepcopy(fixture),
+            }, fixture)
             arguments = ['predict_active.py', str(source), '--out', str(target),
                          '--freeze-root', str(folder / 'freezes')]
-            with patch.object(predict_active, 'run', return_value=copy.deepcopy(pair)), \
+            with patch.object(predict_active, 'run', return_value=copy.deepcopy(single)), \
                  patch.object(sys, 'argv', arguments), patch('builtins.print'):
                 predict_active.main()
-            output = json.loads(target.read_text())
-            frozen = verify(json.loads(Path(output['freeze_receipt']['path']).read_text()))
+            output = json.loads(target.read_text(encoding='utf-8'))
+            frozen = verify(json.loads(Path(output['freeze_receipt']['path']).read_text(encoding='utf-8')))
             issued = {key: value for key, value in output.items() if key != 'freeze_receipt'}
             self.assertEqual(frozen['payload'], issued)
-            for key in ('current_model', 'test_model'):
-                actual = dict(output[key])
-                summary = actual.pop('team_goal_analysis')
-                audit = actual.pop('score_distribution_audit')
-                self.assertEqual(actual, pair[key])
-                self.assertEqual(audit['status'], 'AVAILABLE')
-                self.assertEqual(summary['status'], 'AVAILABLE')
-                self.assertEqual(summary, frozen['payload'][key]['team_goal_analysis'])
-            self.assertEqual(output['current_model']['team_goal_analysis']['home']['mean'], 1)
-            self.assertEqual(output['test_model']['team_goal_analysis']['home']['mean'], 0)
-            self.assertNotEqual(output['current_model']['team_goal_analysis']['source_matrix_sha256'],
-                                output['test_model']['team_goal_analysis']['source_matrix_sha256'])
+            self.assertEqual(output['team_goal_analysis']['status'], 'AVAILABLE')
+            self.assertEqual(output['score_distribution_audit']['status'], 'AVAILABLE')
+            self.assertEqual(output['team_goal_analysis']['home']['mean'], 1)
+            self.assertEqual(output['team_goal_analysis'], frozen['payload']['team_goal_analysis'])
             with patch.object(predict_active, 'run') as mocked, \
                  patch.object(sys, 'argv', arguments):
                 with self.assertRaises(FileExistsError):

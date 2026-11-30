@@ -18,12 +18,12 @@ try:
     from runtime.automation.collection_status import classify_failure
     from runtime.automation.market_identity import scheduled_competition, team_match
     from runtime.data_sources.clients import NoRedirect
-    from runtime.v2_test.data_contract import aware, public_url as validate_public_url, snapshot, validate
+    from runtime.quote_contract import aware, public_url as validate_public_url, snapshot, validate
 except ModuleNotFoundError:
     from automation.collection_status import classify_failure
     from automation.market_identity import scheduled_competition, team_match
     from data_sources.clients import NoRedirect
-    from v2_test.data_contract import aware, public_url as validate_public_url, snapshot, validate
+    from quote_contract import aware, public_url as validate_public_url, snapshot, validate
 
 ODDS = 'https://api.the-odds-api.com/v4/sports/soccer_uefa_nations_league/odds/'
 ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard'

@@ -38,9 +38,6 @@ def execute(state_dir, mode, *, max_collection_seconds=300):
         if mode=='collect':
             from .collector import collect
             status['result']=collect(root,scopes,lookback_days=2,max_seconds=max_collection_seconds)
-        elif mode=='train':
-            from .trainer import train
-            status['result']=train(root,max_cohorts=len(scopes))
         else:raise ValueError('unknown job mode')
         status['status']='COMPLETED'
         if mode=='collect':
@@ -49,8 +46,6 @@ def execute(state_dir, mode, *, max_collection_seconds=300):
             status['market_model_ready']=status['result'].get('market_model_ready',False)
         if mode=='collect' and not status['result'].get('successful_requests'):
             status['status']='FAILED_NO_USABLE_RESPONSE'
-        if mode=='train' and any(x.get('status')=='TRAINING_FAILED' for x in status['result'].get('cohorts',[])):
-            status['status']='PARTIAL_TRAINING_FAILURE'
     except Exception as exc:
         status['status']='FAILED';status['error_type']=type(exc).__name__
         # No provider bodies, URLs with credentials, or arbitrary exception strings.
@@ -62,7 +57,7 @@ def execute(state_dir, mode, *, max_collection_seconds=300):
 
 
 if __name__=='__main__':
-    p=argparse.ArgumentParser();p.add_argument('mode',choices=('collect','train'));p.add_argument('--state-dir',required=True)
+    p=argparse.ArgumentParser();p.add_argument('mode',choices=('collect',));p.add_argument('--state-dir',required=True)
     p.add_argument('--max-collection-seconds',type=int,default=300)
     a=p.parse_args();r=execute(a.state_dir,a.mode,max_collection_seconds=a.max_collection_seconds)
     sys.exit(0 if r['status']=='COMPLETED' else 1)

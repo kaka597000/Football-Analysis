@@ -1,24 +1,20 @@
-# 活动预测架构
+# 单一模型预测架构（WCPP-SHARP-KERNEL-1）
 
-兼容入口 `runtime/predict_active.py` 保留 CLI、run 和原有公开辅助函数。
+仓库已清理所有旧版双模型路由、外部多引擎注册表与已关闭研究候选，统一收敛为以 `WCPP-SHARP-KERNEL-1` 作为唯一预测引擎的轻量架构。历史模型与快照保留在 git tag `archive/pre-single-model-cleanup`。
 
-1. `prediction_engine.py`：注册表、工件哈希、当前/test路由与矩阵支持对齐。
-2. `prediction_service.py`：研究旁路编排、执行审计及输出组装。
-3. `prediction_diagnostics.py`：进球分布、选分研究、市场变化和证据报告。
-4. `publication.py`：事务日志、幂等追加冻结和可恢复文件交付；兼容入口的 `main()` 调用它。
+## 核心预测链路
 
-`research/match_analysis.py` 继续通过已拆分的证据校验、研究执行和渲染模块生成报告。
+1. `runtime/quote_contract.py`：独立的赛前报价时点校验（`quote_audit`）、UTC 时区解析（`aware`）、规范 SHA-256 哈希（`digest`）、无凭证 HTTPS URL 校验（`public_url`）与证据快照校验（`validate` / `snapshot`）。
+2. `runtime/competition_scope.py`：仅做 90 分钟常规时间（`score_basis in (None, 'regulation_90')`）与基础结构合法性校验，不再按 20 项白名单阻断预测；自动生成 `in_primary_scope` 与 `calibration_domain`（`in_domain_big5` / `ood_transfer`）。
+3. `runtime/sharp_consensus_kernel.py`：唯一预测引擎 `WCPP-SHARP-KERNEL-1`。完成多机构 Power-Devig 尖端共识（`C1`）、保边际 8 参数结构化比分核（`C2b`）、主备解耦 Top3（`D1`）、四分之一盘严格全赢率选边（`strict_full_win_direction`）以及自动盘口质量分层（`tier1_sharp_consensus` / `tier2_standard`、`h2h_overround`、`sharp_book_count`）。
+4. `runtime/prediction_engine.py` & `runtime/prediction_service.py`：调用 `competition_scope.require` 与 `sharp_consensus_kernel.predict`，组装完整单模型输出、执行审计（`WCPP-SINGLE-MODEL-EXECUTION-AUDIT-1`）并挂载只读诊断。
+5. `runtime/prediction_diagnostics.py`：挂载单队进球统计（`team_goal_analysis`）、比分分布审计（`score_distribution_audit`）与同机构同盘口价格变动（`market_movement`），不改写任何数值结果。
+6. `runtime/predict_active.py` & `runtime/publication.py`：单模型 CLI 入口、事务日志、幂等追加冻结（默认轨 `sharp-consensus-kernel`）与原子交付恢复。
 
-ML共享数学在 `ml_core.py`，各自特征缺失策略保留在版本适配器。模型工件与活动注册表在外部运行目录维护。ML源码参与工件身份校验，普通联赛与欧冠策略不能机械合并。旧版本目录保留为实际依赖，分类见 [模型与代码用途](models/README.md)。
+## 保留的通用基础设施
 
-诊断异常遵循各入口的明确错误契约。执行审计继续记录兼容入口及实际模型引擎身份。
-
-## 盘口与复盘
-
-The Odds API 和 InferSports 通过 `runtime/automation/market_identity.py` 核对独立赛程的主客队、球队 ID 和别名审核时间。各采集器仍负责自己的赛事等级、盘口格式和来源时间。赛前入口 `market_bridge.py` 读取可追溯到预测截止前的报价，研究重放在通道和单场快照上均带标记。
-
-`runtime/v5/paired_review.py` 按冻结比赛身份、模型版本和预测项目结算。欧国联的定时复盘校验原始赛果和预测后，用同一份完成记录响应相同输入。赛果证据或复盘实现有更新时写入新版本，原冻结仍可追溯。
-
-## 前向验证工件
-
-`runtime/automation/prospective_bundle.py` 负责国内联赛和欧冠工件的导出、校验、路径恢复和冻结回执读取。`prospective_cycle.py` 保留原 CLI 和 Python 入口，负责注册、捕获、结果轮询和进程中断后的任务恢复。每次运行在对应状态目录的锁内完整校验一次工件。云端把这两个文件一同加载到协议锁定的推理版本上，运行回执记录两份文件的哈希。
+- `runtime/data_sources/`：公开与授权数据采集、凭证安全客户端及进程安全配额账本。
+- `runtime/database/`：追加式证据存储、赛果投影与定时刷新调度。
+- `runtime/automation/`：赛程采集（`collector.py` / `run.py`）、盘口快照与桥接（`market_snapshot.py`、`infer_market_snapshot.py`、`market_identity.py`、`market_bridge.py`）及邮件通知（`email_notify.py`）。
+- `runtime/research/`：追加冻结（`analysis_freeze.py`）、不可用人员/首发核验、盘口变动、乌龙与赛果复盘辅助工具。
+- `runtime/asof_contract.py`、`runtime/storage_lock.py`、`runtime/runtime_config.py`：时点契约、文件锁与路径解析。

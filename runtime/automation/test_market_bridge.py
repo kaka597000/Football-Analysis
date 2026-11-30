@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 from runtime.automation.market_bridge import attach_total_quote
-from runtime.v2_test.data_contract import digest, snapshot
+from runtime.quote_contract import digest, snapshot
 
 
 class MarketBridgeTests(unittest.TestCase):
