@@ -21,6 +21,18 @@ SENSITIVE = {
     'key', 'api_key', 'apikey', 'api-key', 'token', 'access_token',
     'password', 'authorization',
 }
+PROXY_QUOTE_TIME_MARKERS = (
+    'proxy',
+    'capture_time',
+    'inferred',
+    'omits_quoted_at',
+    'replay',
+    'unverified',
+)
+ESPN_PROXY_HOSTS = frozenset({
+    'site.api.espn.com',
+    'sports.core.api.espn.com',
+})
 
 
 def aware(value):
@@ -67,6 +79,49 @@ def safe_content(value):
         s in value.lower() for s in ('bearer ', 'api_key=', 'apikey=', 'access_token=')
     ):
         raise ValueError('credential-bearing text prohibited')
+
+
+def quote_time_authenticity(fixture, quote=None):
+    """Verify bookmaker quote timestamps are genuine rather than ESPN/capture-time proxies."""
+    reasons = []
+    if not isinstance(fixture, dict):
+        return {'authentic': True, 'reasons': reasons}
+
+    def _check_basis(value):
+        if isinstance(value, str) and value.strip():
+            low = value.strip().casefold()
+            if any(marker in low for marker in PROXY_QUOTE_TIME_MARKERS):
+                reasons.append('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS')
+
+    def _check_url(url_val):
+        if isinstance(url_val, str) and url_val.strip():
+            host = (urlparse(url_val).hostname or '').casefold()
+            if host in ESPN_PROXY_HOSTS:
+                reasons.append('ESPN_CAPTURE_TIME_PROXY_PROHIBITED')
+
+    if fixture.get('quote_time_inferred_from_capture') is True:
+        reasons.append('QUOTE_TIME_INFERRED_FROM_CAPTURE')
+    _check_basis(fixture.get('quote_time_basis'))
+
+    q = quote if isinstance(quote, dict) else (fixture.get('total_quote') if isinstance(fixture.get('total_quote'), dict) else None)
+    if q is not None:
+        if q.get('quote_time_inferred_from_capture') is True:
+            reasons.append('QUOTE_TIME_INFERRED_FROM_CAPTURE')
+        _check_basis(q.get('quote_time_basis'))
+        _check_url(q.get('source_url'))
+
+    snaps = fixture.get('market_snapshots')
+    if isinstance(snaps, list):
+        for row in snaps:
+            if not isinstance(row, dict):
+                continue
+            if row.get('quote_time_inferred_from_capture') is True:
+                reasons.append('QUOTE_TIME_INFERRED_FROM_CAPTURE')
+            _check_basis(row.get('quote_time_basis'))
+            _check_url(row.get('source_url'))
+
+    dedup = list(dict.fromkeys(reasons))
+    return {'authentic': not dedup, 'reasons': dedup}
 
 
 def quote_audit(fixture, max_age_seconds=3600):

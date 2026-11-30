@@ -104,8 +104,9 @@ def save(payload, fixture, *, stage, track, root=DEFAULT_ROOT, idempotency_key=N
         if cutoff > now or (stage == 'prematch' and now >= kickoff):
             raise ValueError('invalid cutoff or late prematch freeze')
         version = len(records) + 1
+        new_freeze_id = f'{digest(scope)[:16]}-v{version:06d}'
         record = dict(scope, schema='WCPP-ISSUED-FREEZE-1',
-                      freeze_id=f'{digest(scope)[:16]}-v{version:06d}',
+                      freeze_id=new_freeze_id,
                       recorded_at=now.isoformat(), revision=version,
                       previous_sha256=previous_hash, fixture=fixture, payload=payload,
                       evaluation_slot=('FIRST_PREMATCH' if stage == 'prematch'
@@ -116,17 +117,26 @@ def save(payload, fixture, *, stage, track, root=DEFAULT_ROOT, idempotency_key=N
         if idempotency_key is not None:
             record['idempotency_key'] = idempotency_key
         record['record_sha256'] = digest(record)
+        for path in records:
+            existing = verify(json.loads(path.read_text(encoding='utf-8')))
+            if existing.get('freeze_id') == new_freeze_id and existing.get('record_sha256') != record['record_sha256']:
+                raise FileExistsError(f'freeze_id hash conflict: {new_freeze_id}')
         target = folder / f'{version:06d}.json'
+        raw_record = encoded(record)
         # Publish a complete fsynced record atomically, with no replacement.
         fd, temporary = tempfile.mkstemp(prefix='.pending-', dir=folder)
         try:
             with os.fdopen(fd, 'wb') as handle:
-                handle.write(encoded(record)); handle.flush(); os.fsync(handle.fileno())
+                handle.write(raw_record); handle.flush(); os.fsync(handle.fileno())
             # Large payload serialization/fsync may also cross the boundary.
             commit_time = datetime.now(ZoneInfo('Asia/Shanghai'))
             if cutoff > commit_time or (stage == 'prematch' and commit_time >= kickoff):
                 raise ValueError('invalid cutoff or late prematch freeze')
-            os.link(temporary, target)
+            try:
+                os.link(temporary, target)
+            except FileExistsError:
+                if target.read_bytes() != raw_record:
+                    raise FileExistsError(f'refusing to overwrite conflicting immutable freeze: {target}')
             if os.name != 'nt':
                 directory_fd = os.open(folder, os.O_RDONLY)
                 try:

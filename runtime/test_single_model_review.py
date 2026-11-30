@@ -15,9 +15,11 @@ for _p in (str(ROOT), str(RUNTIME)):
     if _p not in sys.path:
         sys.path.insert(0, _p)
 
+from unittest.mock import patch
+
 from prediction_service import run as run_prediction
 from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, load_verified, save
-from single_model_review import review_batch, review_top3_selections
+from single_model_review import main as review_main, review_batch, review_top3_selections
 
 
 def _make_live_fixture(
@@ -224,6 +226,204 @@ class SingleModelReviewTests(unittest.TestCase):
             )
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn('WCPP-SHARP-KERNEL-1', proc.stdout)
+
+    def test_top3_scores_displayed_pick_not_underlying_model_primary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freeze_root = Path(tmp) / 'freezes'
+            f1 = _make_live_fixture(
+                'espn:9101', 'ita.1', 'Milan', 'Lazio',
+                line=2.5, primary_book='Pinnacle', over_odds=1.90, under_odds=1.98,
+                books=[
+                    ('Pinnacle', {'home': 2.25, 'draw': 3.30, 'away': 3.45}, {'over': 1.90, 'under': 1.98}),
+                    ('Betfair Exchange', {'home': 2.28, 'draw': 3.35, 'away': 3.50}, {'over': 1.92, 'under': 1.96}),
+                ],
+            )
+            out1 = run_prediction(f1)
+            underlying = out1['primary']
+            displayed = '2-1' if underlying != '2-1' else '1-0'
+            ref1 = save(out1, f1, stage='prematch', track=DEFAULT_TRACK, root=freeze_root)
+
+            # Comprehensive freeze displays a different primary than underlying kernel
+            comp_fixture = dict(f1, cutoff_at=datetime.now(timezone.utc).isoformat())
+            comp_payload = {
+                'primary': displayed,
+                'wdl': '主胜',
+                'total_line': 2.5,
+                'total_direction': '大',
+                'single_model_reference': ref1,
+                'selection_evidence': {
+                    'compared_scores': [displayed, underlying, '3-1'],
+                    'zero_vs_one': {'away': {'reason': 'solid defense', 'counterevidence': 'away pace'}},
+                    'three_plus_path': 'open second half',
+                    'total_reason': 'tempo supports over 2.5',
+                },
+            }
+            comp_ref = save(comp_payload, comp_fixture, stage='prematch', track='comprehensive', root=freeze_root)
+            batch_fixture = {
+                'match_id': 'slate:displayed-test',
+                'cutoff_at': datetime.now(timezone.utc).isoformat(),
+                'kickoff_at': f1['kickoff_at'],
+            }
+            top3_payload = {
+                'top3': [{
+                    'rank': 1,
+                    'match_id': 'espn:9101',
+                    'primary': displayed,
+                    'wdl': '主胜',
+                    'total_line': 2.5,
+                    'total_direction': '大',
+                    'comprehensive_reference': comp_ref,
+                }],
+            }
+            save(top3_payload, batch_fixture, stage='prematch', track='top3-selection', root=freeze_root)
+
+            # When actual FT matches DISPLAYED pick -> MUST score Top1 HIT!
+            dh, da = map(int, displayed.split('-'))
+            rep_hit = review_top3_selections(
+                freeze_root,
+                [{'match_id': 'espn:9101', 'home_goals': dh, 'away_goals': da, 'score_basis': 'regulation_90'}],
+            )
+            self.assertEqual(rep_hit['overall']['top1_hits'], 1)
+            self.assertEqual(rep_hit['matches'][0]['predicted_primary'], displayed)
+            self.assertEqual(rep_hit['matches'][0]['underlying_model_primary'], underlying)
+
+            # When actual FT matches UNDERLYING model pick (not displayed) -> MUST NOT score Top1 HIT!
+            uh, ua = map(int, underlying.split('-'))
+            rep_miss = review_top3_selections(
+                freeze_root,
+                [{'match_id': 'espn:9101', 'home_goals': uh, 'away_goals': ua, 'score_basis': 'regulation_90'}],
+            )
+            self.assertEqual(rep_miss['overall']['top1_hits'], 0)
+
+    def test_top3_fetch_espn_actually_fetches_underlying_matches_and_respects_latest_revocation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freeze_root = Path(tmp) / 'freezes'
+            f1 = _make_live_fixture(
+                'espn:9201', 'esp.1', 'Espanyol', 'Getafe',
+                line=2.5, primary_book='Pinnacle', over_odds=2.05, under_odds=1.84,
+                books=[
+                    ('Pinnacle', {'home': 2.10, 'draw': 3.25, 'away': 3.90}, {'over': 2.05, 'under': 1.84}),
+                    ('Bet365', {'home': 2.12, 'draw': 3.20, 'away': 3.85}, {'over': 2.04, 'under': 1.85}),
+                ],
+            )
+            f2 = _make_live_fixture(
+                'espn:9202', 'ita.1', 'Cagliari', 'Milan',
+                line=2.5, primary_book='Pinnacle', over_odds=1.95, under_odds=1.93,
+                books=[
+                    ('Pinnacle', {'home': 4.40, 'draw': 3.60, 'away': 1.85}, {'over': 1.95, 'under': 1.93}),
+                    ('Bet365', {'home': 4.35, 'draw': 3.55, 'away': 1.86}, {'over': 1.94, 'under': 1.94}),
+                ],
+            )
+            out1 = run_prediction(f1)
+            out2 = run_prediction(f2)
+            ref1 = save(out1, f1, stage='prematch', track=DEFAULT_TRACK, root=freeze_root)
+            ref2 = save(out2, f2, stage='prematch', track=DEFAULT_TRACK, root=freeze_root)
+
+            slate_fix = {
+                'match_id': 'slate:revocation-test',
+                'cutoff_at': datetime.now(timezone.utc).isoformat(),
+                'kickoff_at': f1['kickoff_at'],
+            }
+            # Rev 1 has BOTH espn:9201 and espn:9202
+            rev1_payload = {
+                'top3': [
+                    {
+                        'rank': 1, 'match_id': 'espn:9201', 'primary': out1['primary'],
+                        'wdl': out1['wdl'], 'total_line': out1['full_win_total']['line'],
+                        'total_direction': out1['full_win_total']['strict_full_win_direction'],
+                        'single_model_reference': ref1,
+                    },
+                    {
+                        'rank': 2, 'match_id': 'espn:9202', 'primary': out2['primary'],
+                        'wdl': out2['wdl'], 'total_line': out2['full_win_total']['line'],
+                        'total_direction': out2['full_win_total']['strict_full_win_direction'],
+                        'single_model_reference': ref2,
+                    },
+                ],
+            }
+            save(rev1_payload, slate_fix, stage='prematch', track='top3-selection', root=freeze_root)
+            # Rev 2 revokes espn:9202 -> keeps ONLY espn:9201
+            slate_fix2 = dict(slate_fix, cutoff_at=datetime.now(timezone.utc).isoformat())
+            rev2_payload = {'top3': [rev1_payload['top3'][0]]}
+            save(rev2_payload, slate_fix2, stage='prematch', track='top3-selection', root=freeze_root)
+
+            # Under revision_policy='latest', espn:9202 must NOT enter denominator
+            latest_report = review_top3_selections(freeze_root, [], revision_policy='latest')
+            self.assertEqual(latest_report['overall']['total_batch_count'], 1)
+            self.assertEqual([m['match_id'] for m in latest_report['matches']], ['espn:9201'])
+            self.assertEqual(latest_report['revoked_match_ids'], ['espn:9202'])
+
+            # Under revision_policy='first', Rev 1's both matches remain evaluated
+            first_report = review_top3_selections(freeze_root, [], revision_policy='first')
+            self.assertEqual(first_report['overall']['total_batch_count'], 2)
+
+            # CLI `--mode top3 --fetch-espn --revision-policy latest` must trigger real ESPN fetch for espn:9201!
+            fetched_urls = []
+            h1, a1 = map(int, out1['primary'].split('-'))
+
+            class _FakeResp:
+                def __init__(self, payload):
+                    self._body = json.dumps(payload).encode('utf-8')
+                def read(self):
+                    return self._body
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    return False
+
+            def fake_urlopen(req, timeout=15):
+                fetched_urls.append(req.full_url)
+                return _FakeResp({
+                    'events': [{
+                        'id': '9201',
+                        'competitions': [{
+                            'status': {'type': {'name': 'STATUS_FULL_TIME'}},
+                            'competitors': [
+                                {'homeAway': 'home', 'score': str(h1)},
+                                {'homeAway': 'away', 'score': str(a1)},
+                            ],
+                        }],
+                    }],
+                })
+
+            out_json = Path(tmp) / 'top3-review.json'
+            with patch('urllib.request.urlopen', side_effect=fake_urlopen), patch('builtins.print'):
+                rc = review_main([
+                    '--freeze-root', str(freeze_root),
+                    '--mode', 'top3',
+                    '--revision-policy', 'latest',
+                    '--fetch-espn',
+                    '--out', str(out_json),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertGreater(len(fetched_urls), 0)
+            self.assertTrue(all('/esp.1/scoreboard' in u for u in fetched_urls))
+            saved_rep = json.loads(out_json.read_text(encoding='utf-8'))
+            self.assertEqual(saved_rep['overall']['settled_batch_count'], 1)
+            self.assertEqual(saved_rep['overall']['top1_hits'], 1)
+
+    def test_espn_proxy_fixture_marks_formal_kpi_eligible_false_without_changing_kernel_numbers(self):
+        real_fix = _make_live_fixture(
+            'espn:9301', 'por.1', 'Benfica', 'Famalicao',
+            line=3.5, primary_book='DraftKings', over_odds=2.00, under_odds=1.74,
+            books=[('DraftKings', {'home': 1.15, 'draw': 8.50, 'away': 15.00}, {'over': 2.00, 'under': 1.74})],
+        )
+        proxy_fix = json.loads(json.dumps(real_fix))
+        proxy_fix['quote_time_basis'] = 'capture_time_proxy_espn_omits_quoted_at'
+        proxy_fix['total_quote']['source_url'] = 'https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/summary?event=9301'
+        for s in proxy_fix['market_snapshots']:
+            s['source_url'] = 'https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/summary?event=9301'
+
+        out_real = run_prediction(real_fix)
+        out_proxy = run_prediction(proxy_fix)
+        self.assertTrue(out_real['formal_kpi_eligible'])
+        self.assertFalse(out_proxy['formal_kpi_eligible'])
+        self.assertIn('ESPN_CAPTURE_TIME_PROXY_PROHIBITED', out_proxy['formal_kpi_ineligible_reasons'])
+        # Core Sharp numerical predictions remain bit-for-bit identical!
+        self.assertEqual(out_real['primary'], out_proxy['primary'])
+        self.assertEqual(out_real['top3'], out_proxy['top3'])
+        self.assertEqual(out_real['wdl'], out_proxy['wdl'])
+        self.assertEqual(out_real['matrix_hash'], out_proxy['matrix_hash'])
 
 
 if __name__ == '__main__':

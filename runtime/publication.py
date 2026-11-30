@@ -111,7 +111,11 @@ def deliver(path, content, *, before_commit=None):
             os.fsync(handle.fileno())
         if before_commit is not None:
             before_commit()
-        os.link(temp, path)  # complete file, no overwrite
+        try:
+            os.link(temp, path)  # complete file, no overwrite
+        except FileExistsError:
+            if path.read_bytes() != content:
+                raise
         sync_directory(path.parent)
     finally:
         os.unlink(temp)

@@ -1,14 +1,18 @@
 """Append-only freeze archiver and post-match bucketed review for WCPP-SHARP-KERNEL-1.
 
 Strictly read-only with respect to frozen predictions:
-- Archive verifies every SHA-256 freeze record and append-only chain before copying
-  immutable bytes into the companion data repository without ever overwriting.
-- Review evaluates settled regulation-90 results on the full denominator (preserving
-  coverage, abstains, and unsettled counts) and breaks down performance across
-  in_primary_scope, calibration_domain, market_quality_tier, competition, and
-  read-only match_alerts levels.
+- Archive verifies every SHA-256 freeze record, append-only chain, and freeze_id
+  uniqueness under an exclusive cross-process lock, publishing bytes atomically via
+  os.link() without ever overwriting. Git commits use ``git commit --only`` scoped
+  strictly to newly archived files.
+- Review enforces ``formal_kpi_eligible is True`` and authentic bookmaker quote
+  timestamps (never allowing ESPN capture-time proxy quotes into formal KPIs),
+  displays both full-batch (total_batch) and eligible denominators side-by-side,
+  and breaks down performance across in_primary_scope, calibration_domain,
+  market_quality_tier, competition, match_alerts, and formal_kpi_eligibility.
 """
 import argparse
+import copy
 from datetime import datetime, timedelta, timezone
 import json
 import math
@@ -21,9 +25,13 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 try:
+    from runtime.quote_contract import quote_time_authenticity
     from runtime.research.analysis_freeze import aware, digest, reject_credentials, verify
+    from runtime.storage_lock import exclusive_lock
 except ModuleNotFoundError:
+    from quote_contract import quote_time_authenticity
     from research.analysis_freeze import aware, digest, reject_credentials, verify
+    from storage_lock import exclusive_lock
 
 
 VERSION = 'WCPP-FREEZE-ARCHIVE-REVIEW-1'
@@ -43,32 +51,60 @@ FINAL_REGULATION_STATUSES = {
     'status_full_time',
     'completed',
 }
+REVOKED_STATUSES = frozenset({'REVOKED', 'WITHDRAWN', 'CANCELLED'})
 
 
-def _atomic_write_bytes(path, content):
-    path = Path(path)
+def _sync_directory(path):
+    if os.name != 'nt':
+        fd = os.open(path, os.O_RDONLY)
+        try:
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+
+
+def _archive_lock_path(target_path):
+    lock_dir = Path(tempfile.gettempdir()) / 'wcpp-archive-locks'
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    key = digest(str(Path(target_path).resolve()))[:24]
+    return lock_dir / f'{key}.lock'
+
+
+def _append_only_write_bytes(path, content, *, expected_freeze_id=None, expected_sha256=None):
+    """Exclusively write immutable bytes under a cross-process lock; never overwrite."""
+    path = Path(path).resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(dir=path.parent, prefix='.archive-')
-    try:
-        with os.fdopen(fd, 'wb') as handle:
-            handle.write(content)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temp, path)
-    finally:
-        if os.path.exists(temp):
-            os.unlink(temp)
-
-
-def _append_only_write_bytes(path, content):
-    """Write bytes only if missing; allow idempotent exact match; forbid mutation."""
-    path = Path(path)
-    if path.exists():
-        if path.read_bytes() != content:
-            raise FileExistsError(f'refusing to overwrite differing immutable file: {path}')
-        return False
-    _atomic_write_bytes(path, content)
-    return True
+    with exclusive_lock(_archive_lock_path(path)):
+        if path.exists():
+            if path.read_bytes() != content:
+                raise FileExistsError(f'refusing to overwrite differing immutable file: {path}')
+            return False
+        if expected_freeze_id is not None:
+            for existing_path in sorted(path.parent.glob('[0-9]*.json')):
+                existing_rec = verify(json.loads(existing_path.read_text(encoding='utf-8')))
+                if (existing_rec.get('freeze_id') == expected_freeze_id
+                        and existing_rec.get('record_sha256') != expected_sha256):
+                    raise FileExistsError(
+                        f'freeze_id hash conflict for {expected_freeze_id}: '
+                        f'existing={existing_rec.get("record_sha256")} incoming={expected_sha256}'
+                    )
+        fd, temp = tempfile.mkstemp(dir=path.parent, prefix='.archive-')
+        try:
+            with os.fdopen(fd, 'wb') as handle:
+                handle.write(content)
+                handle.flush()
+                os.fsync(handle.fileno())
+            try:
+                os.link(temp, path)
+            except FileExistsError:
+                if path.read_bytes() != content:
+                    raise FileExistsError(f'concurrent conflicting immutable write rejected: {path}')
+                return False
+            _sync_directory(path.parent)
+            return True
+        finally:
+            if os.path.exists(temp):
+                os.unlink(temp)
 
 
 def verify_freeze_file(path):
@@ -161,54 +197,70 @@ def archive_freezes(
     if not verified:
         raise ValueError(f'no verified freeze records found under {source_root}')
 
+    # Reject duplicate freeze_id with conflicting hashes within the incoming batch itself.
+    seen_freeze_ids = {}
+    for item in verified:
+        fid = item['record'].get('freeze_id')
+        sha = item['record'].get('record_sha256')
+        if fid in seen_freeze_ids and seen_freeze_ids[fid] != sha:
+            raise FileExistsError(f'conflicting hashes for freeze_id {fid} in source batch')
+        seen_freeze_ids[fid] = sha
+
     dest_root = data_repo / dest_subdir
     copied = []
     skipped = []
     staged_relpaths = []
-
-    for item in verified:
-        rel = Path(dest_subdir) / item['scope_hash'] / item['filename']
-        target = data_repo / rel
-        wrote = _append_only_write_bytes(target, item['raw_bytes'])
-        if wrote:
-            copied.append(rel.as_posix())
-            staged_relpaths.append(rel.as_posix())
-        else:
-            skipped.append(rel.as_posix())
-
     slate_rel = None
-    if slate_summary_path is not None:
-        slate_src = Path(slate_summary_path)
-        slate_raw = slate_src.read_bytes()
-        slate_obj = json.loads(slate_raw.decode('utf-8'))
-        reject_credentials(slate_obj)
-        resolved_id = slate_id or slate_src.stem
-        if '/' in resolved_id or '\\' in resolved_id or '..' in resolved_id:
-            raise ValueError(f'invalid slate_id: {resolved_id}')
-        slate_rel = (Path(DEFAULT_SLATES_SUBDIR) / f'{resolved_id}.json').as_posix()
-        slate_wrote = _append_only_write_bytes(data_repo / slate_rel, slate_raw)
-        if slate_wrote:
-            staged_relpaths.append(slate_rel)
-
     commit_sha = None
     pushed = False
-    if commit or push:
-        if staged_relpaths:
-            _git(data_repo, 'add', '--', *staged_relpaths)
-        diff = subprocess.run(
-            ['git', '-C', str(data_repo), 'diff', '--cached', '--quiet'],
-            capture_output=True,
-        )
-        if diff.returncode != 0:
-            msg = commit_message or (
-                f'Archive {len(copied)} verified WCPP freeze record(s)'
-                + (f' and slate {slate_id or Path(slate_summary_path).stem}' if slate_rel else '')
+
+    with exclusive_lock(_archive_lock_path(dest_root)):
+        for item in verified:
+            rel = Path(dest_subdir) / item['scope_hash'] / item['filename']
+            target = data_repo / rel
+            wrote = _append_only_write_bytes(
+                target,
+                item['raw_bytes'],
+                expected_freeze_id=item['record'].get('freeze_id'),
+                expected_sha256=item['record'].get('record_sha256'),
             )
-            _git(data_repo, 'commit', '-m', msg)
-            commit_sha = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
-        if push:
-            _git(data_repo, 'push', 'origin', 'HEAD')
-            pushed = True
+            if wrote:
+                copied.append(rel.as_posix())
+                staged_relpaths.append(rel.as_posix())
+            else:
+                skipped.append(rel.as_posix())
+
+        if slate_summary_path is not None:
+            slate_src = Path(slate_summary_path)
+            slate_raw = slate_src.read_bytes()
+            slate_obj = json.loads(slate_raw.decode('utf-8'))
+            reject_credentials(slate_obj)
+            resolved_id = slate_id or slate_src.stem
+            if '/' in resolved_id or '\\' in resolved_id or '..' in resolved_id:
+                raise ValueError(f'invalid slate_id: {resolved_id}')
+            slate_rel = (Path(DEFAULT_SLATES_SUBDIR) / f'{resolved_id}.json').as_posix()
+            slate_wrote = _append_only_write_bytes(data_repo / slate_rel, slate_raw)
+            if slate_wrote:
+                staged_relpaths.append(slate_rel)
+
+        if commit or push:
+            if staged_relpaths:
+                _git(data_repo, 'add', '--', *staged_relpaths)
+                diff = subprocess.run(
+                    ['git', '-C', str(data_repo), 'diff', '--cached', '--quiet', '--', *staged_relpaths],
+                    capture_output=True,
+                )
+                if diff.returncode != 0:
+                    msg = commit_message or (
+                        f'Archive {len(copied)} verified WCPP freeze record(s)'
+                        + (f' and slate {slate_id or Path(slate_summary_path).stem}' if slate_rel else '')
+                    )
+                    # Commit strictly the newly archived target paths, never unrelated staged files.
+                    _git(data_repo, 'commit', '--only', '-m', msg, '--', *staged_relpaths)
+                    commit_sha = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
+            if push:
+                _git(data_repo, 'push', 'origin', 'HEAD')
+                pushed = True
 
     return {
         'version': VERSION,
@@ -327,7 +379,9 @@ def fetch_espn_results(records, *, timeout=15):
     queries = set()
     wanted_ids = set()
     for item in records:
-        rec = item['record'] if 'record' in item else item
+        rec = item['record'] if isinstance(item, dict) and 'record' in item else item
+        if not isinstance(rec, dict):
+            continue
         mid = rec.get('match_id', '')
         if not isinstance(mid, str) or not mid.startswith('espn:'):
             continue
@@ -399,6 +453,10 @@ def _select_records(verified_items, *, revision_policy='first'):
             chosen = first_slot[0] if first_slot else recs_sorted[0]
         else:
             chosen = recs_sorted[-1]
+            payload = chosen.get('payload') or {}
+            if (payload.get('revoked') is True
+                    or str(payload.get('status', '')).upper() in REVOKED_STATUSES):
+                continue
         selected.append(chosen)
     selected.sort(key=lambda r: ((r.get('fixture') or {}).get('kickoff_at', ''), r.get('match_id', '')))
     return selected
@@ -408,29 +466,64 @@ def _safe_rate(num, den):
     return round(num / den, 6) if den else None
 
 
-def _summarize_rows(rows):
-    issued = len(rows)
+def _evaluate_formal_kpi_eligibility(rec):
+    """Strictly verify formal_kpi_eligible is True and quote timestamps are authentic."""
+    payload = rec.get('payload') or {}
+    fixture = rec.get('fixture') or {}
+    status = payload.get('status', 'UNKNOWN')
+    reasons = []
+    if status != 'AVAILABLE':
+        reasons.append('STATUS_NOT_AVAILABLE')
+    flag = payload.get('formal_kpi_eligible')
+    if flag is False:
+        reasons.append('EXPLICIT_FORMAL_KPI_FALSE')
+    elif flag is not True:
+        reasons.append('MISSING_EXPLICIT_FORMAL_KPI_TRUE')
+    sel_audit = rec.get('selection_audit') or {}
+    if sel_audit.get('formal_kpi_eligible') is False:
+        reasons.append('SELECTION_AUDIT_FORMAL_KPI_FALSE')
+
+    for src in (fixture, payload.get('input')):
+        if isinstance(src, dict):
+            auth = quote_time_authenticity(src, src.get('total_quote'))
+            if not auth['authentic']:
+                reasons.extend(auth['reasons'])
+    dedup = list(dict.fromkeys(reasons))
+    return (not dedup), dedup
+
+
+def _summarize_rows(rows, *, require_formal_kpi=True):
+    total_batch = len(rows)
     available = sum(1 for r in rows if r['status'] == 'AVAILABLE')
-    abstained = issued - available
+    eligible_rows = [r for r in rows if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is True]
+    informal_rows = [r for r in rows if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True]
+    abstained_rows = [r for r in rows if r['status'] != 'AVAILABLE']
+
     settled = [r for r in rows if r['settled']]
-    settled_avail = [r for r in settled if r['status'] == 'AVAILABLE']
+    settled_eligible = [
+        r for r in settled
+        if r['status'] == 'AVAILABLE' and (r['formal_kpi_eligible'] is True or not require_formal_kpi)
+    ]
+    settled_informal = [r for r in settled if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True]
+    settled_abstained = [r for r in settled if r['status'] != 'AVAILABLE']
 
-    exact_hits = sum(1 for r in settled_avail if r['exact_primary_hit'])
-    top3_hits = sum(1 for r in settled_avail if r['top3_hit'])
-    cons_top3_hits = sum(1 for r in settled_avail if r['consensus_top3_hit'])
-    wdl_hits = sum(1 for r in settled_avail if r['wdl_hit'])
+    exact_hits = sum(1 for r in settled_eligible if r['exact_primary_hit'])
+    top3_hits = sum(1 for r in settled_eligible if r['top3_hit'])
+    cons_top3_hits = sum(1 for r in settled_eligible if r['consensus_top3_hit'])
+    wdl_hits = sum(1 for r in settled_eligible if r['wdl_hit'])
 
-    briers = [r['wdl_brier'] for r in settled_avail if r['wdl_brier'] is not None]
-    logloss = [r['wdl_log_loss'] for r in settled_avail if r['wdl_log_loss'] is not None]
+    briers = [r['wdl_brier'] for r in settled_eligible if r['wdl_brier'] is not None]
+    logloss = [r['wdl_log_loss'] for r in settled_eligible if r['wdl_log_loss'] is not None]
 
     total_counts = {'win': 0, 'half_win': 0, 'push': 0, 'half_loss': 0, 'loss': 0}
     total_eval = 0
-    for r in settled_avail:
+    for r in settled_eligible:
         outcome = r['asian_total_outcome']
         if outcome in total_counts:
             total_counts[outcome] += 1
             total_eval += 1
     non_push_total = total_eval - total_counts['push']
+    full_batch_non_push = len(settled) - total_counts['push']
 
     obs_totals = [r['actual_total_goals'] for r in settled if r['actual_total_goals'] is not None]
     ge4 = sum(1 for r in settled if r['actual_total_ge_4'])
@@ -439,25 +532,40 @@ def _summarize_rows(rows):
     fav_rows = [r for r in settled if r['favorite_side'] in ('home', 'away')]
     fav_upsets = sum(1 for r in fav_rows if r['actual_favorite_upset'])
 
+    elig_count = len(eligible_rows) if require_formal_kpi else available
+    elig_settled_count = len(settled_eligible)
+
     return {
-        'issued_count': issued,
+        'total_batch_count': total_batch,
+        'issued_count': total_batch,
+        'eligible_count': elig_count,
+        'formal_kpi_eligible_count': len(eligible_rows),
         'available_count': available,
-        'abstained_count': abstained,
-        'coverage': _safe_rate(available, issued),
+        'informal_research_count': len(informal_rows),
+        'abstained_count': len(abstained_rows),
+        'coverage': _safe_rate(elig_count, total_batch),
+        'available_coverage': _safe_rate(available, total_batch),
+        'settled_batch_count': len(settled),
         'settled_count': len(settled),
-        'settled_available_count': len(settled_avail),
-        'unsettled_count': issued - len(settled),
+        'eligible_settled_count': elig_settled_count,
+        'settled_available_count': elig_settled_count,
+        'informal_settled_count': len(settled_informal),
+        'abstained_settled_count': len(settled_abstained),
+        'unsettled_count': total_batch - len(settled),
         'top1_hits': exact_hits,
-        'top1_rate': _safe_rate(exact_hits, len(settled_avail)),
+        'top1_rate': _safe_rate(exact_hits, elig_settled_count),
+        'top1_rate_full_batch': _safe_rate(exact_hits, len(settled)),
         'exact_primary_hits': exact_hits,
-        'exact_primary_rate': _safe_rate(exact_hits, len(settled_avail)),
+        'exact_primary_rate': _safe_rate(exact_hits, elig_settled_count),
         'exact_primary_rate_full_denominator': _safe_rate(exact_hits, len(settled)),
         'top3_hits': top3_hits,
-        'top3_rate': _safe_rate(top3_hits, len(settled_avail)),
+        'top3_rate': _safe_rate(top3_hits, elig_settled_count),
+        'top3_rate_full_batch': _safe_rate(top3_hits, len(settled)),
         'consensus_top3_hits': cons_top3_hits,
-        'consensus_top3_rate': _safe_rate(cons_top3_hits, len(settled_avail)),
+        'consensus_top3_rate': _safe_rate(cons_top3_hits, elig_settled_count),
         'wdl_hits': wdl_hits,
-        'wdl_rate': _safe_rate(wdl_hits, len(settled_avail)),
+        'wdl_rate': _safe_rate(wdl_hits, elig_settled_count),
+        'wdl_rate_full_batch': _safe_rate(wdl_hits, len(settled)),
         'wdl_brier_mean': round(sum(briers) / len(briers), 6) if briers else None,
         'wdl_log_loss_mean': round(sum(logloss) / len(logloss), 6) if logloss else None,
         'asian_total': {
@@ -467,6 +575,7 @@ def _summarize_rows(rows):
             'strict_full_win': total_counts['win'],
             'strict_full_win_rate': _safe_rate(total_counts['win'], non_push_total),
             'strict_full_win_rate_all': _safe_rate(total_counts['win'], total_eval),
+            'strict_full_win_rate_full_batch': _safe_rate(total_counts['win'], full_batch_non_push) if full_batch_non_push > 0 else None,
             'half_win': total_counts['half_win'],
             'push': total_counts['push'],
             'half_loss': total_counts['half_loss'],
@@ -492,12 +601,15 @@ def _summarize_rows(rows):
     }
 
 
-def _bucket_breakdown(rows, key_fn):
+def _bucket_breakdown(rows, key_fn, *, require_formal_kpi=True):
     groups = {}
     for row in rows:
         bucket = key_fn(row)
         groups.setdefault(bucket, []).append(row)
-    return {bucket: _summarize_rows(items) for bucket, items in sorted(groups.items())}
+    return {
+        bucket: _summarize_rows(items, require_formal_kpi=require_formal_kpi)
+        for bucket, items in sorted(groups.items())
+    }
 
 
 def _extract_favorite_side(payload):
@@ -534,6 +646,7 @@ def evaluate_records(
     stage='prematch',
     track=DEFAULT_SINGLE_MODEL_TRACK,
     revision_policy='first',
+    revoked_match_ids=(),
 ):
     """Evaluate selected verified single-model records against 90-minute results."""
     rows = []
@@ -544,6 +657,11 @@ def evaluate_records(
         mid = rec['match_id']
         res = results_by_match_id.get(mid)
         status = payload.get('status', 'UNKNOWN')
+        formal_ok, formal_reasons = _evaluate_formal_kpi_eligibility(rec)
+        kpi_bucket = (
+            'abstain' if status != 'AVAILABLE'
+            else ('formal_kpi' if formal_ok else 'informal_research')
+        )
 
         in_primary = payload.get('in_primary_scope')
         if in_primary is True:
@@ -582,6 +700,9 @@ def evaluate_records(
             'home': fixture.get('home'),
             'away': fixture.get('away'),
             'status': status,
+            'formal_kpi_eligible': formal_ok,
+            'formal_kpi_ineligible_reasons': formal_reasons,
+            'kpi_bucket': kpi_bucket,
             'in_primary_scope': in_primary,
             'primary_scope_bucket': primary_scope_bucket,
             'calibration_domain': cal_domain,
@@ -594,6 +715,7 @@ def evaluate_records(
             'upset_signals': list(up_alert.get('triggered_signals') or []),
             'favorite_side': fav_side,
             'predicted_primary': primary,
+            'underlying_model_primary': payload.get('underlying_model_primary', primary),
             'predicted_top3': top3,
             'predicted_consensus_top3': cons_top3,
             'predicted_wdl': pred_wdl,
@@ -645,6 +767,17 @@ def evaluate_records(
                     row['asian_total_outcome'] = settle_asian_total(res['total_goals'], total_line, total_dir)
         rows.append(row)
 
+    informal_rows = [r for r in rows if r['kpi_bucket'] == 'informal_research']
+    eligibility_buckets = {}
+    for bucket_name, req_formal in (
+        ('formal_kpi', True),
+        ('informal_research', False),
+        ('abstain', True),
+    ):
+        subset = [r for r in rows if r['kpi_bucket'] == bucket_name]
+        if subset:
+            eligibility_buckets[bucket_name] = _summarize_rows(subset, require_formal_kpi=req_formal)
+
     return {
         'version': VERSION,
         'model_version': 'WCPP-SHARP-KERNEL-1',
@@ -653,9 +786,12 @@ def evaluate_records(
         'stage': stage,
         'track': track,
         'revision_policy': revision_policy,
+        'revoked_match_ids': sorted(set(revoked_match_ids)),
         'legacy_dual_model_archive_tag': LEGACY_ARCHIVE_TAG,
-        'overall': _summarize_rows(rows),
+        'overall': _summarize_rows(rows, require_formal_kpi=True),
+        'informal_research': _summarize_rows(informal_rows, require_formal_kpi=False),
         'buckets': {
+            'formal_kpi_eligibility': eligibility_buckets,
             'in_primary_scope': _bucket_breakdown(rows, lambda r: r['primary_scope_bucket']),
             'calibration_domain': _bucket_breakdown(rows, lambda r: r['calibration_domain']),
             'market_quality_tier': _bucket_breakdown(rows, lambda r: r['market_quality_tier']),
@@ -698,29 +834,38 @@ def _fmt_pct(value):
 
 
 def render_markdown(report):
-    """Render a concise Chinese Markdown post-match bucketed review summary."""
+    """Render a concise Chinese Markdown post-match bucketed review with dual denominators."""
     overall = report['overall']
+    tot_all = overall['asian_total']
     lines = [
         '# WCPP-SHARP-KERNEL-1 赛后分桶复盘报告',
         '',
         f"- 生成时间（北京时间）：`{report['generated_at']}`",
         f"- 冻结目录：`{report['freeze_root']}`",
-        f"- 评估口径：`{report['stage']}` / `revision_policy={report['revision_policy']}`（完整分母，不隐藏弃权或未完场）",
+        f"- 评估口径：`{report['stage']}` / `revision_policy={report['revision_policy']}`（正式 KPI 严格过滤 `formal_kpi_eligible=True`，并列展示全批分母与正式有效分母）",
         '',
-        '## 1. 总体汇总',
+        '## 1. 总体汇总（双分母并列）',
         '',
-        '| 指标 | 数值 |',
-        '| --- | --- |',
-        f"| 冻结场次 / 有效输出 / 弃权 | `{overall['issued_count']}` / `{overall['available_count']}` / `{overall['abstained_count']}`（覆盖率 {_fmt_pct(overall['coverage'])}） |",
-        f"| 已结算 / 未结算 | `{overall['settled_count']}` / `{overall['unsettled_count']}` |",
-        f"| 精确比分首选命中 | `{overall['exact_primary_hits']}/{overall['settled_available_count']}`（{_fmt_pct(overall['exact_primary_rate'])}） |",
-        f"| Top3 比分命中 | `{overall['top3_hits']}/{overall['settled_available_count']}`（{_fmt_pct(overall['top3_rate'])}） |",
-        f"| 1X2 胜平负命中 | `{overall['wdl_hits']}/{overall['settled_available_count']}`（{_fmt_pct(overall['wdl_rate'])}） |",
-        f"| 亚盘大小球严格全赢 `win/(total-push)` | `{overall['asian_total']['strict_full_win']}/{overall['asian_total']['non_push_count']}`（{_fmt_pct(overall['asian_total']['strict_full_win_rate'])}；五类明细：赢 `{overall['asian_total']['win']}` / 半赢 `{overall['asian_total']['half_win']}` / 走盘 `{overall['asian_total']['push']}` / 半输 `{overall['asian_total']['half_loss']}` / 输 `{overall['asian_total']['loss']}`） |",
-        '',
-        '## 2. 自动分桶统计',
+        '| 指标 | 正式有效分母 (`eligible_settled`) | 全批完场分母 (`settled_batch / total_batch`) |',
+        '| --- | --- | --- |',
+        f"| 场次构成（全批 / 正式有效 / 非正式研究 / 弃权） | 正式有效 `{overall['eligible_count']}/{overall['total_batch_count']}`（正式覆盖率 {_fmt_pct(overall['coverage'])}） | 全批 `{overall['total_batch_count']}`（非正式 `{overall['informal_research_count']}` / 弃权 `{overall['abstained_count']}`） |",
+        f"| 结算进度（已完场 / 未完场） | 正式有效已完场 `{overall['eligible_settled_count']}` | 全批已完场 `{overall['settled_batch_count']}/{overall['total_batch_count']}`（未完场 `{overall['unsettled_count']}`） |",
+        f"| Top1 精确比分命中 | `{overall['top1_hits']}/{overall['eligible_settled_count']}`（{_fmt_pct(overall['top1_rate'])}） | `{overall['top1_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['top1_rate_full_batch'])}） |",
+        f"| Top3 三选命中 | `{overall['top3_hits']}/{overall['eligible_settled_count']}`（{_fmt_pct(overall['top3_rate'])}） | `{overall['top3_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['top3_rate_full_batch'])}） |",
+        f"| 1X2 胜平负命中 | `{overall['wdl_hits']}/{overall['eligible_settled_count']}`（{_fmt_pct(overall['wdl_rate'])}） | `{overall['wdl_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['wdl_rate_full_batch'])}） |",
+        f"| 亚盘大小球严格全赢 `win/(total-push)` | `{tot_all['strict_full_win']}/{tot_all['non_push_count']}`（{_fmt_pct(tot_all['strict_full_win_rate'])}；赢 `{tot_all['win']}` / 半赢 `{tot_all['half_win']}` / 走 `{tot_all['push']}` / 半输 `{tot_all['half_loss']}` / 输 `{tot_all['loss']}`） | 全批非走盘 `{tot_all['strict_full_win']}/{max(overall['settled_batch_count'] - tot_all['push'], 0)}`（{_fmt_pct(tot_all['strict_full_win_rate_full_batch'])}） |",
     ]
 
+    informal = report.get('informal_research') or {}
+    if informal.get('total_batch_count', 0) > 0:
+        lines.extend([
+            '',
+            '### 非正式 / 研究记录独立统计（不计入正式 KPI）',
+            '',
+            f"- 场次：`{informal['total_batch_count']}`（已完场 `{informal['settled_batch_count']}`）｜首选 `{informal['top1_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['top1_rate'])}）｜Top3 `{informal['top3_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['top3_rate'])}）｜1X2 `{informal['wdl_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['wdl_rate'])}）",
+        ])
+
+    lines.extend(['', '## 2. 自动分桶统计'])
     bucket_titles = [
         ('in_primary_scope', '优先赛事范围 (`in_primary_scope`)'),
         ('calibration_domain', '校准域 (`calibration_domain`)'),
@@ -734,17 +879,17 @@ def render_markdown(report):
             '',
             f'### {title}',
             '',
-            '| 分桶 | 冻结/结算 | 首选命中 | Top3 命中 | 1X2 命中 | 大小球全赢 | 实测4+球 / 净胜3+ / 冷门率 |',
+            '| 分桶 | 全批/已完场/正式有效完场 | 首选(有效 / 全批) | Top3(有效 / 全批) | 1X2(有效 / 全批) | 大小球全赢 `win/(n-push)` | 实测4+球 / 净胜3+ / 冷门率 |',
             '| --- | --- | --- | --- | --- | --- | --- |',
         ])
         for name, stats in report['buckets'].get(key, {}).items():
             obs = stats['observed_outcomes']
             tot = stats['asian_total']
             lines.append(
-                f"| `{name}` | `{stats['issued_count']}/{stats['settled_count']}` "
-                f"| `{stats['exact_primary_hits']}/{stats['settled_available_count']}` ({_fmt_pct(stats['exact_primary_rate'])}) "
-                f"| `{stats['top3_hits']}/{stats['settled_available_count']}` ({_fmt_pct(stats['top3_rate'])}) "
-                f"| `{stats['wdl_hits']}/{stats['settled_available_count']}` ({_fmt_pct(stats['wdl_rate'])}) "
+                f"| `{name}` | `{stats['total_batch_count']}/{stats['settled_batch_count']}/{stats['eligible_settled_count']}` "
+                f"| `{stats['top1_hits']}/{stats['eligible_settled_count']}` ({_fmt_pct(stats['top1_rate'])}) / `{stats['top1_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['top1_rate_full_batch'])}) "
+                f"| `{stats['top3_hits']}/{stats['eligible_settled_count']}` ({_fmt_pct(stats['top3_rate'])}) / `{stats['top3_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['top3_rate_full_batch'])}) "
+                f"| `{stats['wdl_hits']}/{stats['eligible_settled_count']}` ({_fmt_pct(stats['wdl_rate'])}) / `{stats['wdl_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['wdl_rate_full_batch'])}) "
                 f"| `{tot['strict_full_win']}/{tot['non_push_count']}` ({_fmt_pct(tot['strict_full_win_rate'])}) "
                 f"| {_fmt_pct(obs['total_ge_4_rate'])} / {_fmt_pct(obs['margin_ge_3_rate'])} / {_fmt_pct(obs['favorite_upset_rate'])} |"
             )
@@ -753,8 +898,8 @@ def render_markdown(report):
         '',
         '## 3. 逐场明细',
         '',
-        '| 赛事 | 对阵 | 分层 | 预警(HS/UP) | 预测(首选 / Top3 / 1X2 / 大小) | 实测赛果 | 命中(首选/Top3/1X2/大小) |',
-        '| --- | --- | --- | --- | --- | --- | --- |',
+        '| 赛事 | 对阵 | KPI资格 | 分层 | 预警(HS/UP) | 展示预测(首选 / Top3 / 1X2 / 大小) | 实测赛果 | 命中(首选/Top3/1X2/大小) |',
+        '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ])
     for m in report['matches']:
         pred_total = f"{m['predicted_total_direction']} {m['predicted_total_line']}" if m['predicted_total_line'] is not None else '-'
@@ -767,7 +912,7 @@ def render_markdown(report):
             if m['settled'] else '-'
         )
         lines.append(
-            f"| `{m['competition']}` | {m['home']} vs {m['away']} | `{m['market_quality_tier']}` "
+            f"| `{m['competition']}` | {m['home']} vs {m['away']} | `{m['kpi_bucket']}` | `{m['market_quality_tier']}` "
             f"| `{m['high_scoring_alert_level']}/{m['upset_alert_level']}` "
             f"| `{m['predicted_primary']}` / `{','.join(m['predicted_top3'])}` / `{m['predicted_wdl']}` / `{pred_total}` "
             f"| `{actual}` | `{hits}` |"
@@ -791,6 +936,7 @@ def main(argv=None):
 
     p_rev = sub.add_parser('review', help='Run full-denominator post-match bucketed review on verified freezes.')
     p_rev.add_argument('--freeze-root', required=True, help='Issued-analyses freeze root directory')
+    p_rev.add_argument('--mode', choices=['batch', 'top3'], default='batch')
     p_rev.add_argument('--results', default=None, help='JSON or JSONL file of settled regulation-90 match results')
     p_rev.add_argument('--fetch-espn', action='store_true', help='Fetch settled regulation-90 scores from ESPN scoreboards')
     p_rev.add_argument('--stage', default='prematch')
@@ -814,19 +960,37 @@ def main(argv=None):
         print(json.dumps(receipt, ensure_ascii=False, indent=2))
         return 0
 
-    results = {}
-    if args.fetch_espn:
-        verified = iter_freeze_records(args.freeze_root, stage=args.stage, track=args.track)
-        results.update(fetch_espn_results(verified))
-    if args.results:
-        results.update(load_results(args.results))
-    report = evaluate_freezes(
-        args.freeze_root,
-        results,
-        stage=args.stage,
-        track=args.track,
-        revision_policy=args.revision_policy,
-    )
+    if args.mode == 'top3':
+        try:
+            from runtime.single_model_review import resolve_top3_eval_records, review_top3_selections
+        except ModuleNotFoundError:
+            from single_model_review import resolve_top3_eval_records, review_top3_selections
+        results = {}
+        if args.fetch_espn:
+            resolved, _ = resolve_top3_eval_records(args.freeze_root, revision_policy=args.revision_policy)
+            results.update(fetch_espn_results(resolved))
+        if args.results:
+            results.update(load_results(args.results))
+        report = review_top3_selections(
+            args.freeze_root,
+            results,
+            revision_policy=args.revision_policy,
+        )
+    else:
+        results = {}
+        if args.fetch_espn:
+            verified = iter_freeze_records(args.freeze_root, stage=args.stage, track=args.track)
+            selected = _select_records(verified, revision_policy=args.revision_policy)
+            results.update(fetch_espn_results(selected))
+        if args.results:
+            results.update(load_results(args.results))
+        report = evaluate_freezes(
+            args.freeze_root,
+            results,
+            stage=args.stage,
+            track=args.track,
+            revision_policy=args.revision_policy,
+        )
     if args.out:
         out_path = Path(args.out)
         out_path.parent.mkdir(parents=True, exist_ok=True)

@@ -34,6 +34,7 @@ def _make_fixture(match_id, comp, home, away, *, hours_ahead=4):
 def _make_payload(
     *,
     status='AVAILABLE',
+    formal_kpi_eligible=True,
     comp='ita.1',
     in_primary=True,
     cal_domain='in_domain_big5',
@@ -52,6 +53,7 @@ def _make_payload(
     if status != 'AVAILABLE':
         return {
             'status': status,
+            'formal_kpi_eligible': False,
             'competition': comp,
             'in_primary_scope': in_primary,
             'calibration_domain': cal_domain,
@@ -65,6 +67,7 @@ def _make_payload(
         }
     return {
         'status': 'AVAILABLE',
+        'formal_kpi_eligible': formal_kpi_eligible,
         'model_version': 'WCPP-SHARP-KERNEL-1',
         'competition': comp,
         'in_primary_scope': in_primary,
@@ -296,11 +299,153 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
                 1,
             )
 
-            # Markdown renderer works cleanly without raising
+            # Markdown renderer works cleanly without raising and shows dual denominators
             md = far.render_markdown(report)
             self.assertIn('WCPP-SHARP-KERNEL-1 赛后分桶复盘报告', md)
             self.assertIn('tier1_sharp_consensus', md)
             self.assertIn('未完场', md)
+            self.assertIn('`1/2`', md)  # eligible_settled denominator
+            self.assertIn('`1/3`', md)  # settled_batch full denominator
+
+    def test_formal_kpi_false_and_proxy_quote_time_excluded_from_formal_kpis(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'freezes'
+            # Match 1: formal KPI eligible hit (2-1)
+            f1 = _make_fixture('espn:3001', 'ita.1', 'Inter', 'Napoli')
+            af.save(
+                _make_payload(formal_kpi_eligible=True, primary='2-1', top3=('2-1', '1-1', '2-0'), wdl='home'),
+                f1, stage='prematch', track='sharp-consensus-kernel', root=root,
+            )
+            # Match 2: explicit formal_kpi_eligible=False (even though it guessed 1-0 right!)
+            f2 = _make_fixture('espn:3002', 'esp.1', 'Sevilla', 'Valencia')
+            af.save(
+                _make_payload(formal_kpi_eligible=False, comp='esp.1', primary='1-0', top3=('1-0', '1-1', '2-0'), wdl='home'),
+                f2, stage='prematch', track='sharp-consensus-kernel', root=root,
+            )
+            # Match 3: ESPN capture-time proxy quote_time_basis (must be excluded from formal KPI even if flag was True!)
+            f3 = dict(
+                _make_fixture('espn:3003', 'por.1', 'Benfica', 'Porto'),
+                quote_time_basis='capture_time_proxy_espn_omits_quoted_at',
+            )
+            af.save(
+                _make_payload(formal_kpi_eligible=True, comp='por.1', primary='2-0', top3=('2-0', '1-0', '2-1'), wdl='home'),
+                f3, stage='prematch', track='sharp-consensus-kernel', root=root,
+            )
+            # Match 4: ABSTAIN (settled)
+            f4 = _make_fixture('espn:3004', 'nor.1', 'Molde', 'Brann')
+            af.save(
+                _make_payload(status='ABSTAIN', comp='nor.1'),
+                f4, stage='prematch', track='sharp-consensus-kernel', root=root,
+            )
+            results = {
+                'espn:3001': far.normalize_result({'match_id': 'espn:3001', 'home_goals': 2, 'away_goals': 1}),
+                'espn:3002': far.normalize_result({'match_id': 'espn:3002', 'home_goals': 1, 'away_goals': 0}),
+                'espn:3003': far.normalize_result({'match_id': 'espn:3003', 'home_goals': 2, 'away_goals': 0}),
+                'espn:3004': far.normalize_result({'match_id': 'espn:3004', 'home_goals': 0, 'away_goals': 0}),
+            }
+            report = far.evaluate_freezes(root, results)
+            ov = report['overall']
+            self.assertEqual(ov['total_batch_count'], 4)
+            self.assertEqual(ov['settled_batch_count'], 4)
+            self.assertEqual(ov['eligible_count'], 1)
+            self.assertEqual(ov['eligible_settled_count'], 1)
+            self.assertEqual(ov['informal_research_count'], 2)
+            self.assertEqual(ov['abstained_count'], 1)
+            # Only Match 1 may count toward formal KPI hits!
+            self.assertEqual(ov['top1_hits'], 1)
+            self.assertAlmostEqual(ov['top1_rate'], 1.0)
+            self.assertAlmostEqual(ov['top1_rate_full_batch'], 0.25)
+            self.assertEqual(ov['wdl_hits'], 1)
+            self.assertEqual(ov['asian_total']['evaluated_count'], 1)
+            # Informal research bucket separately records Matches 2 & 3
+            inf = report['informal_research']
+            self.assertEqual(inf['total_batch_count'], 2)
+            self.assertEqual(inf['top1_hits'], 2)
+            self.assertIn('informal_research', report['buckets']['formal_kpi_eligibility'])
+            md = far.render_markdown(report)
+            self.assertIn('`1/1`', md)
+            self.assertIn('`1/4`', md)
+            self.assertIn('非正式 / 研究记录独立统计', md)
+
+    def test_concurrent_archive_same_freeze_id_conflict_rejected_and_identical_idempotent(self):
+        from concurrent.futures import ThreadPoolExecutor
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src_a = tmp_path / 'src-a'
+            src_b = tmp_path / 'src-b'
+            repo = tmp_path / 'data-repo'
+            repo.mkdir()
+            fix = _make_fixture('espn:4001', 'ita.1', 'Roma', 'Lazio')
+            # Same match_id/stage/track -> identical freeze_id (v000001), DIFFERENT payload hashes!
+            rec_a = af.save(_make_payload(primary='2-1'), fix, stage='prematch', track='sharp-consensus-kernel', root=src_a)
+            rec_b = af.save(_make_payload(primary='0-0'), fix, stage='prematch', track='sharp-consensus-kernel', root=src_b)
+            self.assertEqual(rec_a['freeze_id'], rec_b['freeze_id'])
+            self.assertNotEqual(rec_a['sha256'], rec_b['sha256'])
+
+            def _run(src):
+                return far.archive_freezes(src, repo)
+
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                fut_a = pool.submit(_run, src_a)
+                fut_b = pool.submit(_run, src_b)
+                outcomes = []
+                errors = []
+                for fut in (fut_a, fut_b):
+                    try:
+                        outcomes.append(fut.result())
+                    except FileExistsError as exc:
+                        errors.append(exc)
+            self.assertEqual(len(outcomes), 1)
+            self.assertEqual(len(errors), 1)
+            archived_files = list((repo / far.DEFAULT_ISSUED_SUBDIR).glob('*/*.json'))
+            self.assertEqual(len(archived_files), 1)
+            # Persisted file must remain valid and uncorrupted
+            far.verify_freeze_file(archived_files[0])
+
+            # Concurrent identical writes are idempotent and leave bytes unchanged
+            repo2 = tmp_path / 'data-repo-idem'
+            repo2.mkdir()
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                receipts = list(pool.map(lambda _: far.archive_freezes(src_a, repo2), range(4)))
+            self.assertEqual(sum(r['copied_count'] for r in receipts), 1)
+            self.assertEqual(sum(r['skipped_existing_count'] for r in receipts), 3)
+
+    def test_archive_commit_only_commits_target_files_not_unrelated_staged_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src = tmp_path / 'src-freezes'
+            repo = tmp_path / 'data-repo'
+            repo.mkdir()
+            subprocess.run(['git', 'init'], cwd=repo, check=True, capture_output=True)
+            subprocess.run(['git', 'config', 'user.name', 'Test'], cwd=repo, check=True)
+            subprocess.run(['git', 'config', 'user.email', 'test@example.com'], cwd=repo, check=True)
+
+            # Create initial commit, then stage an unrelated file in the git index
+            (repo / 'README.md').write_text('init\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'README.md'], cwd=repo, check=True)
+            subprocess.run(['git', 'commit', '-m', 'init'], cwd=repo, check=True, capture_output=True)
+            (repo / 'unrelated-staged.txt').write_text('do not commit me\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'unrelated-staged.txt'], cwd=repo, check=True)
+
+            fix = _make_fixture('espn:5001', 'eng.1', 'Arsenal', 'Chelsea')
+            af.save(_make_payload(comp='eng.1'), fix, stage='prematch', track='sharp-consensus-kernel', root=src)
+            receipt = far.archive_freezes(src, repo, commit=True)
+            self.assertIsNotNone(receipt['commit_sha'])
+
+            committed = subprocess.check_output(
+                ['git', '-C', str(repo), 'show', '--name-only', '--format=', 'HEAD'],
+                text=True,
+            ).strip().splitlines()
+            self.assertEqual(committed, receipt['copied_files'])
+            self.assertNotIn('unrelated-staged.txt', committed)
+            status = subprocess.check_output(['git', '-C', str(repo), 'status', '--short'], text=True)
+            self.assertIn('A  unrelated-staged.txt', status)
+
+            # Second idempotent run must NOT commit the still-staged unrelated file!
+            receipt2 = far.archive_freezes(src, repo, commit=True)
+            self.assertIsNone(receipt2['commit_sha'])
+            status2 = subprocess.check_output(['git', '-C', str(repo), 'status', '--short'], text=True)
+            self.assertIn('A  unrelated-staged.txt', status2)
 
 
 if __name__ == '__main__':
