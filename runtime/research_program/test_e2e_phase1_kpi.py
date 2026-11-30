@@ -12,6 +12,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
@@ -19,6 +20,8 @@ from unittest.mock import patch
 
 import numpy as np
 
+ROOT = Path(__file__).resolve().parents[2]
+sys.path[:0] = [str(ROOT / 'runtime'), str(ROOT)]
 from research_program import kpi_feature_pipeline as features
 from research_program import kpi_marginal_models as marginal
 from research_program import kpi_score_kernel_v2 as kernel
@@ -30,7 +33,6 @@ from research_program.test_sharp_consensus_kernel import _fixture as market_capt
 from scripts import eval_phase1_kpi as runner
 
 
-ROOT = Path(__file__).resolve().parents[2]
 DEVELOPMENT = Path('/workspace/phase1-evidence-20261130/development')
 ASSESSMENT = Path('/workspace/phase1-evidence-20261130/assessment')
 BASE_REVISION = '46fdd716700cc7321e7a8b10945d6f3f1820b581'
@@ -310,6 +312,24 @@ class Phase1EndToEndContract(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'after the shared batch cutoff'):
             ranker.select_daily_top3(locked, [prediction] * 3,
                                      [*real_clocks[:2], dict(real_clocks[-1], query_time='2024-09-01T17:00:00Z')])
+        certified_rows = []
+        clocked_contexts = []
+        source_times = [('15:10', '15:20', '15:30'), ('15:15', '15:25', '15:35'), ('16:50', '17:00', '17:10')]
+        for clock, (quoted, queried, cutoff) in zip(real_clocks, source_times, strict=True):
+            day = datetime.fromisoformat(clock['kickoff_at']).astimezone(ranker.MATCH_TZ).date().isoformat()
+            clocked_contexts.append(dict(clock, game_date=day))
+            market_evidence = {'query_time': f'2024-09-01T{queried}:00Z',
+                               'book_quotes': {'Pinnacle': {'wdl': {'quoted_at': f'2024-09-01T{quoted}:00Z'}}}}
+            certified_rows.append({'match_id': clock['match_id'], 'cohort': clock['cohort'],
+                                   'kickoff_at': clock['kickoff_at'], 'cutoff_at': f'2024-09-01T{cutoff}:00Z',
+                                   'market_evidence': market_evidence})
+        scoring, prepared = runner.score_dates(certified_rows, clocked_contexts, 'certified')
+        per_match, scheduled = runner.ranking_lists('certified', locked, [prediction] * 3, prepared, scoring)
+        self.assertEqual(set(per_match), {'pre-midnight', 'early', 'late'})
+        day = scheduled['2024-09-02']
+        self.assertEqual(day['candidate_ids'], ['early', 'late'])
+        self.assertEqual(day['selected_ids'], ['early'])
+        self.assertEqual(day['unavailable_at_common_cutoff'], {'late': 'QUOTE_NOT_YET_RECEIVED'})
 
     def test_three_of_three_and_all_days_use_separate_denominators(self):
         fitted, prediction = _confidence_artifact()
@@ -427,6 +447,7 @@ class Phase1EndToEndContract(unittest.TestCase):
         panels = receipt['panels']
         self.assertEqual(receipt['panels_sha256'], phase1_lock.sha(phase1_lock.encode(panels)))
         expected_counts = {'select': 1752, 'known_holdout': 1752, 'final': 500, 'certified': 86, 'incremental': 48}
+        expected_metrics = {'score_top1', 'score_top3', 'wdl', 'actual_ou'}
         self.assertEqual(set(panels), set(expected_counts))
 
         splits = _splits_directory()
@@ -439,6 +460,7 @@ class Phase1EndToEndContract(unittest.TestCase):
             with self.subTest(panel=name):
                 document = panels[name]
                 self.assertEqual(document['full']['planned'], expected)
+                self.assertEqual(document['full']['resolved'], expected)
                 self.assertEqual(len(document['rows']), expected)
                 self.assertEqual(document['locked_model']['sha256'], locked['sha256'])
                 self.assertEqual(document['bootstrap']['draws'], 5000)
@@ -474,7 +496,7 @@ class Phase1EndToEndContract(unittest.TestCase):
                 selected = json.loads((receipt_file.parent / f'{name}-selected.json').read_bytes())
                 self.assertEqual({day: batch['selected_ids'] for day, batch in selected.items()},
                                  document['selection']['by_tier']['selected_three']['selected_ids_by_date'])
-                for displayed in shows:
+                for displayed, scored in zip(shows, document['rows'], strict=True):
                     candidate = displayed['forecasts']['candidate']
                     self.assertEqual(candidate['version'], locked['kernel']['version'])
                     self.assertIn(candidate['wdl'], ('home', 'draw', 'away'))
@@ -486,12 +508,20 @@ class Phase1EndToEndContract(unittest.TestCase):
                     self.assertEqual(len(set(candidate['top3'])), 3)
                     for score in candidate['top3']:
                         self.assertRegex(score, r'^(?:[0-9]|1[0-9]|20)-(?:[0-9]|1[0-9]|20)$')
-                for metric_name, metric in document['full']['tracks']['candidate']['metrics'].items():
+                    home, away = scored['result']
+                    exact = f'{home}-{away}'
+                    outcomes = scored['tracks']['candidate']['outcomes']
+                    self.assertEqual(outcomes['score_top1'], exact == candidate['primary'])
+                    self.assertEqual(outcomes['score_top3'], exact in candidate['top3'])
+                metrics = document['full']['tracks']['candidate']['metrics']
+                self.assertEqual(set(metrics), expected_metrics)
+                for metric_name, metric in metrics.items():
                     denominator = expected - (document['full']['common_total_pushes'] if metric_name == 'actual_ou' else 0)
                     self.assertEqual(metric['full_n'], denominator)
                     self.assertLessEqual(metric['hits'], metric['effective_n'])
                     self.assertEqual(len(metric['full_wilson_ci_95_pct']), 2)
                 for baseline in ('B0', 'D1'):
+                    self.assertEqual(set(document['full']['paired'][baseline]), expected_metrics)
                     for delta in document['full']['paired'][baseline].values():
                         self.assertGreaterEqual(delta['match_dates'], 2)
                         self.assertEqual(delta['net'], delta['corrected'] - delta['lost'])

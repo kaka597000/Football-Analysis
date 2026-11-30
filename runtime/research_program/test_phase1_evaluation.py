@@ -1,9 +1,12 @@
 import json
+import sys
 from collections import defaultdict
 from copy import deepcopy
+from pathlib import Path
 from unittest import TestCase
 
-from .phase1_evaluation import RECONSTRUCTED_CUTOFF, render_report, score_panel
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from research_program.phase1_evaluation import RECONSTRUCTED_CUTOFF, render_report, score_panel
 
 
 def fixture(mid, day='2022-01-01', *, home=1, away=0, line=2.5, competition_id='eng.1', **clock):

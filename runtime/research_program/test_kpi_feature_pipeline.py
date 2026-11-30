@@ -4,7 +4,7 @@ from io import StringIO
 from pathlib import Path
 import unittest
 
-from .kpi_feature_pipeline import (
+from runtime.research_program.kpi_feature_pipeline import (
     CERTIFIED, HISTORICAL, TeamMemory, build_contexts, load_market_paths, load_market_paths_from_csvs,
 )
 
