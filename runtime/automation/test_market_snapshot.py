@@ -422,6 +422,71 @@ class MarketSnapshotTests(unittest.TestCase):
             self.assertEqual(result['sharp_books_present'], ['bet365', 'betfair_ex_eu'])
             self.assertEqual(result['snapshots'][0]['excluded']['stale_current_evidence'], 1)
 
+    def test_real_espn_season_slugs_pass_and_playoffs_or_cups_stay_rejected(self):
+        real_cases = [
+            ('eng.1', 'soccer_epl', '2026-27-english-premier-league', 14308),
+            ('esp.1', 'soccer_spain_la_liga', '2026-27-laliga', 14357),
+            ('ita.1', 'soccer_italy_serie_a', '2026-27-italian-serie-a', 14240),
+            ('ger.1', 'soccer_germany_bundesliga', '2026-27-german-bundesliga', 14358),
+            ('fra.1', 'soccer_france_ligue_one', '2026-27-ligue-1', 14252),
+            ('por.1', 'soccer_portugal_primeira_liga', '2026-27-portuguese-primeira-liga', 14361),
+            ('nor.1', 'soccer_norway_eliteserien', '2026-eliteserien', 13943),
+            ('ned.1', 'soccer_netherlands_eredivisie', 'regular-season', 14250),
+        ]
+        for comp, sport_key, slug, season_type in real_cases:
+            with self.subTest(comp=comp, slug=slug):
+                def setup(odds, board, _comp=comp, _sk=sport_key, _slug=slug, _st=season_type):
+                    board['leagues'][0] = {
+                        'slug': _comp,
+                        'season': {'year': 2026, 'type': {'id': '1', 'type': _st, 'name': _slug}},
+                    }
+                    board['events'][0]['season'] = {'year': 2026, 'type': _st, 'slug': _slug}
+                    odds[0]['sport_key'] = _sk
+                res = self.run_case(setup, competition=comp)
+                self.assertEqual(res['covered_fixture_count'], 1)
+                self.assertEqual(res['snapshots'][0]['target']['stage'], 'regular')
+
+        # Non-regular playoff / cup / relegation slugs must remain rejected
+        for bad_slug in ('2026-27-italian-serie-a-relegation-playoffs', '2026-coppa-italia-cup', 'knockout'):
+            with self.subTest(bad_slug=bad_slug):
+                def setup_bad(odds, board, _slug=bad_slug):
+                    board['leagues'][0]['slug'] = 'ita.1'
+                    board['events'][0]['season'] = {'year': 2026, 'type': 99999, 'slug': _slug}
+                    odds[0]['sport_key'] = 'soccer_italy_serie_a'
+                res = self.run_case(setup_bad, competition='ita.1')
+                self.assertFalse(res['market_model_ready'])
+                self.assertEqual(res['eligible_fixture_count'], 0)
+
+    def test_espn_proxy_url_or_inferred_quote_time_rejected(self):
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            odds, board = self.inputs(root)
+            odds_path = root / 'odds.json'
+            board_path = root / 'identity.json'
+            odds_path.write_text(json.dumps(odds), encoding='utf-8')
+            board_path.write_text(json.dumps(board), encoding='utf-8')
+            espn_odds_meta = {
+                'file': odds_path.name,
+                'sha256': hashlib.sha256(odds_path.read_bytes()).hexdigest(),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=1',
+                'captured_at': '2026-11-12T12:00:20Z',
+            }
+            id_meta = {
+                'file': board_path.name,
+                'sha256': hashlib.sha256(board_path.read_bytes()).hexdigest(),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard',
+                'captured_at': '2026-11-12T12:00:20Z',
+            }
+            with self.assertRaisesRegex(ValueError, 'ESPN capture-time proxy'):
+                build(root, espn_odds_meta, id_meta, cutoff=self.now.isoformat(), now=self.now)
+
+        # Inferred / proxy quote_time_basis inside provider market is excluded
+        res = self.run_case(lambda o, b: o[0]['bookmakers'][0]['markets'][0].update(
+            quote_time_basis='capture_time_proxy_espn_omits_quoted_at'
+        ))
+        self.assertFalse(res['market_model_ready'])
+        self.assertEqual(res['excluded']['proxy_or_inferred_quote_time'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

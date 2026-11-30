@@ -59,6 +59,8 @@ def run(fixture):
     }
     if prediction.get('reasons') is not None:
         output['reasons'] = list(prediction['reasons'])
+    if prediction.get('formal_kpi_ineligible_reasons') is not None:
+        output['formal_kpi_ineligible_reasons'] = list(prediction['formal_kpi_ineligible_reasons'])
     output['execution_audit'] = {
         'schema': 'WCPP-SINGLE-MODEL-EXECUTION-AUDIT-1',
         'source_identity': source_identity(),

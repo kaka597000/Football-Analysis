@@ -22,10 +22,10 @@ from scipy.stats import poisson, skellam
 
 try:
     from runtime.competition_scope import classify_scope, permitted
-    from runtime.quote_contract import aware, digest, public_url, quote_audit
+    from runtime.quote_contract import aware, digest, public_url, quote_audit, quote_time_authenticity
 except ModuleNotFoundError:
     from competition_scope import classify_scope, permitted
-    from quote_contract import aware, digest, public_url, quote_audit
+    from quote_contract import aware, digest, public_url, quote_audit, quote_time_authenticity
 
 
 VERSION = 'WCPP-SHARP-KERNEL-1'
@@ -609,13 +609,16 @@ def predict(fixture):
         )
 
     quality = assess_market_quality(captured['h2h'], captured['primary_book'])
+    time_auth = quote_time_authenticity(fixture, audit['quote'])
+    formal_eligible = bool(time_auth['authentic'])
     c1_list = res['consensus_matrix'].tolist()
     c1_sha = digest(c1_list)
     c2_sha = digest(res['kernel_matrix'].tolist())
 
-    return dict(
+    output = dict(
         base,
         status='AVAILABLE',
+        formal_kpi_eligible=formal_eligible,
         market_quality_tier=quality['market_quality_tier'],
         h2h_overround=quality['h2h_overround'],
         sharp_book_count=quality['sharp_book_count'],
@@ -637,3 +640,6 @@ def predict(fixture):
         consensus_matrix_sha256=c1_sha,
         kernel_matrix_sha256=c2_sha,
     )
+    if not formal_eligible:
+        output['formal_kpi_ineligible_reasons'] = time_auth['reasons']
+    return output

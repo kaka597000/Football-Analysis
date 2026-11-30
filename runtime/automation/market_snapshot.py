@@ -18,12 +18,26 @@ try:
     from runtime.automation.collection_status import classify_failure
     from runtime.automation.market_identity import scheduled_competition, team_match
     from runtime.data_sources.clients import NoRedirect
-    from runtime.quote_contract import aware, public_url as validate_public_url, snapshot, validate
+    from runtime.quote_contract import (
+        ESPN_PROXY_HOSTS,
+        PROXY_QUOTE_TIME_MARKERS,
+        aware,
+        public_url as validate_public_url,
+        snapshot,
+        validate,
+    )
 except ModuleNotFoundError:
     from automation.collection_status import classify_failure
     from automation.market_identity import scheduled_competition, team_match
     from data_sources.clients import NoRedirect
-    from quote_contract import aware, public_url as validate_public_url, snapshot, validate
+    from quote_contract import (
+        ESPN_PROXY_HOSTS,
+        PROXY_QUOTE_TIME_MARKERS,
+        aware,
+        public_url as validate_public_url,
+        snapshot,
+        validate,
+    )
 
 ODDS = 'https://api.the-odds-api.com/v4/sports/soccer_uefa_nations_league/odds/'
 ESPN = 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard'
@@ -52,6 +66,24 @@ SCOPES = {
     'swe.1': ('soccer_sweden_allsvenskan', 'regular-season', 'regular'),
     'jpn.1': ('soccer_japan_j_league', 'regular-season', 'regular'),
     'bra.1': ('soccer_brazil_campeonato', 'brasileiro-serie-a', 'regular'),
+}
+NON_REGULAR_SLUG_TOKENS = frozenset({
+    'playoff', 'playoffs', 'relegation', 'knockout', 'cup', 'copa', 'pokal',
+    'coupe', 'coppa', 'supercup', 'final', 'finals', 'semifinal', 'semifinals',
+    'quarterfinal', 'quarterfinals', 'qualifying', 'qualifier', 'preliminary',
+    'friendly', 'promotion',
+})
+REGULAR_SEASON_SLUG_PATTERNS = {
+    'eng.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:english-)?premier-league)$'),
+    'esp.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:spanish-)?la-?liga)$'),
+    'ger.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:german-)?bundesliga)$'),
+    'ita.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:italian-)?serie-a)$'),
+    'fra.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:french-)?ligue-1)$'),
+    'por.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:portuguese-)?primeira-liga)$'),
+    'ned.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:dutch-)?eredivisie)$'),
+    'nor.1': re.compile(r'^(?:regular-season|\d{4}(?:-\d{2})?-(?:norwegian-)?eliteserien)$'),
+    'swe.1': re.compile(r'^(?:regular-season|\d{4}(?:-\d{2})?-(?:swedish-)?allsvenskan)$'),
+    'jpn.1': re.compile(r'^(?:regular-season|\d{4}(?:-\d{2})?-(?:japanese-)?j1?-?league)$'),
 }
 
 # Reviewed from retained raw responses, not transliteration/fuzzy matching. IDs
@@ -129,9 +161,46 @@ def check_evidence(root, metadata):
     return json.loads(path.read_text())
 
 
+def _is_regular_season_event(board, event, competition):
+    """Identify regular-season fixtures using real ESPN season structures and slug patterns."""
+    _, source_phase, _ = SCOPES[competition]
+    season = event.get('season') or {}
+    slug = season.get('slug')
+    if not isinstance(slug, str) or not slug.strip():
+        return False
+    norm_slug = slug.strip().casefold()
+    if competition == 'uefa.nations':
+        return norm_slug == source_phase
+    if competition == 'bra.1':
+        year = season.get('year')
+        return (
+            year == aware(event['date']).year
+            and norm_slug == f'{year}-{source_phase}'
+        )
+    tokens = set(re.split(r'[^a-z0-9]+', norm_slug))
+    if tokens & NON_REGULAR_SLUG_TOKENS:
+        return False
+    pattern = REGULAR_SEASON_SLUG_PATTERNS.get(competition)
+    if pattern is not None and pattern.fullmatch(norm_slug):
+        return True
+    # Fallback to ESPN structured league season.type (id=='1' marks Regular Season).
+    event_type = season.get('type')
+    if event_type is not None:
+        for league in board.get('leagues', []):
+            if not isinstance(league, dict) or league.get('slug') != competition:
+                continue
+            lg_type = (league.get('season') or {}).get('type') or {}
+            lg_name = str(lg_type.get('name', '')).casefold()
+            lg_tokens = set(re.split(r'[^a-z0-9]+', lg_name))
+            if (str(lg_type.get('id')) == '1'
+                    and lg_type.get('type') == event_type
+                    and not (lg_tokens & NON_REGULAR_SLUG_TOKENS)):
+                return True
+    return False
+
+
 def scheduled_targets(board, competition, now):
     """All identified future events in scope, including those with no provider quote."""
-    _, source_phase, _ = SCOPES[competition]
     eligible, excluded = [], Counter()
     event_ids = Counter(str(e.get('id')) for e in board.get('events', []) if isinstance(e, dict))
     for event in board.get('events', []):
@@ -139,12 +208,7 @@ def scheduled_targets(board, competition, now):
             status = event.get('status', {}).get('type', {})
             if status.get('state') != 'pre' or status.get('completed') is not False:
                 continue
-            season = event.get('season', {})
-            expected_phase = (f"{season.get('year')}-{source_phase}"
-                              if competition == 'bra.1' else source_phase)
-            if (season.get('slug') != expected_phase
-                    or competition == 'bra.1' and season.get('year') != aware(event['date']).year
-                    or aware(event['date']) <= now):
+            if not _is_regular_season_event(board, event, competition) or aware(event['date']) <= now:
                 continue
             if event_ids[event['id']] != 1:
                 raise ValueError('unique event required')
@@ -161,6 +225,9 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
     sport_key, _, stage = SCOPES[competition]
     if type(market_max_age_seconds) is not int or not 0 < market_max_age_seconds <= 3600:
         raise ValueError('market age must be within the locked one-hour limit')
+    odds_host = (urlsplit(str(odds_meta.get('url', ''))).hostname or '').casefold()
+    if odds_host in ESPN_PROXY_HOSTS:
+        raise ValueError('ESPN capture-time proxy URL cannot supply formal bookmaker quote timestamps')
     odds, board = (check_evidence(root, m) for m in (odds_meta, identity_meta))
     if not isinstance(odds, list) or not isinstance(board, dict):
         raise ValueError('provider event list and independent scoreboard required')
@@ -235,6 +302,11 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
                 outcomes = market.get('outcomes', [])
                 if len(outcomes) != len(names) or {x.get('name') for x in outcomes} != set(names):
                     excluded['incomplete_market'] += 1
+                    continue
+                if (market.get('quote_time_inferred_from_capture') is True
+                        or any(m in str(market.get('quote_time_basis', '')).casefold()
+                               for m in PROXY_QUOTE_TIME_MARKERS)):
+                    excluded['proxy_or_inferred_quote_time'] += 1
                     continue
                 value = {'bookmaker': bookmaker.get('key'), 'market': key,
                          'quoted_at': market.get('last_update'),
