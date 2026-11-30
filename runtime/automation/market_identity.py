@@ -1,8 +1,8 @@
 """ESPN fixture sides and time-qualified team aliases shared by the market feeds."""
 try:
-    from runtime.v2_test.data_contract import aware
+    from runtime.quote_contract import aware
 except ModuleNotFoundError:
-    from v2_test.data_contract import aware
+    from quote_contract import aware
 
 
 def scheduled_competition(event):

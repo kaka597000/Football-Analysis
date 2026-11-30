@@ -1,7 +1,10 @@
 """Cloud-local scheduled updater. Process restart is required after environment restart."""
 import argparse
 import datetime as dt
-import fcntl
+try:
+    import fcntl
+except ImportError:
+    fcntl = None
 import json
 import os
 from pathlib import Path
@@ -20,8 +23,9 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--root',default='/workspace/WCPP');parser.add_argument('--once',action='store_true');args=parser.parse_args()
     root=Path(args.root);state=root/'data/unified/scheduler';state.mkdir(parents=True,exist_ok=True)
     lock=(state/'daemon.lock').open('a')
-    try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
-    except BlockingIOError:raise SystemExit('Updater already running')
+    if fcntl is not None:
+        try:fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
+        except BlockingIOError:raise SystemExit('Updater already running')
     (state/'pid').write_text(str(os.getpid()))
     try:status=json.loads((state/'status.json').read_text())
     except (FileNotFoundError,ValueError):status={}

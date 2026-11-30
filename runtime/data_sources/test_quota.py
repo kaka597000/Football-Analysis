@@ -65,8 +65,12 @@ class QuotaTests(unittest.TestCase):
 
     def test_legacy_history_is_pinned_to_first_explicit_budget(self):
         self.assertTrue(self.reserve(limit=1)['allowed'])
-        with sqlite3.connect(self.path) as c:
-            c.execute('DELETE FROM policies')
+        c = sqlite3.connect(self.path)
+        try:
+            with c:
+                c.execute('DELETE FROM policies')
+        finally:
+            c.close()
         self.assertEqual(self.reserve(limit=5)['status'],'POLICY_CONFLICT')
         self.assertEqual(self.reserve(limit=1)['status'],'QUOTA_EXHAUSTED')
 
@@ -123,9 +127,13 @@ class QuotaTests(unittest.TestCase):
 
     def test_history_cannot_be_updated_or_deleted(self):
         self.reserve(limit=2)
-        with sqlite3.connect(self.path) as c:
-            for sql in ('UPDATE events SET status="FAKE"','DELETE FROM events'):
-                with self.assertRaises(sqlite3.IntegrityError):c.execute(sql)
+        c = sqlite3.connect(self.path)
+        try:
+            with c:
+                for sql in ('UPDATE events SET status="FAKE"','DELETE FROM events'):
+                    with self.assertRaises(sqlite3.IntegrityError):c.execute(sql)
+        finally:
+            c.close()
 
     def test_wrapper_records_safe_network_error(self):
         def broken():raise RuntimeError('TEST_SENSITIVE_EXCEPTION_DO_NOT_RECORD')

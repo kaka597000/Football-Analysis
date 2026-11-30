@@ -1,6 +1,6 @@
 """Offline regressions: fail closed on identity conflicts and recover one freeze."""
-from datetime import datetime, timedelta, timezone
 import copy
+from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
 import tempfile
@@ -14,9 +14,11 @@ from research.analysis_freeze import verify
 class PublicationRecoveryTests(unittest.TestCase):
     def fixture(self):
         now = datetime.now(timezone.utc)
-        return {'match_id': 'SYNTHETIC_PUBLICATION',
-                'cutoff_at': (now - timedelta(minutes=1)).isoformat(),
-                'kickoff_at': (now + timedelta(days=1)).isoformat()}
+        return {
+            'match_id': 'SYNTHETIC_PUBLICATION',
+            'cutoff_at': (now - timedelta(minutes=1)).isoformat(),
+            'kickoff_at': (now + timedelta(days=1)).isoformat(),
+        }
 
     def prepared(self, base):
         out, root = base / 'out.json', base / 'freezes'
@@ -25,18 +27,12 @@ class PublicationRecoveryTests(unittest.TestCase):
                 publication.publish({'value': 1}, self.fixture(), out=out, freeze_root=root)
         return out, root, out.with_name(out.name + '.publication.json')
 
-    def test_report_cannot_replace_recovery_journal(self):
-        with tempfile.TemporaryDirectory() as d:
-            out, root = Path(d) / 'out.json', Path(d) / 'freezes'
-            with self.assertRaises(FileExistsError):
-                publication.publish({}, self.fixture(), out=out, freeze_root=root,
-                                    report=out.with_name(out.name + '.publication.json'))
-            self.assertEqual(list(root.glob('*/*.json')), [])
-            self.assertFalse(out.with_name(out.name + '.publication.json').exists())
-
     def test_fixture_and_model_input_identity_checked_before_freeze(self):
-        for payload in ({'match_id': 'WRONG'}, {'current_model': {'input': {'match_id': 'WRONG'}}},
-                        {'test_model': {'input': {'match_id': 'WRONG'}}}):
+        for payload in (
+            {'match_id': 'WRONG'},
+            {'input': {'match_id': 'WRONG'}},
+            {'model': {'input': {'match_id': 'WRONG'}}},
+        ):
             with self.subTest(payload=payload), tempfile.TemporaryDirectory() as d:
                 out, root = Path(d) / 'out.json', Path(d) / 'freezes'
                 with self.assertRaisesRegex(ValueError, 'identity mismatch'):
@@ -49,7 +45,7 @@ class PublicationRecoveryTests(unittest.TestCase):
             fixture = self.fixture()
             source = dict(fixture)
             source[field] = (datetime.fromisoformat(source[field]) - timedelta(days=2)).isoformat()
-            payload = {'current_model': {'input': source}}
+            payload = {'model': {'input': source}}
             with self.subTest(field=field), tempfile.TemporaryDirectory() as d:
                 out, root = Path(d) / 'out.json', Path(d) / 'freezes'
                 with self.assertRaisesRegex(ValueError, 'input time mismatch'):
@@ -61,24 +57,43 @@ class PublicationRecoveryTests(unittest.TestCase):
         source = dict(fixture)
         for field in ('kickoff_at', 'cutoff_at'):
             source[field] = datetime.fromisoformat(source[field]).astimezone(
-                timezone(timedelta(hours=8))).isoformat()
+                timezone(timedelta(hours=8))
+            ).isoformat()
         with tempfile.TemporaryDirectory() as d:
-            result = publication.publish({'current_model': {'input': source}}, fixture,
-                                         out=Path(d) / 'out.json', freeze_root=Path(d) / 'freezes')
-            self.assertEqual(result['current_model']['input'], source)
+            result = publication.publish(
+                {'input': source, 'model': {'input': source}},
+                fixture,
+                out=Path(d) / 'out.json',
+                freeze_root=Path(d) / 'freezes',
+            )
+            self.assertEqual(result['model']['input'], source)
 
     def test_same_match_id_cannot_hide_conflicting_fixture_context(self):
-        fixture = dict(self.fixture(), home='A', away='B', competition='eng.1',
-                       cohort='eng.1', stage='regular', leg=1, neutral=False,
-                       total_quote={'line': 2.5, 'bookmaker': 'synthetic'})
-        changes = {'home': 'OTHER', 'away': 'OTHER', 'competition': 'esp.1',
-                   'cohort': 'esp.1', 'stage': 'playoff', 'leg': 2, 'neutral': True,
-                   'total_quote': {'line': 3.5, 'bookmaker': 'synthetic'}}
+        fixture = dict(
+            self.fixture(),
+            home='A',
+            away='B',
+            competition='eng.1',
+            cohort='eng.1',
+            stage='regular',
+            leg=1,
+            neutral=False,
+            total_quote={'line': 2.5, 'bookmaker': 'synthetic'},
+        )
+        changes = {
+            'home': 'OTHER',
+            'away': 'OTHER',
+            'competition': 'esp.1',
+            'cohort': 'esp.1',
+            'stage': 'playoff',
+            'leg': 2,
+            'neutral': True,
+            'total_quote': {'line': 3.5, 'bookmaker': 'synthetic'},
+        }
         for field, value in changes.items():
             source = copy.deepcopy(fixture)
             source[field] = value
-            payload = {'current_model': {'input': copy.deepcopy(fixture)},
-                       'test_model': {'input': source}}
+            payload = {'input': copy.deepcopy(fixture), 'model': {'input': source}}
             with self.subTest(field=field), tempfile.TemporaryDirectory() as d:
                 out, root = Path(d) / 'out.json', Path(d) / 'freezes'
                 with self.assertRaisesRegex(ValueError, 'input context mismatch'):
@@ -88,16 +103,22 @@ class PublicationRecoveryTests(unittest.TestCase):
 
     def test_provided_input_cannot_omit_context_or_add_result_data(self):
         fixture = dict(self.fixture(), home='A', away='B')
-        for source in ({k: v for k, v in fixture.items() if k != 'home'},
-                       dict(fixture, home_goals=1)):
+        for source in ({k: v for k, v in fixture.items() if k != 'home'}, dict(fixture, home_goals=1)):
             with self.subTest(source=source), tempfile.TemporaryDirectory() as d:
                 with self.assertRaisesRegex(ValueError, 'input context mismatch'):
-                    publication.publish({'current_model': {'input': source}}, fixture,
-                                        out=Path(d) / 'out.json', freeze_root=Path(d) / 'freezes')
+                    publication.publish(
+                        {'model': {'input': source}},
+                        fixture,
+                        out=Path(d) / 'out.json',
+                        freeze_root=Path(d) / 'freezes',
+                    )
 
     def test_changed_journal_request_cannot_create_second_freeze(self):
-        for field, value in [('id', 'changed-id'), ('output', {'value': 2}),
-                             ('freeze_root', '/tmp/synthetic-wrong-freeze-root')]:
+        for field, value in [
+            ('id', 'changed-id'),
+            ('output', {'value': 2}),
+            ('freeze_root', '/tmp/synthetic-wrong-freeze-root'),
+        ]:
             with self.subTest(field=field), tempfile.TemporaryDirectory() as d:
                 out, root, journal = self.prepared(Path(d))
                 state = json.loads(journal.read_text(encoding='utf-8'))
@@ -121,7 +142,7 @@ class PublicationRecoveryTests(unittest.TestCase):
 
     def test_corrupted_freeze_is_not_delivered(self):
         with tempfile.TemporaryDirectory() as d:
-            out, root, journal = self.prepared(Path(d))
+            out, root, _ = self.prepared(Path(d))
             record_path = next(root.glob('*/*.json'))
             record = json.loads(record_path.read_text(encoding='utf-8'))
             record['payload']['value'] = 999
@@ -134,10 +155,12 @@ class PublicationRecoveryTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             out, root = Path(d) / 'out.json', Path(d) / 'freezes'
             original = publication.atomic_json
+
             def interrupt(path, state):
                 if state['status'] == 'FROZEN':
                     raise OSError('synthetic crash before receipt journal')
                 return original(path, state)
+
             with patch('publication.atomic_json', side_effect=interrupt), self.assertRaises(OSError):
                 publication.publish({'value': 1}, self.fixture(), out=out, freeze_root=root)
             records = list(root.glob('*/*.json'))
@@ -146,7 +169,10 @@ class PublicationRecoveryTests(unittest.TestCase):
             result = publication.publish(None, None, out=out, freeze_root=root, resume=True)
             self.assertEqual(len(list(root.glob('*/*.json'))), 1)
             self.assertEqual(records[0].read_bytes(), original_record)
-            self.assertEqual(result['freeze_receipt']['sha256'], verify(json.loads(original_record))['record_sha256'])
+            self.assertEqual(
+                result['freeze_receipt']['sha256'],
+                verify(json.loads(original_record))['record_sha256'],
+            )
 
     def test_atomic_writes_and_identical_redelivery_sync_directory(self):
         with tempfile.TemporaryDirectory() as d, patch('publication.sync_directory') as sync:

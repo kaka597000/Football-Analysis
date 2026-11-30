@@ -1,9 +1,11 @@
 {
   "schema": "WCPP-ANALYSIS-SCOPE-1",
-  "effective_date": "2026-11-17",
+  "effective_date": "2026-11-30",
   "gender": "men",
   "age": "senior",
   "score_basis": "regulation_90",
+  "scope_mode": "open_regulation_90_with_primary_tagging",
+  "single_active_model": "WCPP-SHARP-KERNEL-1",
   "automatic_model_promotion": false,
   "competitions": [
     {
@@ -88,13 +90,13 @@
       "code": "uefa.europa",
       "name": "欧联杯",
       "requires_phase_identity": true,
-      "active_route_gap": true
+      "active_route_gap": false
     },
     {
       "code": "uefa.europa.conf",
       "name": "欧协联",
       "requires_phase_identity": true,
-      "active_route_gap": true
+      "active_route_gap": false
     },
     {
       "code": "afc.champions",
@@ -106,19 +108,19 @@
       "code": "fifa.world",
       "name": "世界杯正赛",
       "requires_phase_identity": true,
-      "active_route_gap": true
+      "active_route_gap": false
     },
     {
       "code": "uefa.nations",
       "name": "欧国联",
       "requires_phase_identity": true,
-      "active_route_gap": true
+      "active_route_gap": false
     },
     {
       "code": "jpn.league_cup",
       "name": "日本联赛杯（日联杯）",
       "requires_phase_identity": true,
-      "active_route_gap": true
+      "active_route_gap": false
     },
     {
       "code": "bra.1",
@@ -128,5 +130,5 @@
     }
   ],
   "expected_competition_count": 20,
-  "scope_change_authorization": "2026-11-17 user explicitly removed Finland Veikkausliiga (fin.1) from new analyses; Brazil remains included; historical data, artifacts and freezes retained; no model promotion."
+  "scope_change_authorization": "2026-11-30 unified single-model cleanup: WCPP-SHARP-KERNEL-1 is the sole active engine; open to any regulation-90 fixture with verified two-market pre-match quotes, retaining these 20 competitions as priority scope tags (in_primary_scope) and calibration_domain/market_quality_tier review buckets."
 }
