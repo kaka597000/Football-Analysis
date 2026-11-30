@@ -14,6 +14,8 @@ import tempfile
 from zoneinfo import ZoneInfo
 
 DEFAULT_ROOT = '/workspace/WCPP/forecasts/issued-analyses'
+DEFAULT_TRACK = 'sharp-consensus-kernel'
+LEGACY_ARCHIVE_TAG = 'archive/pre-single-model-cleanup'
 
 
 def encoded(value):
@@ -138,11 +140,35 @@ def save(payload, fixture, *, stage, track, root=DEFAULT_ROOT, idempotency_key=N
             'evaluation_slot': record['evaluation_slot']}
 
 
+def load_verified(root=DEFAULT_ROOT, *, stage=None, track=None):
+    """Read and hash-chain verify issued freeze records under root (read-only)."""
+    root = Path(root)
+    if not root.exists():
+        raise FileNotFoundError(f'freeze root not found: {root}')
+    verified = []
+    for folder in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith('.')):
+        previous_hash = None
+        expected_revision = 1
+        for path in sorted(folder.glob('[0-9]*.json')):
+            record = verify(json.loads(path.read_text(encoding='utf-8')))
+            if record.get('revision') != expected_revision or record.get('previous_sha256') != previous_hash:
+                raise ValueError(f'freeze chain mismatch in {path}')
+            previous_hash = record['record_sha256']
+            expected_revision += 1
+            if stage is not None and record.get('stage') != stage:
+                continue
+            if track is not None and record.get('track') != track:
+                continue
+            verified.append(record)
+    verified.sort(key=lambda r: (r.get('recorded_at', ''), r.get('match_id', ''), r.get('revision', 0)))
+    return verified
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('input', help='JSON containing fixture and payload')
     parser.add_argument('--stage', required=True, choices=['prematch', 'live', 'review'])
-    parser.add_argument('--track', required=True)
+    parser.add_argument('--track', default=DEFAULT_TRACK)
     parser.add_argument('--root', default=DEFAULT_ROOT)
     args = parser.parse_args()
     data = json.loads(Path(args.input).read_text(encoding='utf-8'))

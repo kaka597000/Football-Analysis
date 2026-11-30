@@ -1,20 +1,77 @@
-"""Attach retained, identity-bound market quotes to new prematch inputs only.
+"""Attach retained, identity-bound multi-book market bundles to prematch inputs.
 
 This reader makes no network request and writes no freeze. It verifies retained
 snapshot and source bytes again; provider adapters remain responsible for the
 truthful interpretation of their source identity and quote timestamp fields.
+
+Both `attach_market_bundle()` and the backward-compatible `attach_total_quote()`
+collect all verified same-match 1X2 and same-line totals quotes within the locked
+1-hour pre-cutoff window into `fixture['market_snapshots']` so WCPP-SHARP-KERNEL-1
+can pool sharp bookmakers for Tier 1 consensus.
 """
 from collections import Counter, defaultdict
 from copy import deepcopy
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 
 try:
     from runtime.quote_contract import aware, digest, public_url, quote_audit, snapshot
 except ModuleNotFoundError:
     from quote_contract import aware, digest, public_url, quote_audit, snapshot
+
+
+MAXIMUM_QUOTE_AGE_SECONDS = 3600
+SHARP_BOOKMAKER_ORDER = ('pinnacle', 'betfair exchange', 'betfair', 'bet365')
+SHARP_BOOKMAKER_ALIASES = {
+    'betfair_ex_eu': 'betfair exchange',
+    'betfair_ex_uk': 'betfair exchange',
+    'betfair_exchange': 'betfair exchange',
+    'betfair_sb_uk': 'betfair',
+}
+TIER1_MIN_SHARP_BOOKS = 2
+TIER1_MAX_H2H_OVERROUND = 1.05
+
+
+def _canonical_bookmaker(name):
+    if not isinstance(name, str):
+        return name
+    key = name.strip().casefold()
+    return SHARP_BOOKMAKER_ALIASES.get(key, name)
+
+
+def _sharp_family(name):
+    if not isinstance(name, str):
+        return None
+    key = _canonical_bookmaker(name).strip().casefold()
+    if key == 'pinnacle':
+        return 'pinnacle'
+    if key in ('betfair', 'betfair exchange'):
+        return 'betfair'
+    if key == 'bet365':
+        return 'bet365'
+    return None
+
+
+def _market_kind(raw_market):
+    if not isinstance(raw_market, str):
+        return None
+    key = raw_market.strip().casefold()
+    if key in ('h2h', '1x2'):
+        return '1x2'
+    if key == 'totals':
+        return 'totals'
+    return None
+
+
+def _valid_odds(odds, expected):
+    return (
+        isinstance(odds, dict)
+        and set(odds) == expected
+        and all(type(v) in (int, float) and math.isfinite(v) and v > 1.0 for v in odds.values())
+    )
 
 
 def _source(root, metadata, cutoff):
@@ -38,14 +95,28 @@ def _matches(target, fixture):
     return aware(target['kickoff_at']) == aware(fixture['kickoff_at'])
 
 
-def attach_total_quote(fixture, market_dir, *, provider_order=(), bookmaker_order=(), now=None):
-    """Return a copy plus an audit; missing markets do not remove the fixture.
+def _snapshot_dedup_key(row):
+    odds = row.get('decimal_odds') or {}
+    return (
+        str(row.get('bookmaker', '')).strip().casefold(),
+        row.get('market'),
+        row.get('line'),
+        row.get('provider_match_id'),
+        row.get('source_sha256'),
+        row.get('query_time'),
+        row.get('quoted_at'),
+        tuple(sorted(odds.items())),
+    )
 
-    Preference lists are operational, fixed before inference. Unlisted providers
-    and books follow lexically. For each provider/book use its latest source
-    quote, rejecting ambiguous same-time prices/lines rather than choosing a line
-    based on a forecast. Existing input quotes are not rewritten when no new
-    retained quote qualifies; the caller's ordinary quote audit still applies.
+
+def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_order=(), now=None):
+    """Attach primary total_quote plus all verified same-match 1X2 & same-line totals snapshots.
+
+    Preference lists are operational, fixed before inference. When ``bookmaker_order``
+    is omitted, aligned two-market sharp books (pinnacle / betfair exchange / betfair /
+    bet365) are preferred before lexical order. Every verified 1X2 quote and every
+    verified same-line totals quote within the 1-hour pre-cutoff window is appended to
+    ``result['market_snapshots']`` alongside explicit rejection diagnostics.
     """
     now = now or datetime.now(timezone.utc)
     cutoff, kickoff = aware(fixture['cutoff_at']), aware(fixture['kickoff_at'])
@@ -53,11 +124,15 @@ def attach_total_quote(fixture, market_dir, *, provider_order=(), bookmaker_orde
         raise ValueError('market attachment requires an actual prematch cutoff')
     target = dict(fixture, home_id=fixture['home'], away_id=fixture['away'])
     result = deepcopy(fixture)
-    excluded, candidates = Counter(), []
+    excluded = Counter()
+    rejected_quotes = []
+    total_candidates = []
+    h2h_candidates = []
     files = sorted(Path(market_dir).rglob('market-channel.json'))
+
     for path in files:
         try:
-            channel = json.loads(path.read_text())
+            channel = json.loads(path.read_text(encoding='utf-8'))
             if not isinstance(channel, dict):
                 raise ValueError('market channel object required')
             if channel.get('retrospective_identity_replay'):
@@ -70,6 +145,7 @@ def attach_total_quote(fixture, market_dir, *, provider_order=(), bookmaker_orde
         except (OSError, ValueError, TypeError):
             excluded['INVALID_MARKET_CHANNEL'] += 1
             continue
+
         for saved in retained:
             try:
                 if (saved.get('schema') != 'WCPP-V2-FEATURE-SNAPSHOT-1'
@@ -85,8 +161,9 @@ def attach_total_quote(fixture, market_dir, *, provider_order=(), bookmaker_orde
                 if not aware(saved['target']['cutoff_at']) <= aware(saved['created_at']) <= cutoff:
                     raise ValueError('snapshot unavailable at prediction cutoff')
                 age_limit = saved['policy']['market_max_age_seconds']
-                if type(age_limit) not in (int, float) or not 0 <= age_limit <= 3600:
+                if type(age_limit) not in (int, float) or not 0 <= age_limit <= MAXIMUM_QUOTE_AGE_SECONDS:
                     raise ValueError('source freshness policy exceeds locked one-hour limit')
+
                 rows = []
                 for row in saved['observations']:
                     if row['field'] == 'market_quote':
@@ -106,54 +183,362 @@ def attach_total_quote(fixture, market_dir, *, provider_order=(), bookmaker_orde
                         if row['provider'] == 'infersports' or 'provider_event_evidence' in row:
                             _source(path.parent, row['provider_event_evidence'], cutoff)
                     rows.append(row)
+
                 checked = snapshot(rows, target, path.parent, provider=saved['provider'],
                                    market_max_age_seconds=age_limit, now=now)
                 excluded.update(checked['excluded'])
+
+                # Record per-row freshness/cutoff rejections for transparent auditing.
+                retained_digests = {digest(r) for r in checked['observations']}
+                for row in rows:
+                    if row.get('field') != 'market_quote' or digest(row) in retained_digests:
+                        continue
+                    val = row.get('value') or {}
+                    try:
+                        q_dt = aware(val.get('quoted_at'))
+                        obs_dt = aware(row.get('observed_at'))
+                        if obs_dt > cutoff:
+                            reason = 'CAPTURED_AFTER_CUTOFF'
+                        elif (cutoff - q_dt).total_seconds() > age_limit:
+                            reason = 'STALE_OVER_WINDOW'
+                        else:
+                            reason = 'EXCLUDED_BY_SNAPSHOT_POLICY'
+                    except (ValueError, TypeError):
+                        reason = 'INVALID_QUOTE_TIMESTAMP'
+                    rejected_quotes.append({
+                        'reason': reason,
+                        'provider': row.get('provider'),
+                        'bookmaker': _canonical_bookmaker(val.get('bookmaker')),
+                        'market': _market_kind(val.get('market')) or val.get('market'),
+                        'line': val.get('line'),
+                        'quoted_at': val.get('quoted_at'),
+                    })
+
                 for row in checked['observations']:
-                    if row['field'] != 'market_quote' or row['value']['market'] != 'totals':
+                    if row['field'] != 'market_quote':
                         continue
                     value, evidence = row['value'], row['evidence']
-                    quote = {'verified': True, 'match_id': fixture['match_id'],
-                             'bookmaker': value['bookmaker'], 'market': 'standard_total',
-                             'line': value['line'], 'over_odds': value['odds']['over'],
-                             'under_odds': value['odds']['under'], 'quoted_at': value['quoted_at'],
-                             'query_time': row['observed_at'], 'source_url': evidence['url'],
-                             'source_sha256': evidence['sha256'], 'provider': row['provider']}
+                    market_kind = _market_kind(value.get('market'))
+                    if market_kind is None:
+                        excluded['UNSUPPORTED_MARKET'] += 1
+                        continue
+                    bookmaker = _canonical_bookmaker(value['bookmaker'])
+                    quoted_dt = aware(value['quoted_at'])
+                    query_dt = aware(row['observed_at'])
+                    if not (quoted_dt <= query_dt <= cutoff < kickoff):
+                        excluded['QUOTE_CAPTURE_CUTOFF_CONFLICT'] += 1
+                        rejected_quotes.append({
+                            'reason': 'QUOTE_CAPTURE_CUTOFF_CONFLICT',
+                            'provider': row['provider'],
+                            'bookmaker': bookmaker,
+                            'market': market_kind,
+                            'line': value.get('line'),
+                            'quoted_at': value.get('quoted_at'),
+                        })
+                        continue
+                    if (cutoff - quoted_dt).total_seconds() > MAXIMUM_QUOTE_AGE_SECONDS:
+                        excluded['STALE_OVER_1H'] += 1
+                        rejected_quotes.append({
+                            'reason': 'STALE_OVER_1H',
+                            'provider': row['provider'],
+                            'bookmaker': bookmaker,
+                            'market': market_kind,
+                            'line': value.get('line'),
+                            'quoted_at': value.get('quoted_at'),
+                        })
+                        continue
+
+                    provider_match_id = row.get('provider_match_id') or f"{row['provider']}:{fixture['match_id']}"
+                    snap_row = {
+                        'match_id': fixture['match_id'],
+                        'provider_match_id': provider_match_id,
+                        'provider': row['provider'],
+                        'bookmaker': bookmaker,
+                        'market': market_kind,
+                        'period': row.get('period', 'regulation_90'),
+                        'line': None if market_kind == '1x2' else value['line'],
+                        'decimal_odds': dict(value['odds']),
+                        'quoted_at': value['quoted_at'],
+                        'query_time': row['observed_at'],
+                        'source_url': evidence['url'],
+                        'source_sha256': evidence['sha256'],
+                    }
+
+                    if market_kind == '1x2':
+                        if not _valid_odds(value.get('odds'), {'home', 'draw', 'away'}):
+                            excluded['INVALID_1X2_ODDS'] += 1
+                            rejected_quotes.append({
+                                'reason': 'INVALID_1X2_ODDS',
+                                'provider': row['provider'],
+                                'bookmaker': bookmaker,
+                                'market': '1x2',
+                                'line': None,
+                                'quoted_at': value.get('quoted_at'),
+                            })
+                            continue
+                        h2h_candidates.append({
+                            'snap': snap_row,
+                            'channel_path': str(path.resolve()),
+                            'snapshot_sha256': saved['snapshot_sha256'],
+                            'observation_sha256': digest(row),
+                            'evidence_file': evidence['file'],
+                        })
+                        continue
+
+                    quote = {
+                        'verified': True,
+                        'match_id': fixture['match_id'],
+                        'bookmaker': bookmaker,
+                        'market': 'standard_total',
+                        'line': value['line'],
+                        'over_odds': value['odds']['over'],
+                        'under_odds': value['odds']['under'],
+                        'quoted_at': value['quoted_at'],
+                        'query_time': row['observed_at'],
+                        'source_url': evidence['url'],
+                        'source_sha256': evidence['sha256'],
+                        'provider': row['provider'],
+                        'provider_match_id': provider_match_id,
+                    }
                     if not quote_audit(dict(fixture, total_quote=quote))['eligible']:
                         excluded['INELIGIBLE_LOCKED_TOTAL_QUOTE'] += 1
+                        rejected_quotes.append({
+                            'reason': 'INELIGIBLE_LOCKED_TOTAL_QUOTE',
+                            'provider': row['provider'],
+                            'bookmaker': bookmaker,
+                            'market': 'totals',
+                            'line': value.get('line'),
+                            'quoted_at': value.get('quoted_at'),
+                        })
                         continue
-                    candidates.append({'quote': quote, 'channel_path': str(path.resolve()),
-                                       'snapshot_sha256': saved['snapshot_sha256'],
-                                       'observation_sha256': digest(row),
-                                       'evidence_file': evidence['file']})
+                    total_candidates.append({
+                        'quote': quote,
+                        'snap': snap_row,
+                        'channel_path': str(path.resolve()),
+                        'snapshot_sha256': saved['snapshot_sha256'],
+                        'observation_sha256': digest(row),
+                        'evidence_file': evidence['file'],
+                    })
             except (OSError, ValueError, TypeError, KeyError, AttributeError):
                 excluded['INVALID_SNAPSHOT_OR_SOURCE_EVIDENCE'] += 1
-    groups = defaultdict(list)
-    for item in candidates:
-        q = item['quote']; groups[(q['provider'], q['bookmaker'])].append(item)
-    eligible = []
-    for values in groups.values():
+
+    # Resolve latest unambiguous 1X2 quote per (provider, bookmaker).
+    h2h_groups = defaultdict(list)
+    for item in h2h_candidates:
+        s = item['snap']
+        h2h_groups[(s['provider'], s['bookmaker'].strip().casefold())].append(item)
+    eligible_h2h = []
+    aligned_h2h_keys = set()
+    for values in h2h_groups.values():
+        latest = max(aware(v['snap']['quoted_at']) for v in values)
+        recent = [v for v in values if aware(v['snap']['quoted_at']) == latest]
+        signatures = {
+            (v['snap']['decimal_odds']['home'], v['snap']['decimal_odds']['draw'], v['snap']['decimal_odds']['away'])
+            for v in recent
+        }
+        if len(signatures) != 1:
+            excluded['AMBIGUOUS_LATEST_BOOK_1X2_PRICE'] += 1
+            sample = recent[0]['snap']
+            rejected_quotes.append({
+                'reason': 'AMBIGUOUS_LATEST_BOOK_1X2_PRICE',
+                'provider': sample['provider'],
+                'bookmaker': sample['bookmaker'],
+                'market': '1x2',
+                'line': None,
+                'quoted_at': sample['quoted_at'],
+            })
+            continue
+        chosen = max(recent, key=lambda v: (aware(v['snap']['query_time']), v['snapshot_sha256']))
+        eligible_h2h.append(chosen)
+        s = chosen['snap']
+        aligned_h2h_keys.add((
+            s['provider'],
+            s['bookmaker'].strip().casefold(),
+            s['source_sha256'],
+            aware(s['query_time']),
+            s['provider_match_id'],
+        ))
+
+    # Resolve latest unambiguous totals quote per (provider, bookmaker).
+    total_groups = defaultdict(list)
+    for item in total_candidates:
+        q = item['quote']
+        total_groups[(q['provider'], q['bookmaker'].strip().casefold())].append(item)
+    eligible_totals = []
+    for values in total_groups.values():
         latest = max(aware(v['quote']['quoted_at']) for v in values)
         recent = [v for v in values if aware(v['quote']['quoted_at']) == latest]
         signatures = {(v['quote']['line'], v['quote']['over_odds'], v['quote']['under_odds']) for v in recent}
         if len(signatures) != 1:
             excluded['AMBIGUOUS_LATEST_BOOK_LINE_OR_PRICE'] += 1
+            sample = recent[0]['quote']
+            rejected_quotes.append({
+                'reason': 'AMBIGUOUS_LATEST_BOOK_LINE_OR_PRICE',
+                'provider': sample['provider'],
+                'bookmaker': sample['bookmaker'],
+                'market': 'totals',
+                'line': sample['line'],
+                'quoted_at': sample['quoted_at'],
+            })
             continue
-        eligible.append(max(recent, key=lambda v: (aware(v['quote']['query_time']), v['snapshot_sha256'])))
+        eligible_totals.append(max(recent, key=lambda v: (aware(v['quote']['query_time']), v['snapshot_sha256'])))
+
     def priority(value, order):
         return (order.index(value) if value in order else len(order), value)
-    selected = min(eligible, key=lambda v: (priority(v['quote']['provider'], provider_order),
-                   priority(v['quote']['bookmaker'], bookmaker_order))) if eligible else None
-    audit = {'schema': 'WCPP-MARKET-ATTACHMENT-1',
-             'status': 'ATTACHED' if selected else 'NO_ELIGIBLE_RETAINED_TOTAL_QUOTE',
-             'market_channels_examined': len(files), 'eligible_provider_books': len(eligible),
-             'excluded': dict(excluded), 'provider_order': list(provider_order),
-             'bookmaker_order': list(bookmaker_order), 'source_time_inferred': False,
-             'first_freeze_backfilled': False, 'numeric_weights_changed': False}
+
+    def total_rank(item):
+        q = item['quote']
+        bk_lower = q['bookmaker'].strip().casefold()
+        if provider_order or bookmaker_order:
+            return (
+                priority(q['provider'], provider_order),
+                priority(q['bookmaker'], bookmaker_order),
+            )
+        has_aligned_1x2 = (
+            q['provider'],
+            bk_lower,
+            q['source_sha256'],
+            aware(q['query_time']),
+            q['provider_match_id'],
+        ) in aligned_h2h_keys
+        return (
+            0 if has_aligned_1x2 else 1,
+            priority(bk_lower, SHARP_BOOKMAKER_ORDER),
+            q['provider'],
+            q['bookmaker'],
+        )
+
+    selected = min(eligible_totals, key=total_rank) if eligible_totals else None
+    primary_line = (
+        selected['quote']['line'] if selected
+        else (result.get('total_quote') or {}).get('line')
+    )
+
+    # Assemble multi-book market_snapshots: all verified 1X2 + all verified same-line totals.
+    bundle_snapshots = []
+    seen_keys = set()
+    for item in eligible_h2h:
+        snap_row = item['snap']
+        key = _snapshot_dedup_key(snap_row)
+        if key not in seen_keys:
+            seen_keys.add(key)
+            bundle_snapshots.append(snap_row)
+
+    for item in eligible_totals:
+        snap_row = item['snap']
+        if primary_line is not None and snap_row['line'] != primary_line:
+            excluded['TOTAL_LINE_MISMATCH_WITH_PRIMARY'] += 1
+            rejected_quotes.append({
+                'reason': 'TOTAL_LINE_MISMATCH_WITH_PRIMARY',
+                'provider': snap_row['provider'],
+                'bookmaker': snap_row['bookmaker'],
+                'market': 'totals',
+                'line': snap_row['line'],
+                'expected_line': primary_line,
+                'quoted_at': snap_row['quoted_at'],
+            })
+            continue
+        key = _snapshot_dedup_key(snap_row)
+        if key not in seen_keys:
+            seen_keys.add(key)
+            bundle_snapshots.append(snap_row)
+
+    # Merge any newly qualified snapshots with pre-existing snapshots without duplicating.
+    if bundle_snapshots:
+        existing_snaps = list(result.get('market_snapshots') or [])
+        existing_keys = {_snapshot_dedup_key(r) for r in existing_snaps if isinstance(r, dict)}
+        for snap_row in bundle_snapshots:
+            key = _snapshot_dedup_key(snap_row)
+            if key not in existing_keys:
+                existing_snaps.append(snap_row)
+                existing_keys.add(key)
+        result['market_snapshots'] = existing_snaps
+
+    attached_1x2 = [r for r in bundle_snapshots if r['market'] == '1x2']
+    attached_totals = [r for r in bundle_snapshots if r['market'] == 'totals']
+    attached_1x2_books = sorted({r['bookmaker'].strip().casefold() for r in attached_1x2})
+    attached_total_books = sorted({r['bookmaker'].strip().casefold() for r in attached_totals})
+    sharp_families = sorted({
+        fam for bk in attached_1x2_books
+        if (fam := _sharp_family(bk)) is not None
+    })
+
+    primary_h2h_overround = None
+    primary_has_aligned_1x2 = False
+    if selected:
+        sel_q = selected['quote']
+        sel_bk = sel_q['bookmaker'].strip().casefold()
+        matching_1x2 = [
+            r for r in attached_1x2
+            if (r['bookmaker'].strip().casefold() == sel_bk
+                and r['source_sha256'] == sel_q['source_sha256']
+                and aware(r['query_time']) == aware(sel_q['query_time'])
+                and r['provider_match_id'] == sel_q['provider_match_id'])
+        ]
+        if matching_1x2:
+            primary_has_aligned_1x2 = True
+            odds = matching_1x2[0]['decimal_odds']
+            primary_h2h_overround = float(sum(1.0 / float(odds[k]) for k in ('home', 'draw', 'away')))
+
+    tier1_gap_reasons = []
+    if not selected:
+        tier1_gap_reasons.append('NO_ELIGIBLE_TOTAL_QUOTE')
+    if not attached_1x2:
+        tier1_gap_reasons.append('NO_1X2_QUOTES')
+    elif selected and not primary_has_aligned_1x2:
+        tier1_gap_reasons.append('PRIMARY_BOOK_MISSING_ALIGNED_1X2')
+    if len(sharp_families) < TIER1_MIN_SHARP_BOOKS:
+        tier1_gap_reasons.append('INSUFFICIENT_SHARP_BOOKS')
+    if primary_h2h_overround is not None and primary_h2h_overround > TIER1_MAX_H2H_OVERROUND + 1e-12:
+        tier1_gap_reasons.append('H2H_OVERROUND_ABOVE_1_05')
+
+    if selected and primary_has_aligned_1x2 and not tier1_gap_reasons:
+        expected_tier = 'tier1_sharp_consensus'
+    elif selected and primary_has_aligned_1x2:
+        expected_tier = 'tier2_standard'
+    else:
+        expected_tier = 'incomplete_two_market'
+
+    audit = {
+        'schema': 'WCPP-MARKET-ATTACHMENT-1',
+        'status': 'ATTACHED' if selected else 'NO_ELIGIBLE_RETAINED_TOTAL_QUOTE',
+        'market_channels_examined': len(files),
+        'eligible_provider_books': len(eligible_totals),
+        'eligible_1x2_provider_books': len(eligible_h2h),
+        'attached_snapshot_count': len(bundle_snapshots),
+        'attached_1x2_books': attached_1x2_books,
+        'attached_total_books': attached_total_books,
+        'sharp_1x2_books': sharp_families,
+        'sharp_book_count': len(sharp_families),
+        'primary_h2h_overround': primary_h2h_overround,
+        'expected_market_quality_tier': expected_tier,
+        'tier1_gap_reasons': tier1_gap_reasons,
+        'excluded': dict(excluded),
+        'rejected_quotes': rejected_quotes,
+        'provider_order': list(provider_order),
+        'bookmaker_order': list(bookmaker_order),
+        'source_time_inferred': False,
+        'first_freeze_backfilled': False,
+        'numeric_weights_changed': False,
+    }
     if selected:
         result['total_quote'] = selected['quote']
-        audit['selected'] = {k: v for k, v in selected.items() if k != 'quote'}
-        audit['selected'].update(provider=selected['quote']['provider'],
-                                 bookmaker=selected['quote']['bookmaker'])
+        audit['selected'] = {k: v for k, v in selected.items() if k not in ('quote', 'snap')}
+        audit['selected'].update(
+            provider=selected['quote']['provider'],
+            bookmaker=selected['quote']['bookmaker'],
+            line=selected['quote']['line'],
+        )
     result['market_attachment'] = audit
     return result, audit
+
+
+def attach_total_quote(fixture, market_dir, *, provider_order=(), bookmaker_order=(), now=None):
+    """Backward-compatible entrypoint delegating to attach_market_bundle()."""
+    return attach_market_bundle(
+        fixture,
+        market_dir,
+        provider_order=provider_order,
+        bookmaker_order=bookmaker_order,
+        now=now,
+    )

@@ -18,6 +18,8 @@ VERSION = 'WCPP-SCORE-DISTRIBUTION-AUDIT-0.3'
 DECISION_POLICY = 'WCPP-COMPREHENSIVE-REPAIR-1'
 PAIR_DIAGNOSTIC_VERSION = 'WCPP-CURRENT-TEST-DISAGREEMENT-0.1'
 RESEARCH_SCOPE = 'candidate_research'
+SINGLE_MODEL_TRACK = 'sharp-consensus-kernel'
+LEGACY_ARCHIVE_TAG = 'archive/pre-single-model-cleanup'
 
 
 def parse_score(value):
@@ -170,6 +172,21 @@ def attach_pair(bundle):
     return bundle
 
 
+def _referenced_models(reference_payload):
+    """Return mapping of model name -> prediction dict for single-model or legacy pair payloads."""
+    if not isinstance(reference_payload, dict):
+        raise ValueError('referenced model payload must be an object')
+    if 'current_model' in reference_payload or 'test_model' in reference_payload:
+        return {k: reference_payload[k] for k in ('current_model', 'test_model')}
+    if 'matrix' in reference_payload or 'status' in reference_payload:
+        return {'sharp_consensus_kernel': reference_payload}
+    if isinstance(reference_payload.get('model'), dict):
+        return {'sharp_consensus_kernel': reference_payload['model']}
+    raise ValueError(
+        f'single-model prediction required; legacy dual-model replay lives in git tag {LEGACY_ARCHIVE_TAG}'
+    )
+
+
 def comprehensive_audit(payload, pair):
     """Check documented comparisons; completeness is not validation of judgement."""
     primary = payload.get('primary')
@@ -177,7 +194,8 @@ def comprehensive_audit(payload, pair):
         return {'version': VERSION, 'status': 'ABSTAIN', 'top3_ready': False,
                 'missing_comparisons': [], 'reason': 'NO_COMPREHENSIVE_PRIMARY'}
     score = parse_score(primary)
-    audits = {k: audit_prediction(pair[k], primary) for k in ('current_model','test_model')}
+    models = _referenced_models(pair)
+    audits = {k: audit_prediction(v, primary) for k, v in models.items()}
     available = [a for a in audits.values() if a['status']=='AVAILABLE']
     if not available:
         return {'version': VERSION, 'status':'UNAVAILABLE', 'top3_ready': False,
@@ -204,7 +222,7 @@ def comprehensive_audit(payload, pair):
     directions={}
     for name in audits:
         if audits[name]['status']!='AVAILABLE':continue
-        m=np.asarray(pair[name]['matrix'],float);h,a=np.indices(m.shape)
+        m=np.asarray(models[name]['matrix'],float);h,a=np.indices(m.shape)
         probabilities=dict(zip(('主胜','平局','客胜'),
             map(float,(m[h>a].sum(),m[h==a].sum(),m[h<a].sum()))))
         chosen=payload.get('wdl')
@@ -326,10 +344,21 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
                           active_model_promotion=False,
                           reference_track='nations-paired-candidates')
             return result
+        single_ref = payload.get('single_model_reference') or payload.get('model_reference')
+        if single_ref is not None:
+            record = _reference(single_ref, expected_track=SINGLE_MODEL_TRACK,
+                                match_id=fixture['match_id'], cutoff=cutoff,
+                                verify_record=verify_record)
+            _same_fixture(record['fixture'], fixture)
+            result = comprehensive_audit(payload, record['payload'])
+            result.update(reference_track=SINGLE_MODEL_TRACK, model_mode='single_model')
+            return result
         reference = payload.get('current_test_reference')
         if reference is None:
             return {'version': VERSION, 'status': 'UNAVAILABLE', 'top3_ready': False,
-                    'reason': 'NO_VERIFIED_CURRENT_TEST_FREEZE_REFERENCE'}
+                    'reason': 'NO_VERIFIED_MODEL_FREEZE_REFERENCE',
+                    'expected_single_model_track': SINGLE_MODEL_TRACK,
+                    'legacy_dual_model_archive_tag': LEGACY_ARCHIVE_TAG}
         record = _reference(reference, expected_track='current-test-pair',
                             match_id=fixture['match_id'], cutoff=cutoff, verify_record=verify_record)
         _same_fixture(record['fixture'], fixture)
@@ -338,11 +367,35 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
     if not isinstance(items, list) or len(items) > 3:
         raise ValueError('TOP3 requires a list of at most three issued selections')
     seen = set()
+    ref_modes = set()
     for rank, item in enumerate(items, 1):
         match_id = item['match_id']
         if item.get('rank') != rank or match_id in seen:
             raise ValueError('TOP3 ranks must be consecutive with unique matches')
         seen.add(match_id)
+        single_ref = item.get('single_model_reference') or item.get('model_reference')
+        if single_ref is not None and item.get('comprehensive_reference') is None:
+            if scope != 'active_reference':
+                raise ValueError('single-model TOP3 selection requires active_reference scope')
+            record = _reference(single_ref, expected_track=SINGLE_MODEL_TRACK,
+                                match_id=match_id, cutoff=cutoff, verify_record=verify_record)
+            rec_payload = record['payload']
+            if rec_payload.get('status') != 'AVAILABLE':
+                raise ValueError('TOP3 requires AVAILABLE single-model freeze output')
+            fwt = rec_payload.get('full_win_total') or {}
+            expected_fields = {
+                'primary': rec_payload.get('primary'),
+                'wdl': rec_payload.get('wdl'),
+                'total_line': fwt.get('line'),
+                'total_direction': fwt.get('strict_full_win_direction'),
+            }
+            for key, expected_val in expected_fields.items():
+                if key in item and item.get(key) != expected_val:
+                    raise ValueError('TOP3 recommendation differs from referenced single-model freeze: ' + key)
+            if _aware(fixture['kickoff_at']) > _aware(record['fixture']['kickoff_at']):
+                raise ValueError('batch kickoff must not follow selected match kickoff')
+            ref_modes.add('single_model')
+            continue
         record = _reference(item.get('comprehensive_reference'), expected_track='comprehensive',
                             match_id=match_id, cutoff=cutoff, verify_record=verify_record)
         if not record.get('selection_audit', {}).get('top3_ready'):
@@ -354,8 +407,11 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
                 raise ValueError('TOP3 recommendation differs from referenced comprehensive freeze: '+key)
         if _aware(fixture['kickoff_at']) > _aware(record['fixture']['kickoff_at']):
             raise ValueError('batch kickoff must not follow selected match kickoff')
+        ref_modes.add('comprehensive')
     result = {'version': VERSION, 'status': 'COMPARISONS_DOCUMENTED', 'n': len(items),
               'completeness_is_not_accuracy_evidence': True, 'numeric_output_modified': False}
+    if ref_modes == {'single_model'}:
+        result.update(reference_track=SINGLE_MODEL_TRACK, model_mode='single_model')
     if scope == RESEARCH_SCOPE:
         result.update(selection_scope=RESEARCH_SCOPE, formal_kpi_eligible=False,
                       active_model_promotion=False)

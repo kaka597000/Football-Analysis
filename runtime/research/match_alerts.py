@@ -213,19 +213,24 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, market_movement):
     over_prob_shift = _over_odds_shortening_shift(market_movement, line)
 
     triggered = []
+    triggered_dimensions = []
     strong_total = p_total_ge_4 >= 0.48 or p_total_ge_5 >= 0.25
     if p_total_ge_4 >= 0.40 or strong_total:
         triggered.append('HIGH_TOTAL_MASS')
     if line is not None and line >= 3.0 and strict_dir == 'over':
         triggered.append('HIGH_LINE_OVER_FAVORED')
+    if 'HIGH_TOTAL_MASS' in triggered or 'HIGH_LINE_OVER_FAVORED' in triggered:
+        triggered_dimensions.append('total_goal_dimension')
     if favorite_win_prob >= 0.72 and p_margin_ge_3 >= 0.25:
         triggered.append('BLOWOUT_RISK')
+        triggered_dimensions.append('blowout_dimension')
     if over_prob_shift is not None and over_prob_shift >= 0.03:
         triggered.append('OVER_ODDS_SHORTENING')
+        triggered_dimensions.append('odds_movement_dimension')
 
-    if not triggered:
+    if not triggered_dimensions:
         level = 'none'
-    elif strong_total or len(triggered) >= 2:
+    elif strong_total or len(triggered_dimensions) >= 2:
         level = 'high'
     else:
         level = 'watch'
@@ -240,6 +245,7 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, market_movement):
         'top_high_scores': top_high_scores,
         'top_blowout_scores': top_blowout_scores,
         'triggered_signals': triggered,
+        'triggered_dimensions': triggered_dimensions,
         'signals_detail': {
             'strong_total_mass': strong_total,
             'total_line': line,

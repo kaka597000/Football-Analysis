@@ -361,6 +361,67 @@ class MarketSnapshotTests(unittest.TestCase):
             self.assertEqual(evidence['teams']['away'],rule)
             self.assertEqual(evidence['review_sha256'],result['identity_alias_review']['sha256'])
 
+    def test_stale_sharp_book_does_not_discard_other_fresh_sharp_books(self):
+        from automation.market_snapshot import COLLECT_MAX_AGE_SECONDS, DEFAULT_REGIONS
+        self.assertEqual(DEFAULT_REGIONS, 'eu,uk')
+        self.assertEqual(COLLECT_MAX_AGE_SECONDS, 3600)
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            odds, board = self.inputs(root)
+            odds[0]['bookmakers'] = [
+                {
+                    'key': 'pinnacle',
+                    'markets': [{
+                        'key': 'h2h',
+                        'last_update': '2026-11-12T10:30:00Z',  # >1h stale
+                        'outcomes': [
+                            {'name': 'Home', 'price': 2.1},
+                            {'name': 'Draw', 'price': 3.4},
+                            {'name': 'Away', 'price': 3.6},
+                        ],
+                    }],
+                },
+                {
+                    'key': 'betfair_ex_eu',
+                    'markets': [{
+                        'key': 'h2h',
+                        'last_update': '2026-11-12T11:45:00Z',  # 15m old -> fresh within 1h
+                        'outcomes': [
+                            {'name': 'Home', 'price': 2.12},
+                            {'name': 'Draw', 'price': 3.45},
+                            {'name': 'Away', 'price': 3.55},
+                        ],
+                    }],
+                },
+                {
+                    'key': 'bet365',
+                    'markets': [{
+                        'key': 'totals',
+                        'last_update': '2026-11-12T11:50:00Z',  # 10m old -> fresh within 1h
+                        'outcomes': [
+                            {'name': 'Over', 'price': 1.92, 'point': 2.5},
+                            {'name': 'Under', 'price': 1.96, 'point': 2.5},
+                        ],
+                    }],
+                },
+            ]
+            metas = []
+            for name, data in [('odds', odds), ('identity', board)]:
+                p = root / (name + '.json')
+                p.write_text(json.dumps(data), encoding='utf-8')
+                metas.append({
+                    'file': p.name,
+                    'sha256': hashlib.sha256(p.read_bytes()).hexdigest(),
+                    'url': 'https://example.org/' + name,
+                    'captured_at': '2026-11-12T12:00:20Z',
+                })
+            result = build(root, *metas, cutoff=self.now.isoformat(), now=self.now,
+                           market_max_age_seconds=3600)
+            self.assertTrue(result['market_model_ready'])
+            self.assertEqual(result['verified_quote_count'], 2)
+            self.assertEqual(result['sharp_books_present'], ['bet365', 'betfair_ex_eu'])
+            self.assertEqual(result['snapshots'][0]['excluded']['stale_current_evidence'], 1)
+
 
 if __name__ == '__main__':
     unittest.main()

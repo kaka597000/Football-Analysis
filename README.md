@@ -31,7 +31,7 @@
 | `market_quality_tier` | **`tier1_sharp_consensus`**：命中至少 2 家尖端机构（`pinnacle` / `betfair exchange` / `betfair` / `bet365`）且主盘 1X2 过圆 `<= 1.05`<br>**`tier2_standard`**：通过基础双市场报价校验但不满足 Tier 1 条件 | 将高流动性尖端共识盘与单机构/高抽水盘口分桶复盘 |
 | `h2h_overround` | 主盘 1X2 过圆 $\sum 1 / o_i$ | 盘口抽水率审计 |
 | `sharp_book_count` | 命中去重尖端机构数量 | 市场共识深度审计 |
-| `match_alerts` | 只读风险预警模块（`WCPP-MATCH-ALERTS-1`，`prediction_modified: false`）：含 `high_scoring_alert`（大比分/打穿预警：`p_total_ge_4`、`p_total_ge_5`、`p_margin_ge_3`、`top_high_scores`、`top_blowout_scores`）与 `upset_alert`（冷门预警：`upset_probability`、`top_upset_scores`、尖端/软庄分歧、赛前热门漂移与低球虚高热门陷阱） | 辅助识别高总球/打穿与冷门风险，不改写任何核心预测数值 |
+| `match_alerts` | 只读风险预警模块（`WCPP-MATCH-ALERTS-1`，`prediction_modified: false`）：含 `high_scoring_alert`（大比分/打穿预警，区分总球维度 `total_goal_dimension`、打穿维度 `blowout_dimension` 与赔率走势维度 `odds_movement_dimension`：仅同属总球维度的 `HIGH_TOTAL_MASS` + `HIGH_LINE_OVER_FAVORED` 并存时保持 `watch`，仅在强总球或跨维度 `>= 2` 共振时升为 `high`）与 `upset_alert`（冷门预警：`upset_probability`、`top_upset_scores`、尖端/软庄分歧、赛前热门漂移与低球虚高热门陷阱） | 辅助识别高总球/打穿与冷门风险，不改写任何核心预测数值 |
 
 ---
 
@@ -52,7 +52,8 @@ Football-Analysis/
 │   ├── prediction_service.py        # 单模型输出、执行审计与诊断组装
 │   ├── prediction_diagnostics.py    # 单队进球、比分分布、同线盘口变动与大比分/冷门只读预警
 │   ├── publication.py               # 幂等追加冻结与原子文件交付恢复
-│   ├── automation/                  # 赛程采集、盘口快照/桥接与邮件通知
+│   ├── single_model_review.py       # 单模型冻结回读、TOP3 精选校验与赛后四指标分桶复盘入口
+│   ├── automation/                  # 赛程采集、多机构 Tier 1 盘口快照/桥接与邮件通知
 │   ├── data_sources/                # 公开与授权采集客户端、配额账本与场地核验
 │   ├── database/                    # 追加式证据存储、赛果投影与定时刷新调度
 │   └── research/                    # 冻结校验、伤停/首发核验、盘口变动、大比分/冷门预警与复盘辅助
@@ -114,11 +115,20 @@ python runtime/data_sources/cli.py --plan batch-plan.json \
   --out /workspace/WCPP/staging/new-api-evidence.json
 ```
 
-### 4. 追加归档到数据仓与赛后分桶复盘
+### 4. 多机构 Tier 1 盘口透传、追加归档与单模型赛后分桶复盘
 
-可将本地追加冻结记录经 SHA-256 与哈希链校验后，以只增不改方式同步到配套数据仓 `kaka597000-Football-Analysis-Data`，并在赛后按 `in_primary_scope`、`calibration_domain`、`market_quality_tier`、`competition` 以及 `match_alerts` 预警分级自动输出完整分母复盘报告：
+- **多机构报价桥接**：`runtime/automation/market_bridge.py` 提供 `attach_market_bundle()`（兼容 `attach_total_quote()`），在核验截止时间与 1 小时窗口后将同场全部合格 1X2 与同线 totals 快照完整透传至 `fixture['market_snapshots']`，并输出剔除原因及 Tier 1 缺口审计；`market_snapshot.py`（默认 `regions=eu,uk`、1 小时窗口）与 `infer_market_snapshot.py`（纳入 `pinnacle / betfair / betfair exchange / bet365` 与 `h2h,totals`）均按单家机构隔离时效，避免单家超时丢弃其他有效尖端机构。
+- **单模型冻结与赛后分桶复盘**：`runtime/single_model_review.py` 与 `scripts/archive_and_review.py` 原生支持 `WCPP-SHARP-KERNEL-1` 批复盘与 `top3-selection` 精选复盘，按 90 分钟终场赛果自动结算 Top1、Top3、WDL 与实际盘口大小球严格全赢率 `win / (total - push)`（保留五类结算明细），并严格按 `in_primary_scope`、`calibration_domain`、`market_quality_tier`、`match_alerts` 各预警分级分桶统计（如需回放历史双模型冻结，请检出标签 `archive/pre-single-model-cleanup`）：
 
 ```bash
+# 单模型批复盘 / TOP3 精选复盘（输出 JSON 与中文 Markdown）
+python runtime/single_model_review.py \
+  --freeze-root /workspace/Football-Analysis-Data/forecasts/issued-analyses \
+  --mode batch \
+  --fetch-espn \
+  --out /workspace/Football-Analysis-Data/forecasts/reviews/2026-12-01.json \
+  --markdown-out /workspace/Football-Analysis-Data/forecasts/reviews/2026-12-01.md
+
 # 追加归档本地冻结与当日场次汇总到 Football-Analysis-Data 并推送
 python scripts/archive_and_review.py archive \
   --source-root /workspace/WCPP/forecasts/issued-analyses \
@@ -126,13 +136,6 @@ python scripts/archive_and_review.py archive \
   --slate-summary /workspace/WCPP/slates/2026-11-30.json \
   --slate-id 2026-11-30-four-leagues \
   --commit --push
-
-# 赛后按分桶自动复盘（支持本地赛果 JSON/JSONL 或 --fetch-espn 自动拉取 90 分钟常规时间赛果）
-python scripts/archive_and_review.py review \
-  --freeze-root /workspace/Football-Analysis-Data/forecasts/issued-analyses \
-  --fetch-espn \
-  --out /workspace/Football-Analysis-Data/forecasts/reviews/2026-12-01.json \
-  --markdown-out /workspace/Football-Analysis-Data/forecasts/reviews/2026-12-01.md
 ```
 
 ### 5. 验证与测试

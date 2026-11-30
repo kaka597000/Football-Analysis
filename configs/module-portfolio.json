@@ -41,6 +41,7 @@
     {"path": "runtime/research", "status": "active", "role": "追加冻结、伤停/首发/盘口变动与赛果核验基础设施"},
     {"path": "runtime/runtime_config.py", "status": "active", "role": "运行根目录解析"},
     {"path": "runtime/sharp_consensus_kernel.py", "status": "active", "role": "核心单一模型 WCPP-SHARP-KERNEL-1 与自动盘口质量分层"},
+    {"path": "runtime/single_model_review.py", "status": "active", "role": "单模型冻结回读、TOP3 精选校验与赛后四指标分桶复盘入口"},
     {"path": "runtime/storage_lock.py", "status": "active", "role": "本地状态并发锁"}
   ],
   "routing": {

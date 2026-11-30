@@ -274,5 +274,54 @@ class DistributionAuditTests(unittest.TestCase):
                 audit = json.loads(Path(receipt['path']).read_text())['selection_audit']
                 self.assertFalse(audit['top3_ready'])
 
+    def test_single_model_sharp_kernel_freeze_supports_comprehensive_and_top3(self):
+        with tempfile.TemporaryDirectory() as root:
+            fixture = self.fixture()
+            single_pred = poisson_pair()
+            single_pred.update(
+                model_version='WCPP-SHARP-KERNEL-1',
+                status='AVAILABLE',
+                primary='1-1',
+                wdl='home',
+                full_win_total={'line': 2.5, 'strict_full_win_direction': 'over'},
+            )
+            single_ref = save(
+                single_pred, fixture, stage='prematch', track='sharp-consensus-kernel', root=root
+            )
+            comp_payload = {
+                'primary': '1-0',
+                'wdl': '主胜',
+                'total_direction': '小',
+                'total_line': 2.5,
+                'single_model_reference': single_ref,
+                'selection_evidence': self.evidence(),
+            }
+            comp_ref = save(
+                comp_payload, self.refresh(fixture), stage='prematch', track='comprehensive', root=root
+            )
+            comp_record = verify(json.loads(Path(comp_ref['path']).read_text(encoding='utf-8')))
+            self.assertTrue(comp_record['selection_audit']['top3_ready'])
+            self.assertEqual(comp_record['selection_audit']['model_mode'], 'single_model')
+            self.assertEqual(comp_record['selection_audit']['reference_track'], 'sharp-consensus-kernel')
+
+            # Direct single-model TOP3 selection referencing sharp-consensus-kernel
+            batch_fixture = self.refresh(fixture)
+            batch_fixture['match_id'] = 'synthetic-single-batch'
+            batch = {
+                'top3': [{
+                    'rank': 1,
+                    'match_id': fixture['match_id'],
+                    'primary': '1-1',
+                    'wdl': 'home',
+                    'total_line': 2.5,
+                    'total_direction': 'over',
+                    'single_model_reference': single_ref,
+                }]
+            }
+            top3_ref = save(batch, batch_fixture, stage='prematch', track='top3-selection', root=root)
+            top3_rec = verify(json.loads(Path(top3_ref['path']).read_text(encoding='utf-8')))
+            self.assertEqual(top3_rec['selection_audit']['model_mode'], 'single_model')
+            self.assertEqual(top3_rec['selection_audit']['n'], 1)
+
 
 if __name__=='__main__': unittest.main()
