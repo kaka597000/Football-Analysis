@@ -114,7 +114,28 @@ python runtime/data_sources/cli.py --plan batch-plan.json \
   --out /workspace/WCPP/staging/new-api-evidence.json
 ```
 
-### 4. 验证与测试
+### 4. 追加归档到数据仓与赛后分桶复盘
+
+可将本地追加冻结记录经 SHA-256 与哈希链校验后，以只增不改方式同步到配套数据仓 `kaka597000-Football-Analysis-Data`，并在赛后按 `in_primary_scope`、`calibration_domain`、`market_quality_tier`、`competition` 以及 `match_alerts` 预警分级自动输出完整分母复盘报告：
+
+```bash
+# 追加归档本地冻结与当日场次汇总到 Football-Analysis-Data 并推送
+python scripts/archive_and_review.py archive \
+  --source-root /workspace/WCPP/forecasts/issued-analyses \
+  --data-repo /workspace/Football-Analysis-Data \
+  --slate-summary /workspace/WCPP/slates/2026-11-30.json \
+  --slate-id 2026-11-30-four-leagues \
+  --commit --push
+
+# 赛后按分桶自动复盘（支持本地赛果 JSON/JSONL 或 --fetch-espn 自动拉取 90 分钟常规时间赛果）
+python scripts/archive_and_review.py review \
+  --freeze-root /workspace/Football-Analysis-Data/forecasts/issued-analyses \
+  --fetch-espn \
+  --out /workspace/Football-Analysis-Data/forecasts/reviews/2026-12-01.json \
+  --markdown-out /workspace/Football-Analysis-Data/forecasts/reviews/2026-12-01.md
+```
+
+### 5. 验证与测试
 
 全部测试离线运行，不发送真实外部网络请求：
 
