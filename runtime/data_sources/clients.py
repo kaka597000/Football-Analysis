@@ -105,19 +105,24 @@ def error_diagnostics(status, raw, content_type):
     Return fixed labels only: error bodies can echo keys, IPs or account data.
     A CF-Ray header alone also occurs on normal API JSON responses.
     """
+    if isinstance(raw, str):
+        body_lower = raw.lower()
+    elif isinstance(raw, (bytes, bytearray)):
+        body_lower = bytes(raw).decode('utf-8', 'ignore').lower()
+    else:
+        body_lower = ''
     try:
         data = json.loads(raw)
         fmt = 'JSON'
     except (ValueError, TypeError):
         data = None
-        fmt = 'HTML' if b'<html' in raw.lower() or 'text/html' in (content_type or '').lower() else 'OTHER'
+        fmt = 'HTML' if '<html' in body_lower or 'text/html' in (content_type or '').lower() else 'OTHER'
     kind = 'HTTP_ERROR'
     if status == 429:
         kind = 'RATE_LIMITED'
     elif fmt == 'HTML' and status == 403:
-        body = raw.lower()
-        branded_block = b'cloudflare' in body and (
-            b'attention required' in body or b'cf-error-details' in body)
+        branded_block = 'cloudflare' in body_lower and (
+            'attention required' in body_lower or 'cf-error-details' in body_lower)
         kind = 'CLOUDFLARE_HTML_ACCESS_BLOCK' if branded_block else 'HTML_ACCESS_DENIED'
     elif fmt == 'JSON':
         kind = 'PROVIDER_JSON_REJECTION'
