@@ -7,8 +7,8 @@
 - `sharp_consensus_kernel.py`：唯一预测模型 `WCPP-SHARP-KERNEL-1`（Power-Devig 共识、保边际 8 参数结构核、主备解耦 Top3、四分之一盘严格全赢率选边、自动质量分层）。
 - `quote_contract.py`：赛前双市场报价审核（`quote_audit`）、时间戳/URL/SHA-256 校验与证据快照契约。
 - `competition_scope.py`：90 分钟常规时间基础准入、`in_primary_scope`（20 项优先赛事）与 `calibration_domain`（`in_domain_big5` / `ood_transfer`）标注。
-- `predict_active.py` / `prediction_engine.py` / `prediction_service.py` / `prediction_diagnostics.py` / `publication.py`：单模型 CLI、编排、只读诊断（单队进球、比分分布审计、同线盘口变动）与原子追加冻结。
-- `automation/`、`data_sources/`、`database/`、`research/`：赛程与盘口采集、身份核验、配额账本、结果存储、不可用人员/首发与复盘工具。
+- `predict_active.py` / `prediction_engine.py` / `prediction_service.py` / `prediction_diagnostics.py` / `publication.py`：单模型 CLI、编排、只读诊断（单队进球、比分分布审计、同线盘口变动与 `match_alerts` 大比分/冷门预警）与原子追加冻结。
+- `automation/`、`data_sources/`、`database/`、`research/`：赛程与盘口采集、身份核验、配额账本、结果存储、不可用人员/首发、`match_alerts.py` 只读预警与复盘工具。
 
 ## 运行测试
 

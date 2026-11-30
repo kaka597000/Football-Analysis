@@ -31,6 +31,7 @@
 | `market_quality_tier` | **`tier1_sharp_consensus`**：命中至少 2 家尖端机构（`pinnacle` / `betfair exchange` / `betfair` / `bet365`）且主盘 1X2 过圆 `<= 1.05`<br>**`tier2_standard`**：通过基础双市场报价校验但不满足 Tier 1 条件 | 将高流动性尖端共识盘与单机构/高抽水盘口分桶复盘 |
 | `h2h_overround` | 主盘 1X2 过圆 $\sum 1 / o_i$ | 盘口抽水率审计 |
 | `sharp_book_count` | 命中去重尖端机构数量 | 市场共识深度审计 |
+| `match_alerts` | 只读风险预警模块（`WCPP-MATCH-ALERTS-1`，`prediction_modified: false`）：含 `high_scoring_alert`（大比分/打穿预警：`p_total_ge_4`、`p_total_ge_5`、`p_margin_ge_3`、`top_high_scores`、`top_blowout_scores`）与 `upset_alert`（冷门预警：`upset_probability`、`top_upset_scores`、尖端/软庄分歧、赛前热门漂移与低球虚高热门陷阱） | 辅助识别高总球/打穿与冷门风险，不改写任何核心预测数值 |
 
 ---
 
@@ -49,12 +50,12 @@ Football-Analysis/
 │   ├── predict_active.py            # 单模型预测与追加冻结 CLI 入口
 │   ├── prediction_engine.py         # WCPP-SHARP-KERNEL-1 引擎调用封装
 │   ├── prediction_service.py        # 单模型输出、执行审计与诊断组装
-│   ├── prediction_diagnostics.py    # 单队进球、比分分布与同线盘口变动只读诊断
+│   ├── prediction_diagnostics.py    # 单队进球、比分分布、同线盘口变动与大比分/冷门只读预警
 │   ├── publication.py               # 幂等追加冻结与原子文件交付恢复
 │   ├── automation/                  # 赛程采集、盘口快照/桥接与邮件通知
 │   ├── data_sources/                # 公开与授权采集客户端、配额账本与场地核验
 │   ├── database/                    # 追加式证据存储、赛果投影与定时刷新调度
-│   └── research/                    # 冻结校验、伤停/首发核验、盘口变动与赛果复盘辅助
+│   └── research/                    # 冻结校验、伤停/首发核验、盘口变动、大比分/冷门预警与复盘辅助
 ├── scripts/
 │   ├── check_repository.py          # 凭证泄漏与异常二进制/大文件静态扫描
 │   ├── check_module_portfolio.py    # 单一模型清单与配置一致性校验

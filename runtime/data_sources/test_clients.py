@@ -306,4 +306,20 @@ class Tests(unittest.TestCase):
             self.assertEqual(missing['call']['error_code'], 'ENV_BINDING_MISSING')
 
 
+    def test_error_diagnostics_accepts_both_str_and_bytes_html(self):
+        from clients import error_diagnostics
+        for raw in (
+            '<html><title>Attention Required! | Cloudflare</title></html>',
+            b'<html><title>Attention Required! | Cloudflare</title></html>',
+        ):
+            diag = error_diagnostics(403, raw, 'text/html')
+            self.assertEqual(diag['response_format'], 'HTML')
+            self.assertEqual(diag['failure_kind'], 'CLOUDFLARE_HTML_ACCESS_BLOCK')
+        plain = error_diagnostics(502, '<html>Bad Gateway</html>', '')
+        self.assertEqual(plain['response_format'], 'HTML')
+        self.assertEqual(plain['failure_kind'], 'HTTP_ERROR')
+        empty = error_diagnostics(500, None, '')
+        self.assertEqual(empty['response_format'], 'OTHER')
+
+
 if __name__=='__main__':unittest.main()
