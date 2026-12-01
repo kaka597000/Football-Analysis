@@ -1,10 +1,12 @@
 """Tests for append-only freeze archiving and post-match bucketed review."""
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 from pathlib import Path
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 RESEARCH = Path(__file__).resolve().parent
@@ -16,6 +18,26 @@ for p in (str(ROOT), str(RUNTIME)):
 
 from runtime.research import analysis_freeze as af
 from runtime.research import freeze_archive_review as far
+
+
+def _rejecting_hook(hook_dir, name, marker):
+    hook = Path(hook_dir) / name
+    hook.write_bytes(f'#!/bin/sh\nprintf "%s\\n" {marker} >&2\nexit 1\n'.encode('ascii'))
+    hook.chmod(0o755)
+    return hook
+
+
+def _git_repo_with_origin(tmp_path):
+    origin, repo = tmp_path / 'origin.git', tmp_path / 'data-repo'
+    subprocess.run(['git', 'init', '--bare', '--initial-branch=main', str(origin)], check=True, capture_output=True)
+    subprocess.run(['git', 'clone', str(origin), str(repo)], check=True, capture_output=True)
+    far._git(repo, 'config', 'user.name', 'Test')
+    far._git(repo, 'config', 'user.email', 'test@example.com')
+    (repo / 'README.md').write_text('init\n', encoding='utf-8')
+    far._git(repo, 'add', '--', 'README.md')
+    far._git(repo, 'commit', '-m', 'init')
+    far._git(repo, 'push', 'origin', 'HEAD')
+    return repo, origin
 
 
 def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certified_quote=True):
@@ -32,9 +54,17 @@ def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certifie
         'score_basis': 'regulation_90',
     }
     if include_certified_quote:
+        event_id = f'test-{match_id}'
+        raw = json.dumps([{'id': event_id, 'bookmakers': [{'key': 'pinnacle', 'markets': [
+            {'key': 'totals', 'last_update': quoted, 'outcomes': [
+                {'name': 'Over', 'price': 1.92, 'point': 2.5}, {'name': 'Under', 'price': 1.96, 'point': 2.5},
+            ]},
+        ]}]}])
+        checksum = hashlib.sha256(raw.encode()).hexdigest()
         fix['total_quote'] = {
             'verified': True,
             'match_id': match_id,
+            'provider_match_id': event_id,
             'bookmaker': 'Pinnacle',
             'market': 'asian_total',
             'line': 2.5,
@@ -43,9 +73,10 @@ def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certifie
             'quoted_at': quoted,
             'query_time': cutoff,
             'source_url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
-            'source_sha256': 'a' * 64,
+            'source_sha256': checksum,
             'quote_time_basis': 'provider_last_update',
         }
+        fix['quote_source_evidence'] = {checksum: {'payload': raw}}
     return fix
 
 
@@ -508,14 +539,17 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             ).strip()
             self.assertEqual(remote_head, receipt['commit_sha'])
 
-            # Conflicting review content for same review_id is rejected (append-only)
-            mutated = dict(report, generated_at='2099-01-01T00:00:00+08:00')
+            retried = far.archive_review_report(dict(report, generated_at='2099-01-01T00:00:00+08:00'), repo,
+                                               review_id='2026-12-01-test', commit=True, push=True)
+            self.assertEqual(set(retried['skipped_files']), set(receipt['written_files']))
+            mutated = dict(report, revision_policy='latest')
             with self.assertRaises(FileExistsError):
                 far.archive_review_report(mutated, repo, review_id='2026-12-01-test', commit=True, push=True)
 
             # Archived JSON and Markdown must sanitize freeze_root (no drive letter, C:\Users\, or /Users/)
             archived_json_text = (repo / receipt['json_file']).read_text(encoding='utf-8')
             archived_md_text = (repo / receipt['markdown_file']).read_text(encoding='utf-8')
+            self.assertEqual(json.loads(archived_json_text)['generated_at'], report['generated_at'])
             for text in (archived_json_text, archived_md_text):
                 self.assertNotRegex(text, r'[A-Za-z]:[\\/]')
                 self.assertNotIn('/Users/', text)
@@ -579,20 +613,24 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             self.assertNotIn('staged-unrelated.txt', committed)
             local_head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
 
-            # CLI also exits non-zero when push fails
+            # The same CLI report stays retryable while origin is unreachable.
+            result_file = tmp_path / 'results.json'
+            result_file.write_text(json.dumps([{'match_id': 'espn:6002', 'home_goals': 1, 'away_goals': 1}]), encoding='utf-8')
             cli_proc = subprocess.run(
                 [
                     sys.executable,
                     str(ROOT / 'scripts' / 'archive_and_review.py'),
                     'review',
                     '--freeze-root', str(freezes),
+                    '--results', str(result_file),
                     '--archive-data-repo', str(repo),
-                    '--review-id', '2026-12-01-cli-fail',
+                    '--review-id', '2026-12-01-retry',
                 ],
                 capture_output=True,
                 text=True,
             )
             self.assertNotEqual(cli_proc.returncode, 0)
+            self.assertIn('ls-remote', cli_proc.stderr)
 
             # Step 3: Restore valid origin and retry -> even with written=[] and already committed, push must complete!
             subprocess.run(['git', 'remote', 'set-url', 'origin', str(origin)], cwd=repo, check=True)
@@ -631,8 +669,120 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
                 self.assertNotIn('/Users/', sanitized)
                 self.assertNotIn('C:\\Users\\', sanitized)
 
-    def test_archive_freezes_commit_retry_after_failure_advances_head_and_returns_commit_sha(self):
+    def test_archived_batch_manifest_vetoes_only_its_members_in_both_clis(self):
         with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, repo = root / 'source', root / 'data-repo'
+            repo.mkdir()
+            ids = ['espn:8101', 'espn:8102', 'espn:8103']
+            refs = [af.save(_make_payload(), _make_fixture(mid, 'ita.1', 'Home', 'Away'),
+                            stage='prematch', track='sharp-consensus-kernel', root=source) for mid in ids]
+            slate = root / 'slate.json'
+            slate.write_text(json.dumps({'formal_kpi_eligible': False, 'matches': [
+                {'match_id': ids[0]}, {'freeze_id': refs[1]['freeze_id']},
+            ]}), encoding='utf-8')
+            far.archive_freezes(source, repo, slate_summary_path=slate)
+            freezes = repo / far.DEFAULT_ISSUED_SUBDIR
+            results = root / 'results.json'
+            results.write_text(json.dumps([{'match_id': mid, 'score': '2-1'} for mid in ids]), encoding='utf-8')
+            processed = root / 'processed.json'
+            for script in ([ROOT / 'scripts/archive_and_review.py', 'review'], [RUNTIME / 'single_model_review.py']):
+                with self.subTest(script=script):
+                    cmd = [sys.executable, *map(str, script), '--mode', 'batch', '--freeze-root', str(freezes),
+                           '--results', str(results), '--out', str(processed)]
+                    process = subprocess.run(cmd, capture_output=True, text=True)
+                    self.assertEqual(process.returncode, 0, process.stderr)
+                    report = json.loads(processed.read_bytes())
+                    self.assertEqual(report['overall']['settled_batch_count'], 3)
+                    self.assertEqual(report['overall']['eligible_settled_count'], 1)
+                    self.assertEqual([r['match_id'] for r in report['matches'] if r['formal_kpi_eligible']], ids[2:])
+                    self.assertTrue(all('BATCH_FORMAL_KPI_VETOED' in row['formal_kpi_ineligible_reasons']
+                                        for row in report['matches'] if row['match_id'] in ids[:2]))
+
+            (freezes / 'batch-manifest.json').write_text('{"formal_kpi_eligible":null}', encoding='utf-8')
+            report = far.evaluate_freezes(freezes, far.load_results(results))
+            self.assertEqual(report['overall']['eligible_settled_count'], 0)
+
+    def test_both_review_clis_retry_across_seconds_without_rewriting_or_duplicating(self):
+        entries = (([ROOT / 'scripts/archive_and_review.py', 'review'], 'fixed-id', 'pre-commit'),
+                   ([RUNTIME / 'single_model_review.py'], None, 'pre-receive'))
+        for script, review_id, hook_name in entries:
+            with self.subTest(hook=hook_name), tempfile.TemporaryDirectory() as tmp, \
+                    tempfile.TemporaryDirectory(dir=ROOT, prefix='.wcpp-hooks-') as hooks:
+                root = Path(tmp)
+                repo, origin = _git_repo_with_origin(root)
+                initial = far._git(repo, 'rev-parse', 'HEAD').stdout.strip()
+                source = root / 'freezes'
+                fx = _make_fixture('espn:8201', 'ita.1', 'Home', 'Away')
+                af.save(_make_payload(), fx, stage='prematch', track='sharp-consensus-kernel', root=source)
+                marker = 'SIMULATED_PRE_COMMIT_REJECT' if hook_name == 'pre-commit' else 'SIMULATED_PUSH_REJECT'
+                hook = _rejecting_hook(hooks, hook_name, marker)
+                far._git(repo if hook_name == 'pre-commit' else origin, 'config', 'core.hooksPath', hooks)
+                report = root / 'local-report.json'
+                cmd = [sys.executable, *map(str, script), '--mode', 'batch', '--freeze-root', str(source),
+                       '--archive-data-repo', str(repo), '--out', str(report)]
+                if review_id:
+                    cmd.extend(['--review-id', review_id])
+                failure = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertNotEqual(failure.returncode, 0)
+                self.assertIn(marker, failure.stderr)
+                files = {p.name: p.read_bytes() for p in (repo / far.DEFAULT_REVIEWS_SUBDIR).iterdir()}
+                self.assertEqual(len(files), 2)
+                first_stamp = json.loads(report.read_bytes())['generated_at']
+                pending_head = far._git(repo, 'rev-parse', 'HEAD').stdout.strip()
+                self.assertEqual(initial == pending_head, hook_name == 'pre-commit')
+                self.assertEqual(far._git(origin, 'rev-parse', 'HEAD').stdout.strip(), initial)
+
+                hook.unlink()
+                time.sleep(1.05)
+                success = subprocess.run(cmd, capture_output=True, text=True)
+                self.assertEqual(success.returncode, 0, success.stderr)
+                self.assertNotEqual(first_stamp[:19], json.loads(report.read_bytes())['generated_at'][:19])
+                self.assertEqual(files, {p.name: p.read_bytes() for p in (repo / far.DEFAULT_REVIEWS_SUBDIR).iterdir()})
+                receipt = json.loads(success.stdout)['archive_receipt']
+                self.assertEqual(receipt['written_files'], [])
+                self.assertTrue(receipt['pushed'])
+                head = far._git(repo, 'rev-parse', 'HEAD').stdout.strip()
+                self.assertEqual(head, far._git(origin, 'rev-parse', 'HEAD').stdout.strip())
+                self.assertEqual(receipt['commit_sha'], head if hook_name == 'pre-commit' else None)
+                self.assertEqual(far._git(repo, 'rev-list', '--count', f'{initial}..HEAD').stdout.strip(), '1')
+
+    def test_automatic_push_refuses_unrelated_unpushed_history_for_both_archives(self):
+        for action in ('freeze', 'review'):
+            with self.subTest(action=action), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                repo, origin = _git_repo_with_origin(root)
+                remote = far._git(origin, 'rev-parse', 'HEAD').stdout.strip()
+                (repo / 'local-only.md').write_text('unrelated local edit', encoding='utf-8')
+                far._git(repo, 'add', '--', 'local-only.md')
+                far._git(repo, 'commit', '-m', 'unrelated local edit')
+                source = root / 'freezes'
+                fix = _make_fixture('espn:8301', 'ita.1', 'Milan', 'Roma')
+                af.save(_make_payload(), fix, stage='prematch', track='sharp-consensus-kernel', root=source)
+                with self.assertRaisesRegex(RuntimeError, 'automatic archive push refused.*unrelated local commits'):
+                    if action == 'freeze':
+                        far.archive_freezes(source, repo, commit=True, push=True)
+                    else:
+                        far.archive_review_report(far.evaluate_freezes(source, {}), repo, commit=True, push=True)
+                self.assertEqual(far._git(origin, 'rev-parse', 'HEAD').stdout.strip(), remote)
+                self.assertNotIn('local-only.md', far._git(origin, 'ls-tree', '--name-only', 'HEAD').stdout)
+
+    def test_automatic_push_refuses_a_destination_other_than_the_verified_origin(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo, origin = _git_repo_with_origin(root)
+            mirror = root / 'other.git'
+            subprocess.run(['git', 'clone', '--bare', str(origin), str(mirror)], check=True, capture_output=True)
+            far._git(repo, 'remote', 'set-url', '--push', 'origin', str(mirror))
+            source = root / 'freezes'
+            fix = _make_fixture('espn:8302', 'ita.1', 'Milan', 'Roma')
+            af.save(_make_payload(), fix, stage='prematch', track='sharp-consensus-kernel', root=source)
+            with self.assertRaisesRegex(RuntimeError, 'origin must push only to the verified upstream'):
+                far.archive_freezes(source, repo, push=True)
+            self.assertEqual(far._git(origin, 'rev-parse', 'HEAD').stdout, far._git(mirror, 'rev-parse', 'HEAD').stdout)
+
+    def test_archive_freezes_commit_retry_after_failure_advances_head_and_returns_commit_sha(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory(dir=ROOT, prefix='.wcpp-hooks-') as hooks:
             tmp_path = Path(tmp)
             src = tmp_path / 'src-freezes'
             repo = tmp_path / 'data-repo'
@@ -652,16 +802,9 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             fix = _make_fixture('espn:7001', 'ita.1', 'Inter', 'Milan')
             af.save(_make_payload(comp='ita.1'), fix, stage='prematch', track='sharp-consensus-kernel', root=src)
 
-            # Step 1: Write files without committing (or simulate failed git commit via bad hook / broken config)
-            # Use a failing pre-commit hook to simulate real git commit failure AFTER files are written to disk!
-            hook_dir = repo / '.git' / 'hooks'
-            hook_dir.mkdir(parents=True, exist_ok=True)
-            hook_file = hook_dir / 'pre-commit'
-            hook_file.write_text('#!/bin/sh\nexit 1\n', encoding='utf-8')
-            import os
-            os.chmod(hook_file, 0o755)
-            # Also configure core.hooksPath explicitly so Windows git invokes it reliably
-            subprocess.run(['git', 'config', 'core.hooksPath', str(hook_dir)], cwd=repo, check=True)
+            # Keep hooks outside TMPDIR so they can still execute when /tmp is mounted noexec.
+            hook_file = _rejecting_hook(hooks, 'pre-commit', 'SIMULATED_PRE_COMMIT_REJECT')
+            subprocess.run(['git', 'config', 'core.hooksPath', hooks], cwd=repo, check=True)
 
             # CLI must exit non-zero when --commit fails!
             fail_cli = subprocess.run(
@@ -677,6 +820,7 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
                 text=True,
             )
             self.assertNotEqual(fail_cli.returncode, 0)
+            self.assertIn('SIMULATED_PRE_COMMIT_REJECT', fail_cli.stderr)
             # Target file IS now written on disk, yet HEAD has NOT advanced!
             archived_on_disk = list((repo / far.DEFAULT_ISSUED_SUBDIR).glob('*/*.json'))
             self.assertEqual(len(archived_on_disk), 1)

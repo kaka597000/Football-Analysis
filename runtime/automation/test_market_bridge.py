@@ -67,6 +67,40 @@ class MarketBridgeTests(unittest.TestCase):
             self.assertEqual(quote['line'], 2.5)
             self.assertFalse(audit['first_freeze_backfilled'])
 
+    def test_certified_bridge_keeps_original_response_for_portable_formal_eligibility(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'channel'
+            prices = {'home': 2.1, 'draw': 3.4, 'away': 3.8}
+            path, channel = self.channel(root, provider='the-odds-api', bookmaker='pinnacle', extra_rows=(
+                {'market': 'h2h', 'line': None, 'odds': prices},
+            ))
+            snap = channel['snapshots'][0]
+            stamp = snap['observations'][0]['value']['quoted_at']
+            raw = json.dumps([{'id': 'fixture-1', 'home_team': 'Home', 'away_team': 'Away', 'bookmakers': [
+                {'key': 'pinnacle', 'markets': [
+                    {'key': 'totals', 'last_update': stamp, 'outcomes': [
+                        {'name': 'Over', 'point': 2.5, 'price': 1.9}, {'name': 'Under', 'point': 2.5, 'price': 2.0},
+                    ]},
+                    {'key': 'h2h', 'last_update': stamp, 'outcomes': [
+                        {'name': name, 'price': prices[side]}
+                        for side, name in (('home', 'Home'), ('draw', 'Draw'), ('away', 'Away'))
+                    ]},
+                ]},
+            ]}])
+            (root / 'odds.json').write_bytes(raw.encode())
+            checksum = hashlib.sha256(raw.encode()).hexdigest()
+            for row in snap['observations']:
+                row['provider_match_id'] = 'fixture-1'
+                row['value']['quote_time_basis'] = 'provider_last_update'
+                row['evidence'].update(url='https://api.the-odds-api.com/v4/sports/soccer_epl/odds', sha256=checksum)
+            snap['snapshot_sha256'] = digest({k: v for k, v in snap.items() if k != 'snapshot_sha256'})
+            path.write_text(json.dumps(channel), encoding='utf-8')
+
+            attached, _ = attach_market_bundle(self.fixture, tmp, now=self.now)
+            self.assertEqual(attached['quote_source_evidence'], {checksum: {'payload': raw}})
+            (root / 'odds.json').unlink()
+            self.assertTrue(run_prediction(dict(attached, score_basis='regulation_90'))['formal_kpi_eligible'])
+
     def test_identity_stage_cohort_sides_and_kickoff_must_match(self):
         for change in [{'stage': 'playoffs'}, {'cohort': 'esp.1'}, {'home_id': 'espn:20'},
                        {'away_id': 'espn:30'}, {'match_id': 'espn:99'},

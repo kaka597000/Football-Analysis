@@ -138,6 +138,10 @@ python scripts/archive_and_review.py archive \
   --commit --push
 ```
 
+正式 KPI 要求每条参与认证的盘口都有自己的时点凭证，且 `quoted_at` 早于 `query_time`。报价桥接按 `source_sha256` 保留原始响应，复盘按机构、市场、盘线和赔率核验同一报价行。`forecasts/slates/` 下的批次清单可用 `match_ids` 或 `freeze_ids` 指定该批子项，并用 `formal_kpi_eligible` 统一否决正式资格。
+
+省略 `--review-id` 时，归档名由报告内容确定。相同报告重试会复用首份 JSON 与 Markdown。自动推送只写入核验过的 `origin` 分支，且待推送内容仅含这次归档的提交。精选复盘可按原冻结 SHA 在归档目录内解析引用。
+
 ### 5. 验证与测试
 
 全部测试离线运行，不发送真实外部网络请求：

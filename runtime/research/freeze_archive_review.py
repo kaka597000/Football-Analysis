@@ -4,7 +4,7 @@ Strictly read-only with respect to frozen predictions:
 - Archive verifies every SHA-256 freeze record, append-only chain, and freeze_id
   uniqueness under an exclusive cross-process lock, publishing bytes atomically via
   os.link() without ever overwriting. Git commits use ``git commit --only`` scoped
-  strictly to newly archived files.
+    strictly to the archive targets.
 - Review enforces ``formal_kpi_eligible is True`` and authentic bookmaker quote
   timestamps (never allowing ESPN capture-time proxy quotes into formal KPIs),
   displays both full-batch (total_batch) and eligible denominators side-by-side,
@@ -14,6 +14,7 @@ Strictly read-only with respect to frozen predictions:
 import argparse
 import copy
 from datetime import datetime, timedelta, timezone
+import hashlib
 import json
 import math
 import os
@@ -27,10 +28,12 @@ from zoneinfo import ZoneInfo
 try:
     from runtime.quote_contract import has_proxy_time_metadata, quote_time_authenticity
     from runtime.research.analysis_freeze import aware, digest, reject_credentials, verify
+    from runtime.research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
     from runtime.storage_lock import exclusive_lock
 except ModuleNotFoundError:
     from quote_contract import has_proxy_time_metadata, quote_time_authenticity
     from research.analysis_freeze import aware, digest, reject_credentials, verify
+    from research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
     from storage_lock import exclusive_lock
 
 
@@ -39,6 +42,8 @@ DEFAULT_ISSUED_SUBDIR = 'forecasts/issued-analyses'
 DEFAULT_SLATES_SUBDIR = 'forecasts/slates'
 DEFAULT_REVIEWS_SUBDIR = 'forecasts/reviews'
 DEFAULT_SINGLE_MODEL_TRACK = 'sharp-consensus-kernel'
+MANIFEST_DIRS = ('slates', 'batch-manifests')
+ARCHIVE_TRAILER = 'WCPP-Archive'
 LEGACY_ARCHIVE_TAG = 'archive/pre-single-model-cleanup'
 SHANGHAI_TZ = ZoneInfo('Asia/Shanghai')
 EPS = 1e-12
@@ -138,7 +143,8 @@ def iter_freeze_records(root, *, stage=None, track=None):
     if not root.exists():
         raise FileNotFoundError(f'freeze root not found: {root}')
     records = []
-    for scope_dir in sorted(p for p in root.iterdir() if p.is_dir() and not p.name.startswith('.')):
+    scope_dirs = (p for p in root.iterdir() if p.is_dir() and not p.name.startswith('.') and p.name not in MANIFEST_DIRS)
+    for scope_dir in sorted(scope_dirs):
         json_files = sorted(
             p for p in scope_dir.iterdir()
             if p.is_file() and p.suffix == '.json' and not p.name.startswith('.')
@@ -182,13 +188,18 @@ def iter_freeze_records(root, *, stage=None, track=None):
 
 
 def _git(repo, *args):
-    return subprocess.run(
-        ['git', '-C', str(repo), *args],
-        capture_output=True,
-        text=True,
-        encoding='utf-8',
-        check=True,
-    )
+    try:
+        return subprocess.run(
+            ['git', '-C', str(repo), *args],
+            capture_output=True,
+            text=True,
+            encoding='utf-8',
+            check=True,
+        )
+    except subprocess.CalledProcessError as exc:
+        if exc.stderr:
+            exc.add_note(exc.stderr.strip())
+        raise
 
 
 def _is_committed_cleanly_in_head(data_repo, relpath, has_head):
@@ -223,7 +234,7 @@ def _is_committed_cleanly_in_head(data_repo, relpath, has_head):
     return not st.stdout.strip()
 
 
-def _ensure_targets_committed(data_repo, target_relpaths, commit_message):
+def _ensure_targets_committed(data_repo, target_relpaths, commit_message, archive_key):
     """Ensure every path in target_relpaths is committed in HEAD via git commit --only.
 
     Handles retry after a prior failed commit even when files already exist on disk
@@ -241,7 +252,7 @@ def _ensure_targets_committed(data_repo, target_relpaths, commit_message):
     commit_sha = None
     if dirty:
         _git(data_repo, 'add', '--', *dirty)
-        _git(data_repo, 'commit', '--only', '-m', commit_message, '--', *dirty)
+        _git(data_repo, 'commit', '--only', '-m', commit_message, '-m', f'{ARCHIVE_TRAILER}: {archive_key}', '--', *dirty)
         commit_sha = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
         has_head = True
     still_dirty = [rel for rel in ordered if not _is_committed_cleanly_in_head(data_repo, rel, has_head)]
@@ -250,6 +261,59 @@ def _ensure_targets_committed(data_repo, target_relpaths, commit_message):
             f'git --commit did not leave target file(s) cleanly committed in HEAD: {", ".join(still_dirty)}'
         )
     return commit_sha
+
+
+def _commit_and_push_archive(data_repo, paths, commit_message, *, push):
+    """Commit only archive paths and push only this operation, including its exact retry."""
+    archive_key = digest({p: hashlib.sha256((data_repo / p).read_bytes()).hexdigest() for p in sorted(set(paths))})
+    commit_sha = _ensure_targets_committed(data_repo, paths, commit_message, archive_key)
+    if not push:
+        return commit_sha
+
+    remote_ref = _git(data_repo, 'symbolic-ref', 'HEAD').stdout.strip()
+    branch = remote_ref.removeprefix('refs/heads/')
+    fetch_url = _git(data_repo, 'remote', 'get-url', 'origin').stdout.strip()
+    push_urls = _git(data_repo, 'remote', 'get-url', '--push', '--all', 'origin').stdout.splitlines()
+    if push_urls != [fetch_url]:
+        raise RuntimeError('automatic archive push refused: origin must push only to the verified upstream')
+    upstream = _git(data_repo, 'ls-remote', '--refs', 'origin', remote_ref).stdout.split()
+    if len(upstream) != 2 or upstream[1] != remote_ref:
+        raise RuntimeError(f'automatic archive push requires existing origin/{branch}')
+    remote_sha = upstream[0]
+    head = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
+    if head == remote_sha:
+        return commit_sha
+
+    # One direct child is the only fast-forward that can contain just this operation.
+    parents = _git(data_repo, 'rev-list', '--parents', '-n', '1', head).stdout.split()
+    trailer = _git(data_repo, 'show', '-s', f'--format=%(trailers:key={ARCHIVE_TRAILER},valueonly)', head).stdout.strip()
+    changed = _git(data_repo, 'diff-tree', '--no-commit-id', '--name-only', '-r', '-z', head).stdout
+    changed_paths = set(changed.rstrip('\0').split('\0')) if changed else set()
+    if parents != [head, remote_sha] or trailer != archive_key or not changed_paths or not changed_paths <= set(paths):
+        raise RuntimeError(f'automatic archive push refused: origin/{branch}..HEAD must contain only this archive commit; '
+                           'check for unrelated local commits or a diverged upstream')
+    _git(data_repo, 'push', '--no-follow-tags', 'origin', f'{head}:{remote_ref}')
+    return commit_sha
+
+
+def _verify_archive_references(incoming, dest_root):
+    referenced = [i['record'] for i in incoming if i['record']['stage'] == 'prematch'
+                  and i['record']['track'] in ('comprehensive', 'top3-selection')]
+    if not referenced:
+        return
+    existing = iter_freeze_records(dest_root) if dest_root.is_dir() else []
+    index = {i['record']['record_sha256']: i['record'] for i in [*existing, *incoming]}
+    for record in referenced:
+        payload = record['payload']
+        if record['track'] == 'top3-selection':
+            picks = payload.get('top3') or []
+        else:
+            picks = [{'match_id': record['match_id'],
+                      'comprehensive_reference': {'sha256': record['record_sha256'], 'freeze_id': record['freeze_id']}}]
+        for pick in picks:
+            cutoff = aware(record['fixture']['cutoff_at']) if record['track'] == 'top3-selection' else None
+            resolve_top3_item_references(pick, cutoff=cutoff, verify_record=verify,
+                                         reference_index=index, require_archived=True)
 
 
 def archive_freezes(
@@ -288,7 +352,8 @@ def archive_freezes(
     commit_sha = None
     pushed = False
 
-    with exclusive_lock(_archive_lock_path(dest_root)):
+    with exclusive_lock(_archive_lock_path(data_repo)):
+        _verify_archive_references(verified, dest_root)
         for item in verified:
             rel = Path(dest_subdir) / item['scope_hash'] / item['filename']
             target = data_repo / rel
@@ -322,10 +387,8 @@ def archive_freezes(
                 f'Archive {len(verified)} verified WCPP freeze record(s)'
                 + (f' and slate {slate_id or Path(slate_summary_path).stem}' if slate_rel else '')
             )
-            commit_sha = _ensure_targets_committed(data_repo, target_relpaths, msg)
-            if push:
-                _git(data_repo, 'push', 'origin', 'HEAD')
-                pushed = True
+            commit_sha = _commit_and_push_archive(data_repo, target_relpaths, msg, push=push)
+            pushed = push
 
     return {
         'version': VERSION,
@@ -736,6 +799,42 @@ def _guard_legacy_dual_model(rec, *, track=None):
         )
 
 
+def _batch_manifest_vetoes(freeze_root):
+    if freeze_root is None:
+        return False, set()
+    root = Path(freeze_root)
+    root_names = ('manifest.json', 'batch-manifest.json', 'batch_manifest.json',
+                  'slate.json', 'slate-summary.json', 'slate_summary.json')
+    local = {root / name for name in root_names if (root / name).is_file()}
+    shared = {path for dirname in MANIFEST_DIRS for path in (root / dirname).glob('*.json')}
+    if root.name == Path(DEFAULT_ISSUED_SUBDIR).name:
+        shared.update((root.parent / Path(DEFAULT_SLATES_SUBDIR).name).glob('*.json'))
+    all_records = False
+    vetoed = set()
+    for path in sorted(local | shared):
+        manifest = json.loads(path.read_bytes())
+        if not isinstance(manifest, dict) or 'formal_kpi_eligible' not in manifest or manifest['formal_kpi_eligible'] is True:
+            continue
+        fields = ('match_ids', 'freeze_ids', 'matches', 'fixtures', 'records', 'forecasts')
+        members = []
+        for key in fields:
+            if key in manifest:
+                entries = manifest[key]
+                if not isinstance(entries, list):
+                    raise ValueError(f'invalid batch membership in {path.name}: {key} must be a list')
+                members.extend(entries)
+        if not any(key in manifest for key in fields):
+            if path not in local:
+                raise ValueError(f'unscoped formal KPI veto in shared batch manifest {path.name}')
+            all_records = True
+        for member in members:
+            identity = (member.get('freeze_id') or member.get('match_id')) if isinstance(member, dict) else member
+            if not isinstance(identity, str) or not identity.strip():
+                raise ValueError(f'missing freeze or match identity in batch manifest {path.name}')
+            vetoed.add(identity)
+    return all_records, vetoed
+
+
 def evaluate_records(
     selected_records,
     results_by_match_id,
@@ -748,17 +847,20 @@ def evaluate_records(
     batch_formal_kpi_eligible=None,
 ):
     """Evaluate selected verified single-model records against 90-minute results."""
+    veto_all, vetoed_ids = _batch_manifest_vetoes(freeze_root if track != 'top3-selection' else None)
     rows = []
     for rec in selected_records:
         _guard_legacy_dual_model(rec, track=track)
         fixture = rec.get('fixture') or {}
         payload = rec.get('payload') or {}
+        validate_displayed_top3(payload)
         mid = rec['match_id']
         res = results_by_match_id.get(mid)
         status = payload.get('status', 'UNKNOWN')
+        vetoed = veto_all or mid in vetoed_ids or rec.get('freeze_id') in vetoed_ids
         formal_ok, formal_reasons = _evaluate_formal_kpi_eligibility(
             rec,
-            batch_formal_kpi_eligible=batch_formal_kpi_eligible,
+            batch_formal_kpi_eligible=False if vetoed else batch_formal_kpi_eligible,
         )
         kpi_bucket = (
             'abstain' if status != 'AVAILABLE'
@@ -783,10 +885,10 @@ def evaluate_records(
         hs_level = hs_alert.get('level') if hs_alert.get('status') == 'AVAILABLE' else 'unavailable'
         up_level = up_alert.get('level') if up_alert.get('status') in ('AVAILABLE', 'NO_CLEAR_FAVORITE') else 'unavailable'
 
-        raw_top3 = payload.get('decoupled_top3') if 'decoupled_top3' in payload else payload.get('top3')
-        top3 = [str(s).strip() for s in (raw_top3 or []) if not _is_abstain_value(s)]
+        raw_top3 = payload.get('displayed_top3', payload.get('decoupled_top3', payload.get('top3')))
+        top3 = [str(s).strip() for s in raw_top3 if not _is_abstain_value(s)] if isinstance(raw_top3, list) else []
         raw_cons_top3 = payload.get('consensus_top3') if 'consensus_top3' in payload else top3
-        cons_top3 = [str(s).strip() for s in (raw_cons_top3 or []) if not _is_abstain_value(s)]
+        cons_top3 = [str(s).strip() for s in raw_cons_top3 if not _is_abstain_value(s)] if isinstance(raw_cons_top3, list) else []
 
         raw_primary = payload.get('primary')
         primary = None if _is_abstain_value(raw_primary) else str(raw_primary).strip()
@@ -1083,6 +1185,10 @@ def _sanitize_report_for_archive(report, data_repo):
     return sanitized
 
 
+def _review_content_sha(report):
+    return digest({key: value for key, value in report.items() if key != 'generated_at'})
+
+
 def archive_review_report(
     report,
     data_repo,
@@ -1101,21 +1207,17 @@ def archive_review_report(
         raise ValueError('valid review report object required')
     reject_credentials(report)
 
-    resolved_id = review_id or (
-        datetime.now(SHANGHAI_TZ).strftime('%Y-%m-%d-%H%M%S')
-        + '-'
-        + str(report.get('mode') or 'batch')
-    )
+    sanitized_report = _sanitize_report_for_archive(report, data_repo)
+    content_sha = _review_content_sha(sanitized_report)
+    mode = sanitized_report.get('mode') or ('top3' if sanitized_report.get('track') == 'top3-selection' else 'batch')
+    resolved_id = review_id if review_id is not None else f'{mode}-{content_sha[:16]}'
     if not isinstance(resolved_id, str) or not resolved_id.strip() or any(
         bad in resolved_id for bad in ('/', '\\', '..')
     ):
         raise ValueError(f'invalid review_id: {resolved_id}')
 
-    sanitized_report = _sanitize_report_for_archive(report, data_repo)
     json_rel = (Path(dest_subdir) / f'{resolved_id}.json').as_posix()
     md_rel = (Path(dest_subdir) / f'{resolved_id}.md').as_posix()
-    json_bytes = (json.dumps(sanitized_report, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
-    md_bytes = render_markdown(sanitized_report).encode('utf-8')
 
     written = []
     skipped = []
@@ -1123,7 +1225,20 @@ def archive_review_report(
     pushed = False
     target_rels = [json_rel, md_rel]
 
-    with exclusive_lock(_archive_lock_path(data_repo / dest_subdir)):
+    with exclusive_lock(_archive_lock_path(data_repo)):
+        json_path = data_repo / json_rel
+        original = sanitized_report
+        if json_path.exists():
+            json_bytes = json_path.read_bytes()
+            try:
+                original = json.loads(json_bytes)
+                if not isinstance(original, dict) or _review_content_sha(original) != content_sha:
+                    raise ValueError('review content differs')
+            except ValueError as exc:
+                raise FileExistsError(f'refusing to overwrite differing immutable review: {json_rel}') from exc
+        else:
+            json_bytes = (json.dumps(original, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+        md_bytes = render_markdown(original).encode('utf-8')
         for rel, content in ((json_rel, json_bytes), (md_rel, md_bytes)):
             if _append_only_write_bytes(data_repo / rel, content):
                 written.append(rel)
@@ -1136,10 +1251,8 @@ def archive_review_report(
                 f"Archive post-match review {resolved_id} "
                 f"(settled {ov.get('settled_batch_count', 0)}/{ov.get('total_batch_count', 0)})"
             )
-            commit_sha = _ensure_targets_committed(data_repo, target_rels, msg)
-            if push:
-                _git(data_repo, 'push', 'origin', 'HEAD')
-                pushed = True
+            commit_sha = _commit_and_push_archive(data_repo, target_rels, msg, push=push)
+            pushed = push
 
     return {
         'version': VERSION,

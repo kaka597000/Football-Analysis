@@ -18,28 +18,17 @@ import math
 from pathlib import Path
 
 try:
-    from runtime.quote_contract import aware, digest, public_url, quote_audit, snapshot
+    from runtime.quote_contract import canonical_bookmaker as _canonical_bookmaker
+    from runtime.quote_contract import aware, digest, is_certified_quote_host, public_url, quote_audit, safe_content, snapshot
 except ModuleNotFoundError:
-    from quote_contract import aware, digest, public_url, quote_audit, snapshot
+    from quote_contract import canonical_bookmaker as _canonical_bookmaker
+    from quote_contract import aware, digest, is_certified_quote_host, public_url, quote_audit, safe_content, snapshot
 
 
 MAXIMUM_QUOTE_AGE_SECONDS = 3600
 SHARP_BOOKMAKER_ORDER = ('pinnacle', 'betfair exchange', 'betfair', 'bet365')
-SHARP_BOOKMAKER_ALIASES = {
-    'betfair_ex_eu': 'betfair exchange',
-    'betfair_ex_uk': 'betfair exchange',
-    'betfair_exchange': 'betfair exchange',
-    'betfair_sb_uk': 'betfair',
-}
 TIER1_MIN_SHARP_BOOKS = 2
 TIER1_MAX_H2H_OVERROUND = 1.05
-
-
-def _canonical_bookmaker(name):
-    if not isinstance(name, str):
-        return name
-    key = name.strip().casefold()
-    return SHARP_BOOKMAKER_ALIASES.get(key, name)
 
 
 def _sharp_family(name):
@@ -128,6 +117,7 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
     rejected_quotes = []
     total_candidates = []
     h2h_candidates = []
+    source_evidence = {}
     files = sorted(Path(market_dir).rglob('market-channel.json'))
 
     for path in files:
@@ -265,6 +255,19 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                     }
                     if isinstance(value.get('quote_time_basis'), str) and value['quote_time_basis'].strip():
                         snap_row['quote_time_basis'] = value['quote_time_basis']
+                        checksum = evidence['sha256']
+                        if checksum not in source_evidence and is_certified_quote_host(evidence['url']):
+                            # snapshot() confined the evidence file to the channel root and verified its SHA.
+                            try:
+                                raw = (path.parent / evidence['file']).read_bytes()
+                                if hashlib.sha256(raw).hexdigest() != checksum:
+                                    raise ValueError('quote source changed after snapshot verification')
+                                payload = raw.decode('utf-8')
+                                safe_content(json.loads(payload), allow_business_key=True)
+                            except (OSError, ValueError):
+                                excluded['MISSING_OR_UNSAFE_RAW_QUOTE_EVIDENCE'] += 1
+                            else:
+                                source_evidence[checksum] = {'payload': payload}
 
                     if market_kind == '1x2':
                         if not _valid_odds(value.get('odds'), {'home', 'draw', 'away'}):
@@ -533,6 +536,13 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
             bookmaker=selected['quote']['bookmaker'],
             line=selected['quote']['line'],
         )
+    attached_hashes = {row['source_sha256'] for row in bundle_snapshots}
+    if selected:
+        attached_hashes.add(selected['quote']['source_sha256'])
+    retained = {sha: source_evidence[sha] for sha in sorted(attached_hashes & source_evidence.keys())}
+    if retained:
+        previous = result.get('quote_source_evidence')
+        result['quote_source_evidence'] = {**(previous if isinstance(previous, dict) else {}), **retained}
     result['market_attachment'] = audit
     return result, audit
 

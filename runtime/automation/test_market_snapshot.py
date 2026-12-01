@@ -19,7 +19,7 @@ class MarketSnapshotTests(unittest.TestCase):
 
     def inputs(self, root):
         board = {'leagues': [{'slug': 'uefa.nations'}], 'events': [{
-            'id': '1', 'date': '2026-11-12T17:00Z', 'season': {'slug': 'league-phase'},
+            'id': '1', 'date': '2026-11-12T17:00Z', 'season': {'slug': 'league-phase', 'type': {'id': '1'}},
             'status': {'type': {'state': 'pre', 'completed': False}},
             'competitions': [{'group': {'name': 'Group A1'}, 'competitors': [
                 {'homeAway': 'home', 'team': {'id': '10', 'displayName': 'Home'}},
@@ -315,7 +315,7 @@ class MarketSnapshotTests(unittest.TestCase):
     def test_brazil_calendar_season_is_regular_but_cup_and_wrong_year_are_not(self):
         def setup(o, b):
             b['leagues'][0]['slug'] = 'bra.1'
-            b['events'][0]['season'] = {'year': 2026, 'slug': '2026-brasileiro-serie-a'}
+            b['events'][0]['season'].update(year=2026, slug='2026-brasileiro-serie-a')
             o[0]['sport_key'] = 'soccer_brazil_campeonato'
         result = self.run_case(setup, competition='bra.1')
         self.assertEqual(result['covered_fixture_count'], 1)
@@ -325,7 +325,7 @@ class MarketSnapshotTests(unittest.TestCase):
                        {'year':2025,'slug':'2025-brasileiro-serie-a'},
                        {'slug':'2026-brasileiro-serie-a'}):
             def bad(o,b):
-                setup(o,b); b['events'][0]['season'] = season
+                setup(o,b); b['events'][0]['season'] = dict(season, type={'id': '1'})
             self.assertFalse(self.run_case(bad, competition='bra.1')['market_model_ready'])
 
     def test_new_aliases_keep_scope_id_and_review_time_boundaries(self):
@@ -348,8 +348,8 @@ class MarketSnapshotTests(unittest.TestCase):
                 b['leagues'][0]['slug'] = review['cohort']
                 event=b['events'][0]; event['date']=(at+timedelta(hours=3)).isoformat()
                 year = datetime.fromisoformat(event['date']).year
-                event['season'] = ({'year':year,'slug':f'{year}-brasileiro-serie-a'}
-                                   if review['cohort']=='bra.1' else {'slug':'league-phase'})
+                if review['cohort'] == 'bra.1':
+                    event['season'].update(year=year, slug=f'{year}-brasileiro-serie-a')
                 event['competitions'][0]['competitors'][1]['team'].update(id=rule['espn_id'],displayName=rule['espn_name'])
                 o[0].update(sport_key=review['sport_key'],commence_time=event['date'],away_team=rule['provider_name'])
                 o[0]['bookmakers'][0]['markets'][0]['last_update']=at.isoformat()
@@ -450,6 +450,8 @@ class MarketSnapshotTests(unittest.TestCase):
         for bad_slug in (
             '2026-27-italian-serie-a-relegation-playoffs',
             '2026-27-italian-serie-a-play-offs',
+            '2026-27-italian-serie-a-play\u2011offs',
+            '2026-27-knock\u2212out-stage',
             '2026-27-play-off-descida',
             '2026-27-knock-out-stage',
             '2026-coppa-italia-cup',
@@ -488,6 +490,21 @@ class MarketSnapshotTests(unittest.TestCase):
                 'standalone_postseason_type_code_2',
                 {'slug': 'ita.1'},
                 {'year': 2026, 'slug': '2026-27-italian-serie-a', 'type': 2},
+            ),
+            (
+                'postseason_code_3_with_incomplete_regular_league_type',
+                {'slug': 'ita.1', 'season': {'type': {'id': '1', 'name': 'Regular Season'}}},
+                {'year': 2026, 'slug': '2026-27-italian-serie-a', 'type': 3},
+            ),
+            (
+                'unknown_event_code_with_incomplete_league_type',
+                {'slug': 'ita.1', 'season': {'type': {'id': '1'}}},
+                {'year': 2026, 'slug': '2026-27-italian-serie-a', 'type': 14240},
+            ),
+            (
+                'unicode_playoffs_in_structured_type_name',
+                {'slug': 'ita.1'},
+                {'year': 2026, 'slug': '2026-27-italian-serie-a', 'type': {'id': '1', 'name': 'Play\u2011offs'}},
             ),
         ]
         for label, league_obj, ev_season in structured_veto_cases:

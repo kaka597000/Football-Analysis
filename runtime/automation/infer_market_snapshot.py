@@ -20,6 +20,7 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 try:
     from runtime.automation.collection_status import classify_failure
     from runtime.automation.market_identity import scheduled_competition, team_match
+    from runtime.automation.market_snapshot import _is_regular_season_event
     from runtime.quote_contract import (
         aware,
         digest,
@@ -33,6 +34,7 @@ try:
 except ModuleNotFoundError:
     from automation.collection_status import classify_failure
     from automation.market_identity import scheduled_competition, team_match
+    from automation.market_snapshot import _is_regular_season_event
     from quote_contract import (
         aware,
         digest,
@@ -105,7 +107,7 @@ def eligible_targets(board, *, cutoff, now, fixtures=None):
             if (ids[str(event['id'])] != 1 or status.get('state') != 'pre'
                     or status.get('completed') is not False or aware(event['date']) <= now):
                 raise ValueError('not unique future scheduled fixture')
-            if event.get('season', {}).get('slug') != 'league-phase':
+            if not _is_regular_season_event(board, event, 'uefa.nations'):
                 raise ValueError('unverified phase')
             competition, sides = scheduled_competition(event)
             group = re.fullmatch(r'Group ([ABC][1-4]|D[12])', competition.get('group', {}).get('name', ''))
