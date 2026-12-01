@@ -495,6 +495,124 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 far.archive_review_report(mutated, repo, review_id='2026-12-01-test', commit=True, push=True)
 
+            # Archived JSON and Markdown must sanitize freeze_root (no drive letter, C:\Users\, or /Users/)
+            archived_json_text = (repo / receipt['json_file']).read_text(encoding='utf-8')
+            archived_md_text = (repo / receipt['markdown_file']).read_text(encoding='utf-8')
+            for text in (archived_json_text, archived_md_text):
+                self.assertNotRegex(text, r'[A-Za-z]:[\\/]')
+                self.assertNotIn('/Users/', text)
+                self.assertNotIn('C:\\Users\\', text)
+            self.assertIn('正式命中 / 全批完场分母 (`settled_batch / total_batch`)', archived_md_text)
+
+    def test_archive_review_report_retries_uncommitted_and_unpushed_and_fails_nonzero_on_push_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            origin = tmp_path / 'origin.git'
+            repo = tmp_path / 'data-repo'
+            freezes = repo / far.DEFAULT_ISSUED_SUBDIR
+            subprocess.run(['git', 'init', '--bare', str(origin)], check=True, capture_output=True)
+            subprocess.run(['git', 'clone', str(origin), str(repo)], check=True, capture_output=True)
+            subprocess.run(['git', 'config', 'user.name', 'Test'], cwd=repo, check=True)
+            subprocess.run(['git', 'config', 'user.email', 'test@example.com'], cwd=repo, check=True)
+            (repo / 'README.md').write_text('init\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'README.md'], cwd=repo, check=True)
+            subprocess.run(['git', 'commit', '-m', 'init'], cwd=repo, check=True, capture_output=True)
+            subprocess.run(['git', 'push', '-u', 'origin', 'HEAD'], cwd=repo, check=True, capture_output=True)
+
+            # Pre-stage unrelated file to verify commit --only holds even on retry
+            (repo / 'staged-unrelated.txt').write_text('keep staged\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'staged-unrelated.txt'], cwd=repo, check=True)
+
+            fix = _make_fixture('espn:6002', 'esp.1', 'Espanyol', 'Getafe')
+            af.save(_make_payload(comp='esp.1', primary='1-1'), fix, stage='prematch', track='sharp-consensus-kernel', root=freezes)
+            res = {'espn:6002': far.normalize_result({'match_id': 'espn:6002', 'home_goals': 1, 'away_goals': 1})}
+            report = far.evaluate_freezes(freezes, res)
+
+            # Step 1: Write files only (simulate earlier run that wrote files before failing commit)
+            r_write = far.archive_review_report(report, repo, review_id='2026-12-01-retry', commit=False, push=False)
+            self.assertEqual(len(r_write['written_files']), 2)
+            self.assertIsNone(r_write['commit_sha'])
+            self.assertFalse(r_write['pushed'])
+
+            # Archived report inside data_repo uses exact repo-relative path 'forecasts/issued-analyses'
+            archived_json = json.loads((repo / r_write['json_file']).read_text(encoding='utf-8'))
+            archived_md = (repo / r_write['markdown_file']).read_text(encoding='utf-8')
+            self.assertEqual(archived_json['freeze_root'], 'forecasts/issued-analyses')
+            self.assertIn('`forecasts/issued-analyses`', archived_md)
+            for text in ((repo / r_write['json_file']).read_text(encoding='utf-8'), archived_md):
+                self.assertNotRegex(text, r'[A-Za-z]:[\\/]')
+                self.assertNotIn('/Users/', text)
+                self.assertNotIn('C:\\Users\\', text)
+
+            # Step 2: Point origin to an invalid path so commit succeeds locally but push fails with CalledProcessError
+            subprocess.run(['git', 'remote', 'set-url', 'origin', str(tmp_path / 'missing-origin.git')], cwd=repo, check=True)
+            with self.assertRaises(subprocess.CalledProcessError):
+                far.archive_review_report(report, repo, review_id='2026-12-01-retry', commit=True, push=True)
+
+            # Even though files were already on disk (written=[]), Step 2 must have committed ONLY the 2 review files!
+            committed = subprocess.check_output(
+                ['git', '-C', str(repo), 'show', '--name-only', '--format=', 'HEAD'],
+                text=True,
+            ).strip().splitlines()
+            self.assertEqual(
+                sorted(committed),
+                ['forecasts/reviews/2026-12-01-retry.json', 'forecasts/reviews/2026-12-01-retry.md'],
+            )
+            self.assertNotIn('staged-unrelated.txt', committed)
+            local_head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
+
+            # CLI also exits non-zero when push fails
+            cli_proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / 'scripts' / 'archive_and_review.py'),
+                    'review',
+                    '--freeze-root', str(freezes),
+                    '--archive-data-repo', str(repo),
+                    '--review-id', '2026-12-01-cli-fail',
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(cli_proc.returncode, 0)
+
+            # Step 3: Restore valid origin and retry -> even with written=[] and already committed, push must complete!
+            subprocess.run(['git', 'remote', 'set-url', 'origin', str(origin)], cwd=repo, check=True)
+            r_retry_push = far.archive_review_report(report, repo, review_id='2026-12-01-retry', commit=True, push=True)
+            self.assertEqual(r_retry_push['written_files'], [])
+            self.assertTrue(r_retry_push['pushed'])
+            remote_head = subprocess.check_output(
+                ['git', '--git-dir', str(origin), 'rev-parse', 'HEAD'],
+                text=True,
+            ).strip()
+            self.assertEqual(
+                remote_head,
+                subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip(),
+            )
+            # Confirm earlier local commit is now on origin too
+            is_anc = subprocess.run(
+                ['git', '--git-dir', str(origin), 'merge-base', '--is-ancestor', local_head, remote_head],
+            )
+            self.assertEqual(is_anc.returncode, 0)
+
+    def test_sanitize_freeze_root_strips_windows_and_posix_host_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / 'data-repo'
+            repo.mkdir()
+            cases = [
+                (r'C:\Users\10844\repos\Football-Analysis-Data\forecasts\issued-analyses', 'forecasts/issued-analyses'),
+                ('/Users/alice/work/Football-Analysis-Data/forecasts/issued-analyses', 'forecasts/issued-analyses'),
+                (r'D:\temp\custom-freezes', 'custom-freezes'),
+                ('/Users/bob/custom-freezes', 'custom-freezes'),
+                (str(repo / 'forecasts' / 'issued-analyses'), 'forecasts/issued-analyses'),
+            ]
+            for raw, expected in cases:
+                sanitized = far._sanitize_freeze_root(raw, repo)
+                self.assertEqual(sanitized, expected)
+                self.assertNotRegex(sanitized, r'[A-Za-z]:[\\/]')
+                self.assertNotIn('/Users/', sanitized)
+                self.assertNotIn('C:\\Users\\', sanitized)
+
 
 if __name__ == '__main__':
     unittest.main()
