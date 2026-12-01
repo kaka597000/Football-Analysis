@@ -32,6 +32,7 @@ for _p in (str(ROOT_DIR), str(RUNTIME_DIR)):
 try:
     from runtime.research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, verify
     from runtime.research.freeze_archive_review import (
+        ABSTAIN_MARKERS,
         _select_records,
         archive_review_report,
         evaluate_freezes,
@@ -43,9 +44,11 @@ try:
         render_markdown,
         settle_asian_total,
     )
+    from runtime.research.score_distribution_audit import resolve_top3_item_references
 except ModuleNotFoundError:
     from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, verify
     from research.freeze_archive_review import (
+        ABSTAIN_MARKERS,
         _select_records,
         archive_review_report,
         evaluate_freezes,
@@ -57,6 +60,7 @@ except ModuleNotFoundError:
         render_markdown,
         settle_asian_total,
     )
+    from research.score_distribution_audit import resolve_top3_item_references
 
 VERSION = 'WCPP-SINGLE-MODEL-REVIEW-1'
 WDL_ALIASES = {
@@ -110,67 +114,119 @@ def _normalize_results_input(results):
     raise ValueError('results must be a path, list, or match_id mapping')
 
 
-def _resolve_single_model_reference(ref):
-    if not isinstance(ref, dict) or not ref.get('path') or not ref.get('sha256'):
-        raise ValueError('complete freeze reference (path, sha256) required')
-    record = verify(json.loads(Path(ref['path']).read_text(encoding='utf-8')))
-    if record['record_sha256'] != ref['sha256']:
-        raise ValueError('referenced freeze checksum mismatch')
-    if record.get('track') == 'current-test-pair':
-        raise ValueError(
-            'Legacy dual-model freeze cannot be reviewed on main; '
-            f'checkout git tag {LEGACY_ARCHIVE_TAG} to replay historical dual-model freezes.'
-        )
-    return record
+def _is_non_recommendation(value):
+    if value is None:
+        return True
+    if isinstance(value, str) and value.strip().casefold() in ABSTAIN_MARKERS:
+        return True
+    return False
+
+
+def _resolve_displayed_field(pick, comp_payload, key):
+    """Return (present, value) checking pick first, then comprehensive payload."""
+    if key in pick:
+        return True, pick[key]
+    if key in comp_payload:
+        return True, comp_payload[key]
+    return False, None
+
+
+def _has_explicit_formal_veto(obj):
+    return isinstance(obj, dict) and 'formal_kpi_eligible' in obj and obj.get('formal_kpi_eligible') is not True
 
 
 def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
-    """Build an in-memory evaluation record honoring the actual displayed TOP3 pick."""
+    """Build an in-memory evaluation record honoring the actual displayed TOP3 pick.
+
+    Explicit non-recommendation markers (观望 / 弃权 / abstain / observe / pass / null)
+    strictly clear that market and NEVER fall back to the underlying model recommendation.
+    Batch/selection-level formal_kpi_eligible != True cascades down to veto all child items.
+    """
     eval_rec = copy.deepcopy(model_rec)
     payload = eval_rec.setdefault('payload', {})
     underlying_primary = payload.get('primary')
     payload['underlying_model_primary'] = underlying_primary
 
     comp_payload = (comp_rec or {}).get('payload') or {}
-    displayed_primary = pick.get('primary') if pick.get('primary') is not None else comp_payload.get('primary')
-    if displayed_primary is not None:
-        payload['primary'] = displayed_primary
 
-    displayed_top3 = pick.get('top3') or pick.get('displayed_top3') or comp_payload.get('top3')
-    if isinstance(displayed_top3, list) and displayed_top3:
-        payload['top3'] = list(displayed_top3)
-        payload['decoupled_top3'] = list(displayed_top3)
-    elif displayed_primary is not None and displayed_primary != underlying_primary:
-        existing_top3 = list(payload.get('decoupled_top3') or payload.get('top3') or [])
-        rebuilt = [displayed_primary, *[s for s in existing_top3 if s != displayed_primary][:2]]
-        payload['top3'] = rebuilt
-        payload['decoupled_top3'] = rebuilt
-
-    displayed_wdl = _normalize_wdl(pick.get('wdl')) or _normalize_wdl(comp_payload.get('wdl'))
-    if displayed_wdl is not None:
-        payload['wdl'] = displayed_wdl
-
-    displayed_line = pick.get('total_line') if pick.get('total_line') is not None else comp_payload.get('total_line')
-    displayed_dir = (
-        _normalize_total_dir(pick.get('total_direction'))
-        or _normalize_total_dir(comp_payload.get('total_direction'))
+    # 1. Exact score (primary) and TOP3 list — never inherit underlying model when explicitly abstained/observed
+    primary_present, raw_primary = _resolve_displayed_field(pick, comp_payload, 'primary')
+    top3_present = any(k in pick for k in ('top3', 'displayed_top3')) or ('top3' in comp_payload)
+    raw_top3 = (
+        pick['top3'] if 'top3' in pick
+        else (pick['displayed_top3'] if 'displayed_top3' in pick else comp_payload.get('top3'))
     )
-    if displayed_line is not None or displayed_dir is not None:
+
+    if primary_present:
+        if _is_non_recommendation(raw_primary):
+            payload['primary'] = None
+        else:
+            payload['primary'] = str(raw_primary).strip()
+
+    if top3_present:
+        if isinstance(raw_top3, list):
+            cleaned_top3 = [str(s).strip() for s in raw_top3 if not _is_non_recommendation(s)]
+            payload['top3'] = cleaned_top3
+            payload['decoupled_top3'] = list(cleaned_top3)
+            if not cleaned_top3:
+                payload['consensus_top3'] = []
+        else:
+            payload['top3'] = []
+            payload['decoupled_top3'] = []
+            payload['consensus_top3'] = []
+    elif primary_present:
+        if payload.get('primary') is None:
+            payload['top3'] = []
+            payload['decoupled_top3'] = []
+            payload['consensus_top3'] = []
+        elif payload.get('primary') != underlying_primary:
+            displayed_primary = payload['primary']
+            existing_top3 = list(payload.get('decoupled_top3') or payload.get('top3') or [])
+            rebuilt = [displayed_primary, *[s for s in existing_top3 if s != displayed_primary][:2]]
+            payload['top3'] = rebuilt
+            payload['decoupled_top3'] = rebuilt
+
+    # 2. WDL — explicit 观望/abstain/null strictly clears WDL (never falls back to underlying model)
+    wdl_present, raw_wdl = _resolve_displayed_field(pick, comp_payload, 'wdl')
+    if wdl_present:
+        if _is_non_recommendation(raw_wdl):
+            payload['wdl'] = None
+        else:
+            payload['wdl'] = _normalize_wdl(raw_wdl)
+
+    # 3. Asian Total — explicit 观望/abstain/null strictly clears total direction (never inherits underlying)
+    line_present, raw_line = _resolve_displayed_field(pick, comp_payload, 'total_line')
+    dir_present, raw_dir = _resolve_displayed_field(pick, comp_payload, 'total_direction')
+    if line_present or dir_present:
         fwt = dict(payload.get('full_win_total') or {})
-        if displayed_line is not None:
-            fwt['line'] = displayed_line
-        if displayed_dir is not None:
-            fwt['strict_full_win_direction'] = displayed_dir
+        if line_present:
+            if _is_non_recommendation(raw_line):
+                fwt['line'] = None
+                fwt['strict_full_win_direction'] = None
+            else:
+                fwt['line'] = raw_line
+        if dir_present:
+            if _is_non_recommendation(raw_dir):
+                fwt['strict_full_win_direction'] = None
+            else:
+                fwt['strict_full_win_direction'] = _normalize_total_dir(raw_dir)
         payload['full_win_total'] = fwt
 
-    # Propagate formal_kpi_eligible conservatively across selection, comprehensive, and model freezes.
+    # 4. Cascade batch/selection-level formal_kpi_eligible veto down to every child item
+    sel_payload = selection_rec.get('payload') or {}
     sel_audit = selection_rec.get('selection_audit') or {}
     comp_audit = (comp_rec or {}).get('selection_audit') or {}
-    if (sel_audit.get('formal_kpi_eligible') is False
-            or comp_audit.get('formal_kpi_eligible') is False
-            or comp_payload.get('formal_kpi_eligible') is False
-            or payload.get('formal_kpi_eligible') is not True):
+    batch_vetoed = any(
+        _has_explicit_formal_veto(obj)
+        for obj in (selection_rec, sel_payload, sel_audit, pick, comp_rec, comp_payload, comp_audit)
+    )
+    if batch_vetoed or payload.get('formal_kpi_eligible') is not True:
         payload['formal_kpi_eligible'] = False
+        if batch_vetoed:
+            reasons = list(payload.get('formal_kpi_ineligible_reasons') or [])
+            if 'BATCH_OR_SELECTION_FORMAL_KPI_VETOED' not in reasons:
+                reasons.append('BATCH_OR_SELECTION_FORMAL_KPI_VETOED')
+            payload['formal_kpi_ineligible_reasons'] = reasons
 
     return eval_rec
 
@@ -193,7 +249,7 @@ def resolve_top3_eval_records(freeze_root, *, revision_policy='first'):
         rec = item['record']
         slate_id = rec['match_id']
         chosen = selected_by_slate.get(slate_id)
-        if chosen is not None and rec.get('revision', 0) < chosen.get('revision', 0):
+        if chosen is None or rec.get('revision', 0) < chosen.get('revision', 0):
             for pick in (rec.get('payload') or {}).get('top3') or []:
                 mid = pick.get('match_id') if isinstance(pick, dict) else None
                 if mid and mid not in selected_pick_ids:
@@ -203,22 +259,14 @@ def resolve_top3_eval_records(freeze_root, *, revision_policy='first'):
     seen_match_ids = set()
     for rec in selected_slates:
         for pick in (rec.get('payload') or {}).get('top3') or []:
-            comp_rec = None
-            single_ref = pick.get('single_model_reference') or pick.get('model_reference')
-            if single_ref is not None:
-                model_rec = _resolve_single_model_reference(single_ref)
-            elif pick.get('comprehensive_reference') is not None:
-                comp_rec = _resolve_single_model_reference(pick['comprehensive_reference'])
-                comp_payload = comp_rec.get('payload') or {}
-                inner_ref = comp_payload.get('single_model_reference') or comp_payload.get('model_reference')
-                if inner_ref is None:
-                    raise ValueError(
-                        'TOP3 selection references legacy dual-model comprehensive freeze; '
-                        f'checkout git tag {LEGACY_ARCHIVE_TAG} for legacy dual-model replay.'
-                    )
-                model_rec = _resolve_single_model_reference(inner_ref)
-            else:
-                raise ValueError('TOP3 item missing single_model_reference or comprehensive_reference')
+            resolved = resolve_top3_item_references(
+                pick,
+                verify_record=verify,
+                match_id=pick.get('match_id') if isinstance(pick, dict) else None,
+                require_single_model_inner=True,
+            )
+            comp_rec = resolved['comp_rec']
+            model_rec = resolved['model_rec']
             if model_rec['match_id'] in seen_match_ids:
                 continue
             seen_match_ids.add(model_rec['match_id'])
@@ -228,10 +276,16 @@ def resolve_top3_eval_records(freeze_root, *, revision_policy='first'):
     return resolved_records, sorted(revoked_ids)
 
 
-def review_records(records, results, *, stage='prematch', track=DEFAULT_TRACK):
+def review_records(records, results, *, stage='prematch', track=DEFAULT_TRACK, batch_formal_kpi_eligible=None):
     """Evaluate an in-memory list of verified single-model freeze records."""
     normalized = _normalize_results_input(results)
-    report = evaluate_records(records, normalized, stage=stage, track=track)
+    report = evaluate_records(
+        records,
+        normalized,
+        stage=stage,
+        track=track,
+        batch_formal_kpi_eligible=batch_formal_kpi_eligible,
+    )
     report['review_version'] = VERSION
     return report
 
@@ -243,6 +297,7 @@ def review_batch(
     stage='prematch',
     track=DEFAULT_TRACK,
     revision_policy='first',
+    batch_formal_kpi_eligible=None,
 ):
     """Evaluate all verified single-model freezes under freeze_root with bucketed KPIs."""
     normalized = _normalize_results_input(results)
@@ -252,6 +307,7 @@ def review_batch(
         stage=stage,
         track=track,
         revision_policy=revision_policy,
+        batch_formal_kpi_eligible=batch_formal_kpi_eligible,
     )
     report['review_version'] = VERSION
     report['mode'] = 'batch'

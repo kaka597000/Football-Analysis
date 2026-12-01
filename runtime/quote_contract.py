@@ -24,14 +24,34 @@ SENSITIVE = {
 PROXY_QUOTE_TIME_MARKERS = (
     'proxy',
     'capture_time',
+    'capture',
     'inferred',
     'omits_quoted_at',
+    'omit',
     'replay',
     'unverified',
+    'fallback',
+    'synthetic',
+    'estimated',
 )
 ESPN_PROXY_HOSTS = frozenset({
     'site.api.espn.com',
     'sports.core.api.espn.com',
+})
+ESPN_FORBIDDEN_DOMAINS = (
+    'espn.com',
+    'espncdn.com',
+)
+CERTIFIED_QUOTE_SOURCE_HOSTS = frozenset({
+    'api.the-odds-api.com',
+    'api.infersports.dev',
+})
+CERTIFIED_QUOTE_TIME_BASES = frozenset({
+    'bookmaker_upstream',
+    'provider_last_update',
+    'provider_as_of',
+    'verified_bookmaker_quoted_at',
+    'upstream_bookmaker_timestamp',
 })
 
 
@@ -81,47 +101,131 @@ def safe_content(value):
         raise ValueError('credential-bearing text prohibited')
 
 
-def quote_time_authenticity(fixture, quote=None):
-    """Verify bookmaker quote timestamps are genuine rather than ESPN/capture-time proxies."""
-    reasons = []
-    if not isinstance(fixture, dict):
-        return {'authentic': True, 'reasons': reasons}
+def normalize_host(value):
+    """Normalize a URL or hostname (lowercase, strip whitespace and FQDN trailing dots)."""
+    if not isinstance(value, str) or not value.strip():
+        return ''
+    raw = value.strip()
+    parsed = urlparse(raw)
+    host = parsed.hostname if parsed.scheme else raw.split('/', 1)[0].split(':', 1)[0]
+    return (host or '').strip().rstrip('.').casefold()
 
-    def _check_basis(value):
-        if isinstance(value, str) and value.strip():
-            low = value.strip().casefold()
-            if any(marker in low for marker in PROXY_QUOTE_TIME_MARKERS):
+
+def is_espn_host(value):
+    """Return True if value resolves to espn.com, espncdn.com, or any subdomain variant."""
+    host = normalize_host(value)
+    if not host:
+        return False
+    return any(host == dom or host.endswith('.' + dom) for dom in ESPN_FORBIDDEN_DOMAINS)
+
+
+def is_certified_quote_host(value):
+    """Positive allowlist check for certified upstream bookmaker quote source hosts."""
+    host = normalize_host(value)
+    if not host or is_espn_host(host):
+        return False
+    return host in CERTIFIED_QUOTE_SOURCE_HOSTS
+
+
+def _scan_time_metadata(obj, reasons, *, skip_keys=()):
+    """Recursively detect any proxy/inferred time flags or non-certified *time_basis* fields."""
+    if isinstance(obj, dict):
+        for key, val in obj.items():
+            low_key = str(key).strip().casefold()
+            if low_key in skip_keys:
+                continue
+            if any(tok in low_key for tok in ('time_basis', 'timestamp_basis', 'quote_time_source', 'price_time_source')):
+                if not isinstance(val, str) or val.strip().casefold() not in CERTIFIED_QUOTE_TIME_BASES:
+                    reasons.append('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS')
+            if ('inferred' in low_key or 'proxy' in low_key) and (
+                val is True or (isinstance(val, str) and any(m in val.casefold() for m in PROXY_QUOTE_TIME_MARKERS))
+            ):
+                reasons.append('QUOTE_TIME_INFERRED_FROM_CAPTURE')
+            if low_key == 'quote_time_verified' and val is False:
                 reasons.append('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS')
+            if isinstance(val, (dict, list)):
+                _scan_time_metadata(val, reasons)
+    elif isinstance(obj, list):
+        for item in obj:
+            if isinstance(item, (dict, list)):
+                _scan_time_metadata(item, reasons)
 
-    def _check_url(url_val):
-        if isinstance(url_val, str) and url_val.strip():
-            host = (urlparse(url_val).hostname or '').casefold()
-            if host in ESPN_PROXY_HOSTS:
-                reasons.append('ESPN_CAPTURE_TIME_PROXY_PROHIBITED')
 
-    if fixture.get('quote_time_inferred_from_capture') is True:
-        reasons.append('QUOTE_TIME_INFERRED_FROM_CAPTURE')
-    _check_basis(fixture.get('quote_time_basis'))
+def has_proxy_time_metadata(obj):
+    """Return True if obj contains any proxy/inferred/non-certified quote time metadata."""
+    reasons = []
+    _scan_time_metadata(obj, reasons)
+    return bool(reasons)
 
+
+def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True):
+    """Verify positive certified quote host allowlist and genuine upstream bookmaker quote_at."""
+    reasons = []
+    certified_hosts = set()
+    if not isinstance(fixture, dict):
+        return {'authentic': False, 'reasons': ['INVALID_FIXTURE_OBJECT'], 'certified_hosts': []}
+
+    _scan_time_metadata(fixture, reasons)
+    if isinstance(fixture.get('source_url'), str) and is_espn_host(fixture['source_url']):
+        reasons.append('ESPN_CAPTURE_TIME_PROXY_PROHIBITED')
     q = quote if isinstance(quote, dict) else (fixture.get('total_quote') if isinstance(fixture.get('total_quote'), dict) else None)
     if q is not None:
-        if q.get('quote_time_inferred_from_capture') is True:
-            reasons.append('QUOTE_TIME_INFERRED_FROM_CAPTURE')
-        _check_basis(q.get('quote_time_basis'))
-        _check_url(q.get('source_url'))
+        _scan_time_metadata(q, reasons)
 
+    quote_items = []
+    if q is not None:
+        quote_items.append(q)
     snaps = fixture.get('market_snapshots')
     if isinstance(snaps, list):
         for row in snaps:
-            if not isinstance(row, dict):
-                continue
-            if row.get('quote_time_inferred_from_capture') is True:
-                reasons.append('QUOTE_TIME_INFERRED_FROM_CAPTURE')
-            _check_basis(row.get('quote_time_basis'))
-            _check_url(row.get('source_url'))
+            if isinstance(row, dict):
+                _scan_time_metadata(row, reasons)
+                quote_items.append(row)
+
+    if not quote_items:
+        if require_quote_evidence:
+            reasons.append('MISSING_CERTIFIED_QUOTE_EVIDENCE')
+    else:
+        fixture_basis = fixture.get('quote_time_basis')
+        fixture_basis_norm = (
+            fixture_basis.strip().casefold()
+            if isinstance(fixture_basis, str) and fixture_basis.strip()
+            else None
+        )
+        for item in quote_items:
+            url_val = item.get('source_url')
+            if not isinstance(url_val, str) or not url_val.strip():
+                reasons.append('MISSING_QUOTE_SOURCE_URL')
+            elif is_espn_host(url_val):
+                reasons.append('ESPN_CAPTURE_TIME_PROXY_PROHIBITED')
+            elif not is_certified_quote_host(url_val):
+                reasons.append('UNCERTIFIED_QUOTE_SOURCE_HOST')
+            else:
+                certified_hosts.add(normalize_host(url_val))
+
+            # Verify parseable pre-capture quoted_at <= query_time
+            try:
+                q_dt = aware(item.get('quoted_at'))
+                c_dt = aware(item.get('query_time'))
+                if q_dt > c_dt:
+                    reasons.append('QUOTE_TIME_AFTER_CAPTURE_TIME')
+            except (TypeError, ValueError):
+                reasons.append('MISSING_OR_INVALID_QUOTE_TIMESTAMP')
+
+            # Require explicit positive upstream quote-time credential (not unmarked capture-time fill)
+            item_basis = item.get('quote_time_basis')
+            item_basis_norm = (
+                item_basis.strip().casefold()
+                if isinstance(item_basis, str) and item_basis.strip()
+                else fixture_basis_norm
+            )
+            if item_basis_norm is None:
+                reasons.append('MISSING_POSITIVE_QUOTE_TIME_CREDENTIAL')
+            elif item_basis_norm not in CERTIFIED_QUOTE_TIME_BASES:
+                reasons.append('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS')
 
     dedup = list(dict.fromkeys(reasons))
-    return {'authentic': not dedup, 'reasons': dedup}
+    return {'authentic': not dedup, 'reasons': dedup, 'certified_hosts': sorted(certified_hosts)}
 
 
 def quote_audit(fixture, max_age_seconds=3600):

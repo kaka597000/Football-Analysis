@@ -446,14 +446,57 @@ class MarketSnapshotTests(unittest.TestCase):
                 self.assertEqual(res['covered_fixture_count'], 1)
                 self.assertEqual(res['snapshots'][0]['target']['stage'], 'regular')
 
-        # Non-regular playoff / cup / relegation slugs must remain rejected
-        for bad_slug in ('2026-27-italian-serie-a-relegation-playoffs', '2026-coppa-italia-cup', 'knockout'):
+        # Non-regular playoff / cup / relegation slugs (including hyphenated play-offs) must remain rejected
+        for bad_slug in (
+            '2026-27-italian-serie-a-relegation-playoffs',
+            '2026-27-italian-serie-a-play-offs',
+            '2026-27-play-off-descida',
+            '2026-27-knock-out-stage',
+            '2026-coppa-italia-cup',
+            'knockout',
+        ):
             with self.subTest(bad_slug=bad_slug):
                 def setup_bad(odds, board, _slug=bad_slug):
-                    board['leagues'][0]['slug'] = 'ita.1'
-                    board['events'][0]['season'] = {'year': 2026, 'type': 99999, 'slug': _slug}
+                    board['leagues'][0] = {
+                        'slug': 'ita.1',
+                        'season': {'year': 2026, 'type': {'id': '1', 'type': 14240, 'name': 'Regular Season'}},
+                    }
+                    board['events'][0]['season'] = {'year': 2026, 'type': 14240, 'slug': _slug}
                     odds[0]['sport_key'] = 'soccer_italy_serie_a'
                 res = self.run_case(setup_bad, competition='ita.1')
+                self.assertFalse(res['market_model_ready'])
+                self.assertEqual(res['eligible_fixture_count'], 0)
+
+        # Structured season.type VETO overrides a normal regular-season slug!
+        structured_veto_cases = [
+            (
+                'event_type_dict_id_2_relegation',
+                {'slug': 'ita.1', 'season': {'year': 2026, 'type': {'id': '1', 'type': 14240, 'name': '2026-27 Italian Serie A'}}},
+                {'year': 2026, 'slug': '2026-27-italian-serie-a', 'type': {'id': '2', 'type': 2, 'name': 'Relegation Play-offs'}},
+            ),
+            (
+                'league_type_dict_relegation_name',
+                {'slug': 'ita.1', 'season': {'year': 2026, 'type': {'id': '2', 'type': 14240, 'name': 'Relegation'}}},
+                {'year': 2026, 'slug': '2026-27-italian-serie-a', 'type': 14240},
+            ),
+            (
+                'event_type_code_differs_from_league_regular_type',
+                {'slug': 'ita.1', 'season': {'year': 2026, 'type': {'id': '1', 'type': 14240, 'name': '2026-27 Italian Serie A'}}},
+                {'year': 2026, 'slug': '2026-27-italian-serie-a', 'type': 99999},
+            ),
+            (
+                'standalone_postseason_type_code_2',
+                {'slug': 'ita.1'},
+                {'year': 2026, 'slug': '2026-27-italian-serie-a', 'type': 2},
+            ),
+        ]
+        for label, league_obj, ev_season in structured_veto_cases:
+            with self.subTest(structured_veto=label):
+                def setup_veto(odds, board, _lg=league_obj, _es=ev_season):
+                    board['leagues'][0] = deepcopy(_lg)
+                    board['events'][0]['season'] = deepcopy(_es)
+                    odds[0]['sport_key'] = 'soccer_italy_serie_a'
+                res = self.run_case(setup_veto, competition='ita.1')
                 self.assertFalse(res['market_model_ready'])
                 self.assertEqual(res['eligible_fixture_count'], 0)
 
@@ -465,27 +508,35 @@ class MarketSnapshotTests(unittest.TestCase):
             board_path = root / 'identity.json'
             odds_path.write_text(json.dumps(odds), encoding='utf-8')
             board_path.write_text(json.dumps(board), encoding='utf-8')
-            espn_odds_meta = {
-                'file': odds_path.name,
-                'sha256': hashlib.sha256(odds_path.read_bytes()).hexdigest(),
-                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=1',
-                'captured_at': '2026-11-12T12:00:20Z',
-            }
             id_meta = {
                 'file': board_path.name,
                 'sha256': hashlib.sha256(board_path.read_bytes()).hexdigest(),
                 'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard',
                 'captured_at': '2026-11-12T12:00:20Z',
             }
-            with self.assertRaisesRegex(ValueError, 'ESPN capture-time proxy'):
-                build(root, espn_odds_meta, id_meta, cutoff=self.now.isoformat(), now=self.now)
+            for espn_url in (
+                'https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=1',
+                'https://site.api.espn.com./apis/site/v2/sports/soccer/ita.1/summary?event=1',
+                'https://a.espncdn.com/soccer/odds',
+            ):
+                with self.subTest(espn_url=espn_url):
+                    espn_odds_meta = {
+                        'file': odds_path.name,
+                        'sha256': hashlib.sha256(odds_path.read_bytes()).hexdigest(),
+                        'url': espn_url,
+                        'captured_at': '2026-11-12T12:00:20Z',
+                    }
+                    with self.assertRaisesRegex(ValueError, 'ESPN capture-time proxy'):
+                        build(root, espn_odds_meta, id_meta, cutoff=self.now.isoformat(), now=self.now)
 
-        # Inferred / proxy quote_time_basis inside provider market is excluded
-        res = self.run_case(lambda o, b: o[0]['bookmakers'][0]['markets'][0].update(
-            quote_time_basis='capture_time_proxy_espn_omits_quoted_at'
-        ))
-        self.assertFalse(res['market_model_ready'])
-        self.assertEqual(res['excluded']['proxy_or_inferred_quote_time'], 1)
+        # Inferred / proxy quote_time_basis and variant price_time_basis inside provider market are excluded
+        for field_name in ('quote_time_basis', 'price_time_basis'):
+            with self.subTest(field_name=field_name):
+                res = self.run_case(lambda o, b, _k=field_name: o[0]['bookmakers'][0]['markets'][0].update(
+                    {_k: 'capture_time_proxy_espn_omits_quoted_at'}
+                ))
+                self.assertFalse(res['market_model_ready'])
+                self.assertEqual(res['excluded']['proxy_or_inferred_quote_time'], 1)
 
 
 if __name__ == '__main__':

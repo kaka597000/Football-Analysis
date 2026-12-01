@@ -268,12 +268,109 @@ def _reference(reference, *, expected_track, match_id, cutoff, verify_record):
     if not isinstance(reference, dict) or not reference.get('path') or not reference.get('sha256'):
         raise ValueError('complete issued freeze reference required')
     record = verify_record(json.loads(Path(reference['path']).read_text(encoding='utf-8')))
-    if (record['record_sha256'] != reference['sha256'] or record['track'] != expected_track
-            or record['stage'] != 'prematch' or record['match_id'] != match_id):
+    if record['record_sha256'] != reference['sha256']:
         raise ValueError('issued reference identity, track or checksum mismatch')
-    if _aware(record['recorded_at']) > cutoff or _aware(record['fixture']['cutoff_at']) > cutoff:
+    if expected_track is not None and record['track'] != expected_track:
+        if record.get('track') == 'current-test-pair' and expected_track == SINGLE_MODEL_TRACK:
+            raise ValueError(
+                'Legacy dual-model freeze cannot be reviewed on main; '
+                f'checkout git tag {LEGACY_ARCHIVE_TAG} to replay historical dual-model freezes.'
+            )
+        raise ValueError('issued reference identity, track or checksum mismatch')
+    if record['stage'] != 'prematch':
+        raise ValueError('issued reference identity, track or checksum mismatch')
+    if match_id is not None and record['match_id'] != match_id:
+        raise ValueError('issued reference identity, track or checksum mismatch')
+    if cutoff is not None and (_aware(record['recorded_at']) > cutoff or _aware(record['fixture']['cutoff_at']) > cutoff):
         raise ValueError('referenced analysis was unavailable at selection cutoff')
     return record
+
+
+def _pick_single_model_ref(container, *, context='TOP3 item'):
+    """Return the unique direct single-model reference from container, rejecting conflicting aliases."""
+    direct_single = container.get('single_model_reference')
+    direct_model = container.get('model_reference')
+    if direct_single is not None and direct_model is not None:
+        if (not isinstance(direct_single, dict) or not isinstance(direct_model, dict)
+                or direct_single.get('sha256') != direct_model.get('sha256')
+                or Path(str(direct_single.get('path', ''))).resolve() != Path(str(direct_model.get('path', ''))).resolve()):
+            raise ValueError(f'conflicting single_model_reference and model_reference in {context}')
+    return direct_single if direct_single is not None else direct_model
+
+
+def resolve_top3_item_references(
+    item,
+    *,
+    verify_record,
+    match_id=None,
+    cutoff=None,
+    require_single_model_inner=False,
+):
+    """Single shared TOP3 item reference resolver used by both freeze auditing and review settlement.
+
+    Refuses ambiguous items that carry both comprehensive_reference and a direct model
+    reference (or conflicting single_model_reference / model_reference), ensuring freeze
+    auditing and post-match review ALWAYS inspect the exact same target record.
+    """
+    if not isinstance(item, dict):
+        raise ValueError('TOP3 item must be an object')
+    resolved_match_id = match_id if match_id is not None else item.get('match_id')
+    comp_ref = item.get('comprehensive_reference')
+    single_ref = _pick_single_model_ref(item, context='TOP3 item')
+
+    if comp_ref is not None and single_ref is not None:
+        raise ValueError(
+            'ambiguous dual references in TOP3 item: specify either comprehensive_reference '
+            'or single_model_reference, not both'
+        )
+
+    if single_ref is not None:
+        model_rec = _reference(
+            single_ref,
+            expected_track=SINGLE_MODEL_TRACK,
+            match_id=resolved_match_id,
+            cutoff=cutoff,
+            verify_record=verify_record,
+        )
+        return {
+            'mode': 'single_model',
+            'comp_rec': None,
+            'model_rec': model_rec,
+            'target_rec': model_rec,
+        }
+
+    if comp_ref is not None:
+        comp_rec = _reference(
+            comp_ref,
+            expected_track='comprehensive',
+            match_id=resolved_match_id,
+            cutoff=cutoff,
+            verify_record=verify_record,
+        )
+        comp_payload = comp_rec.get('payload') or {}
+        inner_ref = _pick_single_model_ref(comp_payload, context='comprehensive freeze')
+        model_rec = None
+        if inner_ref is not None:
+            model_rec = _reference(
+                inner_ref,
+                expected_track=SINGLE_MODEL_TRACK,
+                match_id=comp_rec['match_id'],
+                cutoff=None,
+                verify_record=verify_record,
+            )
+        elif require_single_model_inner:
+            raise ValueError(
+                'TOP3 selection references legacy dual-model comprehensive freeze; '
+                f'checkout git tag {LEGACY_ARCHIVE_TAG} for legacy dual-model replay.'
+            )
+        return {
+            'mode': 'comprehensive',
+            'comp_rec': comp_rec,
+            'model_rec': model_rec,
+            'target_rec': comp_rec,
+        }
+
+    raise ValueError('TOP3 item missing single_model_reference or comprehensive_reference')
 
 
 def _same_fixture(left, right, *, require_identity=False):
@@ -344,8 +441,10 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
                           active_model_promotion=False,
                           reference_track='nations-paired-candidates')
             return result
-        single_ref = payload.get('single_model_reference') or payload.get('model_reference')
+        single_ref = _pick_single_model_ref(payload, context='comprehensive freeze')
         if single_ref is not None:
+            if payload.get('current_test_reference') is not None:
+                raise ValueError('ambiguous comprehensive freeze: cannot specify both single_model_reference and current_test_reference')
             record = _reference(single_ref, expected_track=SINGLE_MODEL_TRACK,
                                 match_id=fixture['match_id'], cutoff=cutoff,
                                 verify_record=verify_record)
@@ -373,12 +472,17 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
         if item.get('rank') != rank or match_id in seen:
             raise ValueError('TOP3 ranks must be consecutive with unique matches')
         seen.add(match_id)
-        single_ref = item.get('single_model_reference') or item.get('model_reference')
-        if single_ref is not None and item.get('comprehensive_reference') is None:
+        resolved = resolve_top3_item_references(
+            item,
+            verify_record=verify_record,
+            match_id=match_id,
+            cutoff=cutoff,
+            require_single_model_inner=False,
+        )
+        if resolved['mode'] == 'single_model':
             if scope != 'active_reference':
                 raise ValueError('single-model TOP3 selection requires active_reference scope')
-            record = _reference(single_ref, expected_track=SINGLE_MODEL_TRACK,
-                                match_id=match_id, cutoff=cutoff, verify_record=verify_record)
+            record = resolved['model_rec']
             rec_payload = record['payload']
             if rec_payload.get('status') != 'AVAILABLE':
                 raise ValueError('TOP3 requires AVAILABLE single-model freeze output')
@@ -396,8 +500,7 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
                 raise ValueError('batch kickoff must not follow selected match kickoff')
             ref_modes.add('single_model')
             continue
-        record = _reference(item.get('comprehensive_reference'), expected_track='comprehensive',
-                            match_id=match_id, cutoff=cutoff, verify_record=verify_record)
+        record = resolved['comp_rec']
         if not record.get('selection_audit', {}).get('top3_ready'):
             raise ValueError('TOP3 requires resolved score/zero-goal/total comparisons; freeze the full analysis first')
         if record['selection_audit'].get('selection_scope', 'active_reference') != scope:

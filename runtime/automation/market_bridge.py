@@ -263,6 +263,8 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                         'source_url': evidence['url'],
                         'source_sha256': evidence['sha256'],
                     }
+                    if isinstance(value.get('quote_time_basis'), str) and value['quote_time_basis'].strip():
+                        snap_row['quote_time_basis'] = value['quote_time_basis']
 
                     if market_kind == '1x2':
                         if not _valid_odds(value.get('odds'), {'home', 'draw', 'away'}):
@@ -300,6 +302,8 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                         'provider': row['provider'],
                         'provider_match_id': provider_match_id,
                     }
+                    if isinstance(value.get('quote_time_basis'), str) and value['quote_time_basis'].strip():
+                        quote['quote_time_basis'] = value['quote_time_basis']
                     if not quote_audit(dict(fixture, total_quote=quote))['eligible']:
                         excluded['INELIGIBLE_LOCKED_TOTAL_QUOTE'] += 1
                         rejected_quotes.append({
