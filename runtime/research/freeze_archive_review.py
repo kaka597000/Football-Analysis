@@ -846,7 +846,7 @@ def render_markdown(report):
         '',
         '## 1. 总体汇总（双分母并列）',
         '',
-        '| 指标 | 正式有效分母 (`eligible_settled`) | 全批完场分母 (`settled_batch / total_batch`) |',
+        '| 指标 | 正式有效分母 (`eligible_settled`) | 正式命中 / 全批完场分母 (`settled_batch / total_batch`) |',
         '| --- | --- | --- |',
         f"| 场次构成（全批 / 正式有效 / 非正式研究 / 弃权） | 正式有效 `{overall['eligible_count']}/{overall['total_batch_count']}`（正式覆盖率 {_fmt_pct(overall['coverage'])}） | 全批 `{overall['total_batch_count']}`（非正式 `{overall['informal_research_count']}` / 弃权 `{overall['abstained_count']}`） |",
         f"| 结算进度（已完场 / 未完场） | 正式有效已完场 `{overall['eligible_settled_count']}` | 全批已完场 `{overall['settled_batch_count']}/{overall['total_batch_count']}`（未完场 `{overall['unsettled_count']}`） |",
@@ -921,6 +921,42 @@ def render_markdown(report):
     return '\n'.join(lines) + '\n'
 
 
+def _sanitize_freeze_root(freeze_root, data_repo):
+    """Convert freeze_root to a repo-relative POSIX path without local host path leakage."""
+    if not isinstance(freeze_root, str) or not freeze_root.strip():
+        return freeze_root
+    raw = freeze_root.strip()
+    data_root = Path(data_repo).resolve()
+    try:
+        resolved = Path(raw).resolve()
+        if resolved.is_relative_to(data_root):
+            rel = resolved.relative_to(data_root).as_posix()
+            return rel if rel and rel != '.' else DEFAULT_ISSUED_SUBDIR
+    except (OSError, ValueError):
+        pass
+    posix_raw = raw.replace('\\', '/')
+    lower = posix_raw.casefold()
+    for marker in (f'/{DEFAULT_ISSUED_SUBDIR}', '/forecasts/'):
+        idx = lower.rfind(marker)
+        if idx != -1:
+            return posix_raw[idx + 1:].strip('/')
+    is_windows_abs = len(posix_raw) >= 2 and posix_raw[1] == ':' and posix_raw[0].isalpha()
+    if is_windows_abs or posix_raw.startswith('/'):
+        parts = [p for p in posix_raw.split('/') if p and not (len(p) == 2 and p[1] == ':')]
+        if parts and parts[-1] == 'issued-analyses':
+            return DEFAULT_ISSUED_SUBDIR
+        return parts[-1] if parts else DEFAULT_ISSUED_SUBDIR
+    return posix_raw.strip('/')
+
+
+def _sanitize_report_for_archive(report, data_repo):
+    """Return a deep copy of report with repo-relative paths safe for data-repo archival."""
+    sanitized = copy.deepcopy(report)
+    if 'freeze_root' in sanitized:
+        sanitized['freeze_root'] = _sanitize_freeze_root(sanitized.get('freeze_root'), data_repo)
+    return sanitized
+
+
 def archive_review_report(
     report,
     data_repo,
@@ -931,7 +967,7 @@ def archive_review_report(
     push=True,
     commit_message=None,
 ):
-    """Append a verified JSON+Markdown post-match review into data_repo, commit --only, and push."""
+    """Append a sanitized JSON+Markdown post-match review into data_repo, commit --only, and push."""
     data_repo = Path(data_repo).resolve()
     if not data_repo.is_dir():
         raise FileNotFoundError(f'data repository not found: {data_repo}')
@@ -949,15 +985,17 @@ def archive_review_report(
     ):
         raise ValueError(f'invalid review_id: {resolved_id}')
 
+    sanitized_report = _sanitize_report_for_archive(report, data_repo)
     json_rel = (Path(dest_subdir) / f'{resolved_id}.json').as_posix()
     md_rel = (Path(dest_subdir) / f'{resolved_id}.md').as_posix()
-    json_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
-    md_bytes = render_markdown(report).encode('utf-8')
+    json_bytes = (json.dumps(sanitized_report, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+    md_bytes = render_markdown(sanitized_report).encode('utf-8')
 
     written = []
     skipped = []
     commit_sha = None
     pushed = False
+    target_rels = [json_rel, md_rel]
 
     with exclusive_lock(_archive_lock_path(data_repo / dest_subdir)):
         for rel, content in ((json_rel, json_bytes), (md_rel, md_bytes)):
@@ -966,21 +1004,23 @@ def archive_review_report(
             else:
                 skipped.append(rel)
 
-        if (commit or push) and written:
-            _git(data_repo, 'add', '--', *written)
+        if commit or push:
+            _git(data_repo, 'add', '--', *target_rels)
             diff = subprocess.run(
-                ['git', '-C', str(data_repo), 'diff', '--cached', '--quiet', '--', *written],
+                ['git', '-C', str(data_repo), 'diff', '--cached', '--quiet', '--', *target_rels],
                 capture_output=True,
             )
-            if diff.returncode != 0:
-                ov = report['overall']
+            if diff.returncode not in (0, 1):
+                raise subprocess.CalledProcessError(diff.returncode, diff.args, diff.stdout, diff.stderr)
+            if diff.returncode == 1:
+                ov = sanitized_report['overall']
                 msg = commit_message or (
                     f"Archive post-match review {resolved_id} "
                     f"(settled {ov.get('settled_batch_count', 0)}/{ov.get('total_batch_count', 0)})"
                 )
-                _git(data_repo, 'commit', '--only', '-m', msg, '--', *written)
+                _git(data_repo, 'commit', '--only', '-m', msg, '--', *target_rels)
                 commit_sha = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
-            if push and commit_sha is not None:
+            if push:
                 _git(data_repo, 'push', 'origin', 'HEAD')
                 pushed = True
 
