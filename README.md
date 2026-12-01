@@ -121,13 +121,13 @@ python runtime/data_sources/cli.py --plan batch-plan.json \
 - **单模型冻结与赛后分桶复盘**：`runtime/single_model_review.py` 与 `scripts/archive_and_review.py` 原生支持 `WCPP-SHARP-KERNEL-1` 批复盘与 `top3-selection` 精选复盘，按 90 分钟终场赛果自动结算 Top1、Top3、WDL 与实际盘口大小球严格全赢率 `win / (total - push)`（保留五类结算明细），并严格按 `in_primary_scope`、`calibration_domain`、`market_quality_tier`、`match_alerts` 各预警分级分桶统计（如需回放历史双模型冻结，请检出标签 `archive/pre-single-model-cleanup`）：
 
 ```bash
-# 单模型批复盘 / TOP3 精选复盘（输出 JSON 与中文 Markdown）
+# 单模型批复盘 / TOP3 精选复盘（自动生成 JSON+Markdown，追加归档到数据仓、仅提交目标文件并自动推送）
 python runtime/single_model_review.py \
   --freeze-root /workspace/Football-Analysis-Data/forecasts/issued-analyses \
   --mode batch \
   --fetch-espn \
-  --out /workspace/Football-Analysis-Data/forecasts/reviews/2026-12-01.json \
-  --markdown-out /workspace/Football-Analysis-Data/forecasts/reviews/2026-12-01.md
+  --archive-data-repo /workspace/Football-Analysis-Data \
+  --review-id 2026-12-01-four-leagues
 
 # 追加归档本地冻结与当日场次汇总到 Football-Analysis-Data 并推送
 python scripts/archive_and_review.py archive \

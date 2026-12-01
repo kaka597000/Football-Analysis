@@ -447,6 +447,54 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             status2 = subprocess.check_output(['git', '-C', str(repo), 'status', '--short'], text=True)
             self.assertIn('A  unrelated-staged.txt', status2)
 
+    def test_archive_review_report_commits_only_review_files_and_auto_pushes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            origin = tmp_path / 'origin.git'
+            repo = tmp_path / 'data-repo'
+            freezes = tmp_path / 'freezes'
+            subprocess.run(['git', 'init', '--bare', str(origin)], check=True, capture_output=True)
+            subprocess.run(['git', 'clone', str(origin), str(repo)], check=True, capture_output=True)
+            subprocess.run(['git', 'config', 'user.name', 'Test'], cwd=repo, check=True)
+            subprocess.run(['git', 'config', 'user.email', 'test@example.com'], cwd=repo, check=True)
+            (repo / 'README.md').write_text('init\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'README.md'], cwd=repo, check=True)
+            subprocess.run(['git', 'commit', '-m', 'init'], cwd=repo, check=True, capture_output=True)
+            subprocess.run(['git', 'push', '-u', 'origin', 'HEAD'], cwd=repo, check=True, capture_output=True)
+
+            # Pre-stage unrelated file that must NOT be committed
+            (repo / 'staged-other.txt').write_text('ignore\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'staged-other.txt'], cwd=repo, check=True)
+
+            fix = _make_fixture('espn:6001', 'ita.1', 'Milan', 'Roma')
+            af.save(_make_payload(primary='2-1'), fix, stage='prematch', track='sharp-consensus-kernel', root=freezes)
+            res = {'espn:6001': far.normalize_result({'match_id': 'espn:6001', 'home_goals': 2, 'away_goals': 1})}
+            report = far.evaluate_freezes(freezes, res)
+
+            receipt = far.archive_review_report(report, repo, review_id='2026-12-01-test', commit=True, push=True)
+            self.assertTrue(receipt['pushed'])
+            self.assertIsNotNone(receipt['commit_sha'])
+            self.assertEqual(
+                sorted(receipt['written_files']),
+                ['forecasts/reviews/2026-12-01-test.json', 'forecasts/reviews/2026-12-01-test.md'],
+            )
+            committed = subprocess.check_output(
+                ['git', '-C', str(repo), 'show', '--name-only', '--format=', 'HEAD'],
+                text=True,
+            ).strip().splitlines()
+            self.assertEqual(sorted(committed), sorted(receipt['written_files']))
+            self.assertNotIn('staged-other.txt', committed)
+            remote_head = subprocess.check_output(
+                ['git', '--git-dir', str(origin), 'rev-parse', 'HEAD'],
+                text=True,
+            ).strip()
+            self.assertEqual(remote_head, receipt['commit_sha'])
+
+            # Conflicting review content for same review_id is rejected (append-only)
+            mutated = dict(report, generated_at='2099-01-01T00:00:00+08:00')
+            with self.assertRaises(FileExistsError):
+                far.archive_review_report(mutated, repo, review_id='2026-12-01-test', commit=True, push=True)
+
 
 if __name__ == '__main__':
     unittest.main()
