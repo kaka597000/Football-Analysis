@@ -185,105 +185,80 @@ def check_evidence(root, metadata):
     return json.loads(path.read_text())
 
 
+DASH_TRANSLATION = str.maketrans({ch: '-' for ch in '\u2010\u2011\u2012\u2013\u2014\u2015\u2212'})
+
+
+def _season_text(value):
+    return value.strip().casefold().translate(DASH_TRANSLATION) if isinstance(value, str) else ''
+
+
 def _has_non_regular_marker(text):
     """Return True if text indicates playoffs (incl. play-off/play-offs), relegation, cup, or knockout."""
-    if not isinstance(text, str) or not text.strip():
+    norm = _season_text(text)
+    if not norm:
         return False
-    norm = text.strip().casefold()
     tokens = set(re.split(r'[^a-z0-9]+', norm))
     if tokens & NON_REGULAR_SLUG_TOKENS:
         return True
     return bool(NON_REGULAR_TEXT_PATTERN.search(norm))
 
 
+_PHASE_TEXT_FIELDS = ('name', 'abbreviation', 'slug', 'displayName')
+
+
+def _phase_code(value):
+    if type(value) is int and value > 0:
+        return value
+    if isinstance(value, str) and re.fullmatch(r'[1-9][0-9]*', value.strip()):
+        return int(value)
+    return None
+
+
+def _phase_type(value):
+    if isinstance(value, dict):
+        raw_id = value.get('id')
+        code = _phase_code(value.get('type'))
+        veto = (raw_id is not None and _phase_code(raw_id) != 1
+                or any(_has_non_regular_marker(value.get(k)) for k in _PHASE_TEXT_FIELDS))
+        return code, _phase_code(raw_id) == 1, veto or code in (2, 3, 4)
+    code = _phase_code(value)
+    return code, code == 1, _has_non_regular_marker(value) or code in (2, 3, 4)
+
+
 def _is_regular_season_event(board, event, competition):
-    """Identify regular-season fixtures; structured season.type has first-priority veto power."""
+    """Require an explicit regular type or an event type mapped to a regular league type."""
     _, source_phase, _ = SCOPES[competition]
     season = event.get('season') or {}
-    if not isinstance(season, dict):
+    if not isinstance(season, dict) or any(_has_non_regular_marker(season.get(k)) for k in _PHASE_TEXT_FIELDS):
+        return False
+    norm_slug = _season_text(season.get('slug'))
+    ev_code, event_regular, veto = _phase_type(season.get('type'))
+    if not norm_slug or veto:
         return False
 
-    # 1. Structured season.type veto FIRST — never overridden by REGULAR_SEASON_SLUG_PATTERNS.
-    for key in ('displayName', 'name', 'abbreviation'):
-        if _has_non_regular_marker(season.get(key)):
-            return False
-
-    event_type_raw = season.get('type')
-    ev_type_code = None
-    if isinstance(event_type_raw, dict):
-        ev_id = event_type_raw.get('id')
-        if ev_id is not None and str(ev_id) != '1':
-            return False
-        for key in ('name', 'abbreviation', 'slug', 'displayName'):
-            if _has_non_regular_marker(event_type_raw.get(key)):
-                return False
-        ev_type_code = event_type_raw.get('type')
-    elif isinstance(event_type_raw, str):
-        if _has_non_regular_marker(event_type_raw):
-            return False
-        if event_type_raw.strip() in ('2', '3', '4'):
-            return False
-        ev_type_code = event_type_raw.strip()
-    elif isinstance(event_type_raw, int):
-        ev_type_code = event_type_raw
-
-    matching_leagues = [
-        lg for lg in board.get('leagues', [])
-        if isinstance(lg, dict) and lg.get('slug') == competition
-    ]
-    league_regular_type_verified = False
-    has_league_type_info = False
-    for league in matching_leagues:
+    league_mapping = False
+    for league in board.get('leagues', []):
+        if not isinstance(league, dict) or league.get('slug') != competition:
+            continue
         lg_season = league.get('season') or {}
         if not isinstance(lg_season, dict):
             continue
-        for key in ('displayName', 'name', 'abbreviation', 'slug'):
-            if _has_non_regular_marker(lg_season.get(key)):
-                return False
-        # Inspect league.season.types list if ESPN provides explicit stage definitions
-        lg_types_list = lg_season.get('types')
-        if isinstance(lg_types_list, list) and ev_type_code is not None:
-            for t_entry in lg_types_list:
-                if not isinstance(t_entry, dict):
-                    continue
-                if t_entry.get('type') == ev_type_code or str(t_entry.get('id')) == str(ev_type_code):
-                    if t_entry.get('id') is not None and str(t_entry.get('id')) != '1':
-                        return False
-                    for key in ('name', 'abbreviation', 'slug'):
-                        if _has_non_regular_marker(t_entry.get(key)):
-                            return False
-        lg_type = lg_season.get('type')
-        if isinstance(lg_type, dict) and lg_type:
-            has_league_type_info = True
-            lg_id = lg_type.get('id')
-            if lg_id is not None and str(lg_id) != '1':
-                return False
-            for key in ('name', 'abbreviation', 'slug', 'displayName'):
-                if _has_non_regular_marker(lg_type.get(key)):
+        if any(_has_non_regular_marker(lg_season.get(k)) for k in _PHASE_TEXT_FIELDS):
+            return False
+        lg_code, regular, veto = _phase_type(lg_season.get('type'))
+        if veto or (ev_code is not None and lg_code is not None and ev_code != lg_code):
+            return False
+        if regular and ev_code is not None and ev_code == lg_code:
+            league_mapping = True
+        for phase in lg_season.get('types') or []:
+            code, regular, veto = _phase_type(phase)
+            if ev_code is not None and (code == ev_code or isinstance(phase, dict) and _phase_code(phase.get('id')) == ev_code):
+                if veto:
                     return False
-            lg_type_code = lg_type.get('type')
-            if ev_type_code is not None and lg_type_code is not None and ev_type_code != lg_type_code:
-                return False
-            if str(lg_id) == '1' and (ev_type_code is None or lg_type_code is None or ev_type_code == lg_type_code):
-                league_regular_type_verified = True
-        elif isinstance(lg_type, str):
-            has_league_type_info = True
-            if _has_non_regular_marker(lg_type) or lg_type.strip() in ('2', '3', '4'):
-                return False
-        elif isinstance(lg_type, int):
-            has_league_type_info = True
-            if lg_type in (2, 3, 4):
-                return False
+                league_mapping |= regular
 
-    # Without league regular-type metadata claiming it as id=='1', standard ESPN postseason codes (2/3/4) are non-regular.
-    if not has_league_type_info and isinstance(ev_type_code, int) and ev_type_code in (2, 3, 4):
+    if not (event_regular or league_mapping):
         return False
-
-    # 2. Slug validation (normalized tokens + hyphen/space regex variants such as play-offs).
-    slug = season.get('slug')
-    if not isinstance(slug, str) or not slug.strip():
-        return False
-    norm_slug = slug.strip().casefold()
     if competition == 'uefa.nations':
         return norm_slug == source_phase
     if competition == 'bra.1':
@@ -292,14 +267,8 @@ def _is_regular_season_event(board, event, competition):
             year == aware(event['date']).year
             and norm_slug == f'{year}-{source_phase}'
         )
-    if _has_non_regular_marker(norm_slug):
-        return False
     pattern = REGULAR_SEASON_SLUG_PATTERNS.get(competition)
-    if pattern is not None and pattern.fullmatch(norm_slug):
-        return True
-    if league_regular_type_verified and ev_type_code is not None:
-        return True
-    return False
+    return league_mapping or (pattern is not None and bool(pattern.fullmatch(norm_slug)))
 
 
 def scheduled_targets(board, competition, now):

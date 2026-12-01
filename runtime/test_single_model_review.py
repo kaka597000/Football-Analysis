@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -18,7 +19,8 @@ for _p in (str(ROOT), str(RUNTIME)):
 from unittest.mock import patch
 
 from prediction_service import run as run_prediction
-from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, load_verified, save
+from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, digest, load_verified, save
+from research.freeze_archive_review import DEFAULT_ISSUED_SUBDIR, archive_freezes
 from single_model_review import main as review_main, review_batch, review_top3_selections
 
 
@@ -40,7 +42,6 @@ def _make_live_fixture(
     cutoff = (now - timedelta(minutes=2)).isoformat()
     quoted = (now - timedelta(minutes=10)).isoformat()
     kickoff = (now + timedelta(hours=3)).isoformat()
-    sha = hashlib.sha256(f'{match_id}-{primary_book}'.encode()).hexdigest()
     snaps = []
     for bk, h2h_odds, tot_odds in books:
         h2h_snap = {
@@ -54,7 +55,6 @@ def _make_live_fixture(
             'quoted_at': quoted,
             'query_time': cutoff,
             'source_url': source_url,
-            'source_sha256': sha,
         }
         if quote_time_basis is not None:
             h2h_snap['quote_time_basis'] = quote_time_basis
@@ -71,7 +71,6 @@ def _make_live_fixture(
                 'quoted_at': quoted,
                 'query_time': cutoff,
                 'source_url': source_url,
-                'source_sha256': sha,
             }
             if quote_time_basis is not None:
                 tot_snap['quote_time_basis'] = quote_time_basis
@@ -88,10 +87,35 @@ def _make_live_fixture(
         'quoted_at': quoted,
         'query_time': cutoff,
         'source_url': source_url,
-        'source_sha256': sha,
     }
     if quote_time_basis is not None:
         tq['quote_time_basis'] = quote_time_basis
+    event_id = tq['provider_match_id']
+    if 'infersports.dev' in source_url:
+        raw = {'event_id': event_id, 'stale': False, 'odds': [
+            {'bookmaker': s['bookmaker'], 'market_type': s['market'], 'line': s['line'],
+             'prices': s['decimal_odds'], 'as_of': s['quoted_at'],
+             'period': 'full_time', 'format': 'decimal', 'status': 'open'} for s in snaps
+        ]}
+    else:
+        raw_books = {}
+        for s in snaps:
+            sides = {'home': home, 'away': away, 'draw': 'Draw'} if s['market'] == '1x2' else {
+                'over': 'Over', 'under': 'Under',
+            }
+            outcomes = [{'name': sides[side], 'price': price} for side, price in s['decimal_odds'].items()]
+            if s['market'] == 'totals':
+                for outcome in outcomes:
+                    outcome['point'] = s['line']
+            markets = raw_books.setdefault(s['bookmaker'], [])
+            markets.append({'key': 'h2h' if s['market'] == '1x2' else 'totals',
+                            'last_update': s['quoted_at'], 'outcomes': outcomes})
+        raw = [{'id': event_id, 'home_team': home, 'away_team': away,
+                'bookmakers': [{'key': book, 'markets': markets} for book, markets in raw_books.items()]}]
+    payload = json.dumps(raw)
+    sha = hashlib.sha256(payload.encode()).hexdigest()
+    for quote in [tq, *snaps]:
+        quote['source_sha256'] = sha
     return {
         'match_id': match_id,
         'competition': competition,
@@ -104,6 +128,7 @@ def _make_live_fixture(
         'cutoff_at': cutoff,
         'total_quote': tq,
         'market_snapshots': snaps,
+        'quote_source_evidence': {sha: {'payload': payload}},
     }
 
 
@@ -286,7 +311,7 @@ class SingleModelReviewTests(unittest.TestCase):
                     'comprehensive_reference': comp_ref,
                 }],
             }
-            save(top3_payload, batch_fixture, stage='prematch', track='top3-selection', root=freeze_root)
+            selection_ref = save(top3_payload, batch_fixture, stage='prematch', track='top3-selection', root=freeze_root)
 
             # When actual FT matches DISPLAYED pick -> MUST score Top1 HIT!
             dh, da = map(int, displayed.split('-'))
@@ -305,6 +330,23 @@ class SingleModelReviewTests(unittest.TestCase):
                 [{'match_id': 'espn:9101', 'home_goals': uh, 'away_goals': ua, 'score_basis': 'regulation_90'}],
             )
             self.assertEqual(rep_miss['overall']['top1_hits'], 0)
+
+            data_repo = Path(tmp) / 'data-repo'
+            data_repo.mkdir()
+            scope = Path(selection_ref['path']).parent
+            selection_only = Path(tmp) / 'selection-only'
+            shutil.copytree(scope, selection_only / scope.name)
+            with self.assertRaisesRegex(ValueError, 'issued reference missing from archive'):
+                archive_freezes(selection_only, data_repo)
+            receipt = archive_freezes(freeze_root, data_repo)
+            self.assertEqual(receipt['verified_count'], 3)
+            freeze_root.rename(Path(tmp) / 'retired-machine')
+            self.assertEqual(archive_freezes(selection_only, data_repo)['skipped_existing_count'], 1)
+            portable = review_top3_selections(data_repo / DEFAULT_ISSUED_SUBDIR, [
+                {'match_id': f1['match_id'], 'score': displayed, 'score_basis': 'regulation_90'},
+            ])
+            self.assertEqual(portable['overall']['top1_hits'], 1)
+            self.assertEqual(portable['matches'][0]['underlying_model_primary'], underlying)
 
     def test_top3_fetch_espn_actually_fetches_underlying_matches_and_respects_latest_revocation(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -483,6 +525,100 @@ class SingleModelReviewTests(unittest.TestCase):
         out_unmarked = run_prediction(unmarked_fix)
         self.assertFalse(out_unmarked['formal_kpi_eligible'])
         self.assertIn('MISSING_POSITIVE_QUOTE_TIME_CREDENTIAL', out_unmarked['formal_kpi_ineligible_reasons'])
+
+    def test_formal_quote_requires_independent_matching_raw_quote_row(self):
+        books = [('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96})]
+        original = _make_live_fixture('espn:9440', 'ita.1', 'Inter', 'Roma', books=books)
+        q = original['total_quote']
+        checksum = q['source_sha256']
+        retained = original['quote_source_evidence'][checksum]['payload']
+        self.assertTrue(run_prediction(original)['formal_kpi_eligible'])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            file = root / 'original-odds.json'
+            file.write_bytes(retained.encode())
+            local = dict(original, quote_source_evidence={checksum: {'sha256': checksum, 'file': str(file)}})
+            self.assertTrue(run_prediction(local)['formal_kpi_eligible'])
+            file.write_bytes(retained.encode() + b'\n')
+            self.assertIn('INVALID_RETAINED_QUOTE_SOURCE', run_prediction(local)['formal_kpi_ineligible_reasons'])
+
+            for variant, reason in (
+                ('fixture_marker_only', 'MISSING_POSITIVE_QUOTE_TIME_CREDENTIAL'),
+                ('retained_capture_fill', 'QUOTE_TIME_EQUALS_CAPTURE_TIME'),
+                ('same_time_confirmed_in_raw', 'QUOTE_TIME_EQUALS_CAPTURE_TIME'),
+                ('timestamp_on_unrelated_row', 'QUOTE_TIME_NOT_IN_MATCHING_SOURCE_ROW'),
+                ('no_original', 'MISSING_RETAINED_QUOTE_SOURCE'),
+            ):
+                with self.subTest(variant=variant):
+                    fixture = json.loads(json.dumps(original))
+                    items = [fixture['total_quote'], *fixture['market_snapshots']]
+                    if variant == 'fixture_marker_only':
+                        for item in items:
+                            fixture['quote_time_basis'] = item.pop('quote_time_basis')
+                    if variant in ('retained_capture_fill', 'same_time_confirmed_in_raw'):
+                        for item in items:
+                            item['quoted_at'] = item['query_time']
+                    if variant == 'same_time_confirmed_in_raw':
+                        raw = json.loads(retained)
+                        for market in raw[0]['bookmakers'][0]['markets']:
+                            market['last_update'] = q['query_time']
+                        text = json.dumps(raw)
+                        new_sha = hashlib.sha256(text.encode()).hexdigest()
+                        fixture['quote_source_evidence'] = {new_sha: {'payload': text}}
+                        for item in items:
+                            item['source_sha256'] = new_sha
+                    if variant == 'timestamp_on_unrelated_row':
+                        # Put the proposed timestamp only on a different bookmaker in the same response.
+                        raw = json.loads(retained)
+                        borrowed_at = (datetime.fromisoformat(q['query_time']) - timedelta(seconds=1)).isoformat()
+                        raw[0]['bookmakers'].append({'key': 'other', 'markets': [
+                            dict(row, last_update=borrowed_at) for row in raw[0]['bookmakers'][0]['markets']
+                        ]})
+                        text = json.dumps(raw)
+                        new_sha = hashlib.sha256(text.encode()).hexdigest()
+                        fixture['quote_source_evidence'] = {new_sha: {'payload': text}}
+                        for item in items:
+                            item.update(quoted_at=borrowed_at, source_sha256=new_sha)
+                    if variant == 'no_original':
+                        fixture.pop('quote_source_evidence')
+                    output = run_prediction(fixture)
+                    self.assertEqual(output['status'], 'AVAILABLE')
+                    self.assertIn(reason, output['formal_kpi_ineligible_reasons'])
+                    self.assertFalse(output['formal_kpi_eligible'])
+                    if variant == 'same_time_confirmed_in_raw':
+                        self.assertEqual(output['formal_kpi_ineligible_reasons'], ['QUOTE_TIME_EQUALS_CAPTURE_TIME'])
+                    save(dict(output, formal_kpi_eligible=True), fixture, stage='prematch', track=DEFAULT_TRACK, root=root / variant)
+                    report = review_batch(root / variant, [{'match_id': fixture['match_id'], 'score': output['primary']}])
+                    self.assertEqual(report['overall']['eligible_settled_count'], 0)
+                    self.assertEqual(report['informal_research']['settled_count'], 1)
+
+    def test_five_displayed_scores_rejected_at_freeze_and_when_replaying_legacy_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            books = [('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96})]
+            fixture = _make_live_fixture('espn:9441', 'ita.1', 'Inter', 'Roma', books=books)
+            output = run_prediction(fixture)
+            wide = [*output['top3'], '5-5', '6-6']
+            for name in ('top3', 'displayed_top3'):
+                with self.assertRaisesRegex(ValueError, 'at most three'):
+                    save(dict(output, **{name: wide}), fixture, stage='prematch', track=DEFAULT_TRACK, root=root)
+            ref = save(output, fixture, stage='prematch', track=DEFAULT_TRACK, root=root)
+            batch = {'match_id': 'slate:five', 'kickoff_at': fixture['kickoff_at'],
+                     'cutoff_at': datetime.now(timezone.utc).isoformat()}
+            pick = {'match_id': fixture['match_id'], 'rank': 1, 'single_model_reference': ref}
+            for name in ('top3', 'displayed_top3'):
+                with self.assertRaisesRegex(ValueError, 'at most three'):
+                    save({'top3': [dict(pick, **{name: wide})]}, batch, stage='prematch', track='top3-selection', root=root)
+            receipt = save({'top3': [pick]}, batch, stage='prematch', track='top3-selection', root=root)
+            path = Path(receipt['path'])
+            legacy = json.loads(path.read_bytes())
+            legacy['payload']['top3'][0]['displayed_top3'] = wide
+            legacy.pop('record_sha256')
+            legacy['record_sha256'] = digest(legacy)
+            path.write_text(json.dumps(legacy), encoding='utf-8')
+            with self.assertRaisesRegex(ValueError, 'at most three'):
+                review_top3_selections(root, [{'match_id': fixture['match_id'], 'score': '5-5'}])
 
     def test_batch_and_selection_formal_kpi_false_cascades_to_all_children(self):
         with tempfile.TemporaryDirectory() as tmp:

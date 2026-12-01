@@ -38,7 +38,7 @@ class InferSnapshotTests(unittest.TestCase):
                           'prices': {'over': 1.9, 'under': 2.01}, 'format': 'decimal',
                           'status': 'open', 'as_of': '2026-11-12T15:40:00Z'}]}
         board = {'leagues': [{'slug': 'uefa.nations'}], 'events': [{
-            'id': 'SYNTHETIC', 'date': '2026-11-12T17:00Z', 'season': {'slug': 'league-phase'},
+            'id': 'SYNTHETIC', 'date': '2026-11-12T17:00Z', 'season': {'slug': 'league-phase', 'type': {'id': '1'}},
             'status': {'type': {'state': 'pre', 'completed': False}},
             'competitions': [{'group': {'name': 'Group A1'}, 'competitors': [
                 {'homeAway': 'home', 'team': {'id': '10', 'displayName': 'Home'}},
@@ -107,6 +107,19 @@ class InferSnapshotTests(unittest.TestCase):
 
     def test_missing_quote_time_never_replaced_with_global_or_capture(self):
         self.assertFalse(self.run_case(lambda e, o, b: o['odds'][0].pop('as_of'))['market_model_ready'])
+
+    def test_nations_phase_requires_regular_structured_evidence(self):
+        for phase in ({'type': 3}, {'type': 14105}, {'type': {'id': '1', 'name': 'Play\u2011offs'}}, {'type': None}):
+            with self.subTest(phase=phase):
+                def setup(events, odds, board):
+                    board['leagues'][0]['season'] = {'type': {'id': '1', 'name': 'League Phase'}}
+                    board['events'][0]['season'].update(phase)
+                self.assertEqual(self.run_case(setup)['eligible_fixture_count'], 0)
+
+        def real_shape(events, odds, board):
+            board['leagues'][0]['season'] = {'type': {'id': '1', 'type': 14105, 'name': 'League Phase'}}
+            board['events'][0]['season'].update(type='14105', slug='league\u2011phase')
+        self.assertEqual(self.run_case(real_shape)['eligible_fixture_count'], 1)
 
     def test_old_quote_rejected_using_source_age(self):
         result = self.run_case(lambda e, o, b: o['odds'][0].update(as_of='2026-11-12T14:45:59Z'))

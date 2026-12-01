@@ -264,11 +264,28 @@ def _aware(value):
     return result
 
 
-def _reference(reference, *, expected_track, match_id, cutoff, verify_record):
-    if not isinstance(reference, dict) or not reference.get('path') or not reference.get('sha256'):
+def validate_displayed_top3(payload):
+    for key in ('top3', 'displayed_top3', 'decoupled_top3', 'consensus_top3', 'kernel_top3'):
+        values = payload.get(key)
+        if isinstance(values, (list, tuple)) and len(values) > 3:
+            raise ValueError(f'{key} must contain at most three entries')
+
+
+def _reference(reference, *, expected_track, match_id, cutoff, verify_record,
+               reference_index=None, require_archived=False):
+    if not isinstance(reference, dict) or not isinstance(reference.get('sha256'), str) or not reference['sha256']:
         raise ValueError('complete issued freeze reference required')
-    record = verify_record(json.loads(Path(reference['path']).read_text(encoding='utf-8')))
-    if record['record_sha256'] != reference['sha256']:
+    checksum = reference['sha256']
+    record = (reference_index or {}).get(checksum)
+    if record is None:
+        if require_archived:
+            raise ValueError(f'issued reference missing from archive: {checksum}')
+        if not reference.get('path'):
+            raise ValueError('issued reference needs a path or a verified archive record')
+        record = json.loads(Path(reference['path']).read_text(encoding='utf-8'))
+    record = verify_record(record)
+    if (record['record_sha256'] != checksum
+            or 'freeze_id' in reference and record.get('freeze_id') != reference['freeze_id']):
         raise ValueError('issued reference identity, track or checksum mismatch')
     if expected_track is not None and record['track'] != expected_track:
         if record.get('track') == 'current-test-pair' and expected_track == SINGLE_MODEL_TRACK:
@@ -305,6 +322,8 @@ def resolve_top3_item_references(
     match_id=None,
     cutoff=None,
     require_single_model_inner=False,
+    reference_index=None,
+    require_archived=False,
 ):
     """Single shared TOP3 item reference resolver used by both freeze auditing and review settlement.
 
@@ -331,6 +350,8 @@ def resolve_top3_item_references(
             match_id=resolved_match_id,
             cutoff=cutoff,
             verify_record=verify_record,
+            reference_index=reference_index,
+            require_archived=require_archived,
         )
         return {
             'mode': 'single_model',
@@ -346,6 +367,8 @@ def resolve_top3_item_references(
             match_id=resolved_match_id,
             cutoff=cutoff,
             verify_record=verify_record,
+            reference_index=reference_index,
+            require_archived=require_archived,
         )
         comp_payload = comp_rec.get('payload') or {}
         inner_ref = _pick_single_model_ref(comp_payload, context='comprehensive freeze')
@@ -355,8 +378,10 @@ def resolve_top3_item_references(
                 inner_ref,
                 expected_track=SINGLE_MODEL_TRACK,
                 match_id=comp_rec['match_id'],
-                cutoff=None,
+                cutoff=_aware(comp_rec['fixture']['cutoff_at']),
                 verify_record=verify_record,
+                reference_index=reference_index,
+                require_archived=require_archived,
             )
         elif require_single_model_inner:
             raise ValueError(
@@ -427,6 +452,7 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
     Only new TOP3 selections require documented comparisons. Whole-batch analyses,
     including missing evidence and abstentions, are still frozen honestly.
     """
+    validate_displayed_top3(payload)
     if stage != 'prematch' or track not in ('comprehensive', 'top3-selection'):
         return None
     cutoff = _aware(fixture['cutoff_at'])
@@ -468,6 +494,7 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
     seen = set()
     ref_modes = set()
     for rank, item in enumerate(items, 1):
+        validate_displayed_top3(item)
         match_id = item['match_id']
         if item.get('rank') != rank or match_id in seen:
             raise ValueError('TOP3 ranks must be consecutive with unique matches')

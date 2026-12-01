@@ -53,6 +53,12 @@ CERTIFIED_QUOTE_TIME_BASES = frozenset({
     'verified_bookmaker_quoted_at',
     'upstream_bookmaker_timestamp',
 })
+BOOKMAKER_ALIASES = {
+    'betfair_ex_eu': 'betfair exchange',
+    'betfair_ex_uk': 'betfair exchange',
+    'betfair_exchange': 'betfair exchange',
+    'betfair_sb_uk': 'betfair',
+}
 
 
 def aware(value):
@@ -86,15 +92,16 @@ def number(value, *, integer=False):
         raise ValueError('finite nonnegative football value required')
 
 
-def safe_content(value):
+def safe_content(value, *, allow_business_key=False):
     if isinstance(value, dict):
-        if any(k.lower() in SENSITIVE for k in value):
+        sensitive = SENSITIVE - {'key'} if allow_business_key else SENSITIVE
+        if any(k.lower() in sensitive for k in value):
             raise ValueError('credential fields prohibited')
         for item in value.values():
-            safe_content(item)
+            safe_content(item, allow_business_key=allow_business_key)
     elif isinstance(value, list):
         for item in value:
-            safe_content(item)
+            safe_content(item, allow_business_key=allow_business_key)
     elif isinstance(value, str) and any(
         s in value.lower() for s in ('bearer ', 'api_key=', 'apikey=', 'access_token=')
     ):
@@ -106,8 +113,11 @@ def normalize_host(value):
     if not isinstance(value, str) or not value.strip():
         return ''
     raw = value.strip()
-    parsed = urlparse(raw)
-    host = parsed.hostname if parsed.scheme else raw.split('/', 1)[0].split(':', 1)[0]
+    try:
+        parsed = urlparse(raw)
+        host = parsed.hostname if parsed.scheme else raw.split('/', 1)[0].split(':', 1)[0]
+    except ValueError:
+        return ''
     return (host or '').strip().rstrip('.').casefold()
 
 
@@ -127,6 +137,12 @@ def is_certified_quote_host(value):
     return host in CERTIFIED_QUOTE_SOURCE_HOSTS
 
 
+def canonical_bookmaker(name):
+    if isinstance(name, str):
+        return BOOKMAKER_ALIASES.get(name.strip().casefold(), name)
+    return name
+
+
 def _scan_time_metadata(obj, reasons, *, skip_keys=()):
     """Recursively detect any proxy/inferred time flags or non-certified *time_basis* fields."""
     if isinstance(obj, dict):
@@ -144,18 +160,108 @@ def _scan_time_metadata(obj, reasons, *, skip_keys=()):
             if low_key == 'quote_time_verified' and val is False:
                 reasons.append('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS')
             if isinstance(val, (dict, list)):
-                _scan_time_metadata(val, reasons)
+                _scan_time_metadata(val, reasons, skip_keys=skip_keys)
     elif isinstance(obj, list):
         for item in obj:
             if isinstance(item, (dict, list)):
-                _scan_time_metadata(item, reasons)
+                _scan_time_metadata(item, reasons, skip_keys=skip_keys)
 
 
 def has_proxy_time_metadata(obj):
     """Return True if obj contains any proxy/inferred/non-certified quote time metadata."""
     reasons = []
-    _scan_time_metadata(obj, reasons)
+    _scan_time_metadata(obj, reasons, skip_keys=('quote_source_evidence', 'source_evidence', 'evidence'))
     return bool(reasons)
+
+
+def _retained_quote_response(evidence, checksum):
+    """Verify the original UTF-8 response bytes, or a canonical inline JSON object."""
+    if not isinstance(evidence, dict):
+        raise ValueError('missing retained quote source')
+    if 'sha256' in evidence and evidence['sha256'] != checksum:
+        raise ValueError('conflicting source checksums')
+    if 'payload' in evidence:
+        payload = evidence['payload']
+        raw = (payload.encode('utf-8') if isinstance(payload, str) else json.dumps(
+            payload, ensure_ascii=False, sort_keys=True, separators=(',', ':'), allow_nan=False,
+        ).encode('utf-8'))
+    else:
+        path = Path(evidence['file'])
+        if not path.is_file():
+            raise ValueError('quote evidence must be a retained file')
+        raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != checksum:
+        raise ValueError('raw quote source checksum mismatch')
+    response = json.loads(raw)
+    safe_content(response, allow_business_key=True)
+    return response
+
+
+def _infer_quote_rows(response, event_id):
+    if not isinstance(response, dict):
+        return
+    if isinstance(response.get('data'), list):
+        for entry in response['data']:
+            if isinstance(entry, dict) and entry.get('event_id') == event_id:
+                yield from _infer_quote_rows(entry.get('odds'), event_id)
+    elif response.get('event_id') == event_id and response.get('stale') is False:
+        for row in response.get('odds', []):
+            if (isinstance(row, dict) and row.get('period') == 'full_time'
+                    and row.get('format') == 'decimal' and row.get('status') == 'open'):
+                market = row.get('market_type')
+                yield (row, row.get('bookmaker'), '1x2' if market == 'h2h' else market,
+                       row.get('line'), row.get('prices'), row.get('as_of'))
+
+
+def _odds_api_quote_rows(response, event_id):
+    events = response if isinstance(response, list) else [response]
+    for event in events:
+        if not isinstance(event, dict) or event.get('id') != event_id:
+            continue
+        for book in event.get('bookmakers', []):
+            for row in book.get('markets', []):
+                market = row.get('key')
+                sides = {
+                    'h2h': {event.get('home_team'): 'home', 'Draw': 'draw', event.get('away_team'): 'away'},
+                    'totals': {'Over': 'over', 'Under': 'under'},
+                    'spreads': {event.get('home_team'): 'home', event.get('away_team'): 'away'},
+                }.get(market)
+                outcomes = row.get('outcomes', [])
+                if not sides or None in sides or len(outcomes) != len(sides) or {o.get('name') for o in outcomes} != set(sides):
+                    continue
+                prices = {sides[o['name']]: o.get('price') for o in outcomes}
+                market = {'h2h': '1x2', 'spreads': 'asian_handicap'}.get(market, market)
+                points = {o.get('point') for o in outcomes}
+                line = next(iter(points)) if market == 'totals' and len(points) == 1 else None
+                if market == 'asian_handicap':
+                    by_side = {sides[o['name']]: o.get('point') for o in outcomes}
+                    if type(by_side['home']) in (int, float) and by_side['away'] == -by_side['home']:
+                        line = by_side['home']
+                yield row, book.get('key'), market, line, prices, row.get('last_update')
+
+
+def _source_confirms_quote(response, host, item, quoted):
+    event_id = item.get('provider_match_id')
+    book = canonical_bookmaker(item.get('bookmaker'))
+    if not isinstance(event_id, str) or not event_id or not isinstance(book, str) or not book.strip():
+        return False
+    market = item.get('market')
+    market = {'h2h': '1x2', 'asian_total': 'totals', 'standard_total': 'totals'}.get(market, market)
+    prices = item.get('decimal_odds')
+    if prices is None and market == 'totals':
+        prices = {'over': item.get('over_odds'), 'under': item.get('under_odds')}
+    source_rows = _infer_quote_rows if host == 'api.infersports.dev' else _odds_api_quote_rows
+    for raw, source_book, source_market, line, source_prices, stamp in source_rows(response, event_id):
+        name = canonical_bookmaker(source_book)
+        if (not isinstance(name, str) or name.strip().casefold() != book.strip().casefold() or source_market != market
+                or line != item.get('line') or prices != source_prices or has_proxy_time_metadata(raw)):
+            continue
+        try:
+            if aware(stamp) == quoted:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
 
 
 def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True):
@@ -165,12 +271,13 @@ def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True)
     if not isinstance(fixture, dict):
         return {'authentic': False, 'reasons': ['INVALID_FIXTURE_OBJECT'], 'certified_hosts': []}
 
-    _scan_time_metadata(fixture, reasons)
+    ignored = ('quote_source_evidence', 'source_evidence', 'evidence')
+    _scan_time_metadata(fixture, reasons, skip_keys=ignored)
     if isinstance(fixture.get('source_url'), str) and is_espn_host(fixture['source_url']):
         reasons.append('ESPN_CAPTURE_TIME_PROXY_PROHIBITED')
     q = quote if isinstance(quote, dict) else (fixture.get('total_quote') if isinstance(fixture.get('total_quote'), dict) else None)
     if q is not None:
-        _scan_time_metadata(q, reasons)
+        _scan_time_metadata(q, reasons, skip_keys=ignored)
 
     quote_items = []
     if q is not None:
@@ -179,21 +286,20 @@ def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True)
     if isinstance(snaps, list):
         for row in snaps:
             if isinstance(row, dict):
-                _scan_time_metadata(row, reasons)
                 quote_items.append(row)
 
     if not quote_items:
         if require_quote_evidence:
             reasons.append('MISSING_CERTIFIED_QUOTE_EVIDENCE')
     else:
-        fixture_basis = fixture.get('quote_time_basis')
-        fixture_basis_norm = (
-            fixture_basis.strip().casefold()
-            if isinstance(fixture_basis, str) and fixture_basis.strip()
-            else None
-        )
+        retained = fixture.get('quote_source_evidence')
+        retained = retained if isinstance(retained, dict) else {}
+        responses = {}
         for item in quote_items:
+            if item.get('match_id') != fixture.get('match_id'):
+                reasons.append('QUOTE_FIXTURE_ID_MISMATCH')
             url_val = item.get('source_url')
+            host = None
             if not isinstance(url_val, str) or not url_val.strip():
                 reasons.append('MISSING_QUOTE_SOURCE_URL')
             elif is_espn_host(url_val):
@@ -201,28 +307,55 @@ def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True)
             elif not is_certified_quote_host(url_val):
                 reasons.append('UNCERTIFIED_QUOTE_SOURCE_HOST')
             else:
-                certified_hosts.add(normalize_host(url_val))
+                try:
+                    public_url(url_val)
+                    host = normalize_host(url_val)
+                    certified_hosts.add(host)
+                except ValueError:
+                    reasons.append('INVALID_CERTIFIED_QUOTE_SOURCE_URL')
 
-            # Verify parseable pre-capture quoted_at <= query_time
+            q_dt = None
             try:
                 q_dt = aware(item.get('quoted_at'))
                 c_dt = aware(item.get('query_time'))
                 if q_dt > c_dt:
                     reasons.append('QUOTE_TIME_AFTER_CAPTURE_TIME')
+                elif q_dt == c_dt:
+                    reasons.append('QUOTE_TIME_EQUALS_CAPTURE_TIME')
+                if c_dt > aware(fixture.get('cutoff_at')):
+                    reasons.append('QUOTE_CAPTURE_AFTER_CUTOFF')
             except (TypeError, ValueError):
                 reasons.append('MISSING_OR_INVALID_QUOTE_TIMESTAMP')
 
-            # Require explicit positive upstream quote-time credential (not unmarked capture-time fill)
             item_basis = item.get('quote_time_basis')
-            item_basis_norm = (
-                item_basis.strip().casefold()
-                if isinstance(item_basis, str) and item_basis.strip()
-                else fixture_basis_norm
-            )
-            if item_basis_norm is None:
+            if not isinstance(item_basis, str) or not item_basis.strip():
                 reasons.append('MISSING_POSITIVE_QUOTE_TIME_CREDENTIAL')
-            elif item_basis_norm not in CERTIFIED_QUOTE_TIME_BASES:
+            elif item_basis.strip().casefold() not in CERTIFIED_QUOTE_TIME_BASES:
                 reasons.append('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS')
+
+            if host is not None and q_dt is not None:
+                proof = item.get('source_evidence', item.get('evidence'))
+                checksum = item.get('source_sha256')
+                if checksum is None and isinstance(proof, dict):
+                    checksum = proof.get('sha256')
+                if proof is None and isinstance(checksum, str):
+                    proof = retained.get(checksum)
+                if proof is None:
+                    reasons.append('MISSING_RETAINED_QUOTE_SOURCE')
+                    continue
+                key = (checksum, id(proof))
+                try:
+                    _scan_time_metadata(proof, reasons, skip_keys=('payload',))
+                    if 'url' in proof and proof['url'] != url_val:
+                        raise ValueError('quote source URL disagrees with evidence')
+                    if 'query_time' in proof and aware(proof['query_time']) != aware(item.get('query_time')):
+                        raise ValueError('quote capture time disagrees with evidence')
+                    if key not in responses:
+                        responses[key] = _retained_quote_response(proof, checksum)
+                    if not _source_confirms_quote(responses[key], host, item, q_dt):
+                        reasons.append('QUOTE_TIME_NOT_IN_MATCHING_SOURCE_ROW')
+                except (OSError, KeyError, TypeError, ValueError, AttributeError):
+                    reasons.append('INVALID_RETAINED_QUOTE_SOURCE')
 
     dedup = list(dict.fromkeys(reasons))
     return {'authentic': not dedup, 'reasons': dedup, 'certified_hosts': sorted(certified_hosts)}

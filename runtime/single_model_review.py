@@ -30,7 +30,7 @@ for _p in (str(ROOT_DIR), str(RUNTIME_DIR)):
         sys.path.insert(0, _p)
 
 try:
-    from runtime.research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, verify
+    from runtime.research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, aware, verify
     from runtime.research.freeze_archive_review import (
         ABSTAIN_MARKERS,
         _select_records,
@@ -44,9 +44,9 @@ try:
         render_markdown,
         settle_asian_total,
     )
-    from runtime.research.score_distribution_audit import resolve_top3_item_references
+    from runtime.research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
 except ModuleNotFoundError:
-    from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, verify
+    from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, aware, verify
     from research.freeze_archive_review import (
         ABSTAIN_MARKERS,
         _select_records,
@@ -60,7 +60,7 @@ except ModuleNotFoundError:
         render_markdown,
         settle_asian_total,
     )
-    from research.score_distribution_audit import resolve_top3_item_references
+    from research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
 
 VERSION = 'WCPP-SINGLE-MODEL-REVIEW-1'
 WDL_ALIASES = {
@@ -148,6 +148,8 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     payload['underlying_model_primary'] = underlying_primary
 
     comp_payload = (comp_rec or {}).get('payload') or {}
+    for submitted in (pick, comp_payload, payload):
+        validate_displayed_top3(submitted)
 
     # 1. Exact score (primary) and TOP3 list — never inherit underlying model when explicitly abstained/observed
     primary_present, raw_primary = _resolve_displayed_field(pick, comp_payload, 'primary')
@@ -233,7 +235,9 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
 
 def resolve_top3_eval_records(freeze_root, *, revision_policy='first'):
     """Resolve active TOP3 picks per revision policy, honoring revocations and displayed picks."""
-    selection_items = iter_freeze_records(freeze_root, stage='prematch', track='top3-selection')
+    issued_items = iter_freeze_records(freeze_root, stage='prematch')
+    reference_index = {item['record']['record_sha256']: item['record'] for item in issued_items}
+    selection_items = [item for item in issued_items if item['record']['track'] == 'top3-selection']
     selected_slates = _select_records(selection_items, revision_policy=revision_policy)
 
     # Identify matches present in earlier revisions of a slate that were revoked in the chosen latest revision.
@@ -258,12 +262,16 @@ def resolve_top3_eval_records(freeze_root, *, revision_policy='first'):
     resolved_records = []
     seen_match_ids = set()
     for rec in selected_slates:
-        for pick in (rec.get('payload') or {}).get('top3') or []:
+        selection = rec.get('payload') or {}
+        validate_displayed_top3(selection)
+        for pick in selection.get('top3') or []:
             resolved = resolve_top3_item_references(
                 pick,
                 verify_record=verify,
                 match_id=pick.get('match_id') if isinstance(pick, dict) else None,
+                cutoff=aware(rec['fixture']['cutoff_at']),
                 require_single_model_inner=True,
+                reference_index=reference_index,
             )
             comp_rec = resolved['comp_rec']
             model_rec = resolved['model_rec']
