@@ -858,11 +858,12 @@ def render_markdown(report):
 
     informal = report.get('informal_research') or {}
     if informal.get('total_batch_count', 0) > 0:
+        inf_tot = informal.get('asian_total') or {}
         lines.extend([
             '',
             '### 非正式 / 研究记录独立统计（不计入正式 KPI）',
             '',
-            f"- 场次：`{informal['total_batch_count']}`（已完场 `{informal['settled_batch_count']}`）｜首选 `{informal['top1_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['top1_rate'])}）｜Top3 `{informal['top3_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['top3_rate'])}）｜1X2 `{informal['wdl_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['wdl_rate'])}）",
+            f"- 场次：`{informal['total_batch_count']}`（已完场 `{informal['settled_batch_count']}`）｜首选 `{informal['top1_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['top1_rate'])}）｜Top3 `{informal['top3_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['top3_rate'])}）｜1X2 `{informal['wdl_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['wdl_rate'])}）｜大小球严格全赢 `{inf_tot.get('strict_full_win', 0)}/{inf_tot.get('non_push_count', 0)}`（{_fmt_pct(inf_tot.get('strict_full_win_rate'))}）",
         ])
 
     lines.extend(['', '## 2. 自动分桶统计'])
@@ -920,6 +921,83 @@ def render_markdown(report):
     return '\n'.join(lines) + '\n'
 
 
+def archive_review_report(
+    report,
+    data_repo,
+    *,
+    review_id=None,
+    dest_subdir=DEFAULT_REVIEWS_SUBDIR,
+    commit=True,
+    push=True,
+    commit_message=None,
+):
+    """Append a verified JSON+Markdown post-match review into data_repo, commit --only, and push."""
+    data_repo = Path(data_repo).resolve()
+    if not data_repo.is_dir():
+        raise FileNotFoundError(f'data repository not found: {data_repo}')
+    if not isinstance(report, dict) or 'overall' not in report:
+        raise ValueError('valid review report object required')
+    reject_credentials(report)
+
+    resolved_id = review_id or (
+        datetime.now(SHANGHAI_TZ).strftime('%Y-%m-%d-%H%M%S')
+        + '-'
+        + str(report.get('mode') or 'batch')
+    )
+    if not isinstance(resolved_id, str) or not resolved_id.strip() or any(
+        bad in resolved_id for bad in ('/', '\\', '..')
+    ):
+        raise ValueError(f'invalid review_id: {resolved_id}')
+
+    json_rel = (Path(dest_subdir) / f'{resolved_id}.json').as_posix()
+    md_rel = (Path(dest_subdir) / f'{resolved_id}.md').as_posix()
+    json_bytes = (json.dumps(report, ensure_ascii=False, indent=2) + '\n').encode('utf-8')
+    md_bytes = render_markdown(report).encode('utf-8')
+
+    written = []
+    skipped = []
+    commit_sha = None
+    pushed = False
+
+    with exclusive_lock(_archive_lock_path(data_repo / dest_subdir)):
+        for rel, content in ((json_rel, json_bytes), (md_rel, md_bytes)):
+            if _append_only_write_bytes(data_repo / rel, content):
+                written.append(rel)
+            else:
+                skipped.append(rel)
+
+        if (commit or push) and written:
+            _git(data_repo, 'add', '--', *written)
+            diff = subprocess.run(
+                ['git', '-C', str(data_repo), 'diff', '--cached', '--quiet', '--', *written],
+                capture_output=True,
+            )
+            if diff.returncode != 0:
+                ov = report['overall']
+                msg = commit_message or (
+                    f"Archive post-match review {resolved_id} "
+                    f"(settled {ov.get('settled_batch_count', 0)}/{ov.get('total_batch_count', 0)})"
+                )
+                _git(data_repo, 'commit', '--only', '-m', msg, '--', *written)
+                commit_sha = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
+            if push and commit_sha is not None:
+                _git(data_repo, 'push', 'origin', 'HEAD')
+                pushed = True
+
+    return {
+        'version': VERSION,
+        'archived_at': datetime.now(SHANGHAI_TZ).isoformat(),
+        'data_repo': str(data_repo),
+        'review_id': resolved_id,
+        'json_file': json_rel,
+        'markdown_file': md_rel,
+        'written_files': written,
+        'skipped_files': skipped,
+        'commit_sha': commit_sha,
+        'pushed': pushed,
+    }
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description='Archive verified freezes and run post-match bucketed reviews.')
     sub = parser.add_subparsers(dest='command', required=True)
@@ -944,6 +1022,10 @@ def main(argv=None):
     p_rev.add_argument('--revision-policy', choices=['first', 'latest'], default='first')
     p_rev.add_argument('--out', default=None, help='Optional output path for JSON review report')
     p_rev.add_argument('--markdown-out', default=None, help='Optional output path for Markdown review report')
+    p_rev.add_argument('--archive-data-repo', default=None,
+                       help='Auto-archive review JSON+MD to Football-Analysis-Data, commit --only, and push')
+    p_rev.add_argument('--review-id', default=None, help='Filename stem when archiving review to data repo')
+    p_rev.add_argument('--no-push', action='store_true', help='Commit archived review locally without git push')
 
     args = parser.parse_args(argv)
     if args.command == 'archive':
@@ -999,6 +1081,16 @@ def main(argv=None):
         md_path = Path(args.markdown_out)
         md_path.parent.mkdir(parents=True, exist_ok=True)
         md_path.write_text(render_markdown(report), encoding='utf-8')
+    if args.archive_data_repo:
+        receipt = archive_review_report(
+            report,
+            args.archive_data_repo,
+            review_id=args.review_id,
+            commit=True,
+            push=not args.no_push,
+        )
+        print(json.dumps({'overall': report['overall'], 'archive_receipt': receipt}, ensure_ascii=False, indent=2))
+        return 0
     print(json.dumps(report['overall'], ensure_ascii=False, indent=2))
     return 0
 

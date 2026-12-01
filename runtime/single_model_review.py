@@ -33,6 +33,7 @@ try:
     from runtime.research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, verify
     from runtime.research.freeze_archive_review import (
         _select_records,
+        archive_review_report,
         evaluate_freezes,
         evaluate_records,
         fetch_espn_results,
@@ -46,6 +47,7 @@ except ModuleNotFoundError:
     from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, verify
     from research.freeze_archive_review import (
         _select_records,
+        archive_review_report,
         evaluate_freezes,
         evaluate_records,
         fetch_espn_results,
@@ -288,6 +290,10 @@ def main(argv=None):
     parser.add_argument('--fetch-espn', action='store_true', help='Fetch settled regulation-90 scores from ESPN')
     parser.add_argument('--out', default=None, help='Optional output JSON report path')
     parser.add_argument('--markdown-out', default=None, help='Optional output Markdown report path')
+    parser.add_argument('--archive-data-repo', default=None,
+                        help='Auto-archive review JSON+MD to Football-Analysis-Data, commit --only, and push')
+    parser.add_argument('--review-id', default=None, help='Filename stem when archiving review to data repo')
+    parser.add_argument('--no-push', action='store_true', help='Commit archived review locally without git push')
     args = parser.parse_args(argv)
 
     results = {}
@@ -328,6 +334,16 @@ def main(argv=None):
         md_path = Path(args.markdown_out)
         md_path.parent.mkdir(parents=True, exist_ok=True)
         md_path.write_text(render_markdown(report), encoding='utf-8')
+    if args.archive_data_repo:
+        receipt = archive_review_report(
+            report,
+            args.archive_data_repo,
+            review_id=args.review_id,
+            commit=True,
+            push=not args.no_push,
+        )
+        print(json.dumps({'overall': report['overall'], 'archive_receipt': receipt}, ensure_ascii=False, indent=2))
+        return 0
     print(json.dumps(report['overall'], ensure_ascii=False, indent=2))
     return 0
 
