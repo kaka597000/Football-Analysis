@@ -22,6 +22,9 @@ try:
         ESPN_PROXY_HOSTS,
         PROXY_QUOTE_TIME_MARKERS,
         aware,
+        has_proxy_time_metadata,
+        is_certified_quote_host,
+        is_espn_host,
         public_url as validate_public_url,
         snapshot,
         validate,
@@ -34,6 +37,9 @@ except ModuleNotFoundError:
         ESPN_PROXY_HOSTS,
         PROXY_QUOTE_TIME_MARKERS,
         aware,
+        has_proxy_time_metadata,
+        is_certified_quote_host,
+        is_espn_host,
         public_url as validate_public_url,
         snapshot,
         validate,
@@ -69,10 +75,28 @@ SCOPES = {
 }
 NON_REGULAR_SLUG_TOKENS = frozenset({
     'playoff', 'playoffs', 'relegation', 'knockout', 'cup', 'copa', 'pokal',
-    'coupe', 'coppa', 'supercup', 'final', 'finals', 'semifinal', 'semifinals',
-    'quarterfinal', 'quarterfinals', 'qualifying', 'qualifier', 'preliminary',
-    'friendly', 'promotion',
+    'coupe', 'coppa', 'supercup', 'supercoppa', 'taca', 'spareggio', 'barrage',
+    'barrages', 'promocion', 'relegacao', 'final', 'finals', 'semifinal',
+    'semifinals', 'quarterfinal', 'quarterfinals', 'qualifying', 'qualifier',
+    'preliminary', 'friendly', 'promotion',
 })
+NON_REGULAR_TEXT_PATTERN = re.compile(
+    r'(?<![a-z0-9])(?:'
+    r'play[-_\s]*offs?|'
+    r'knock[-_\s]*outs?|'
+    r'semi[-_\s]*finals?|'
+    r'quarter[-_\s]*finals?|'
+    r'super[-_\s]*cup(?:pa)?|'
+    r'relegat(?:ion|ed|ing)?|'
+    r'promot(?:ion|ed|ing)?|'
+    r'qualif(?:ying|iers?|ication)|'
+    r'preliminar(?:y|ies)|'
+    r'friendl(?:y|ies)|'
+    r'taca|taça|spareggio|barrages?|promocion|promoción|relegacao|relegação|'
+    r'cup|copa|pokal|coupe|coppa|finals?'
+    r')(?![a-z0-9])',
+    re.IGNORECASE,
+)
 REGULAR_SEASON_SLUG_PATTERNS = {
     'eng.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:english-)?premier-league)$'),
     'esp.1': re.compile(r'^(?:regular-season|\d{4}-\d{2}-(?:spanish-)?la-?liga)$'),
@@ -161,10 +185,101 @@ def check_evidence(root, metadata):
     return json.loads(path.read_text())
 
 
+def _has_non_regular_marker(text):
+    """Return True if text indicates playoffs (incl. play-off/play-offs), relegation, cup, or knockout."""
+    if not isinstance(text, str) or not text.strip():
+        return False
+    norm = text.strip().casefold()
+    tokens = set(re.split(r'[^a-z0-9]+', norm))
+    if tokens & NON_REGULAR_SLUG_TOKENS:
+        return True
+    return bool(NON_REGULAR_TEXT_PATTERN.search(norm))
+
+
 def _is_regular_season_event(board, event, competition):
-    """Identify regular-season fixtures using real ESPN season structures and slug patterns."""
+    """Identify regular-season fixtures; structured season.type has first-priority veto power."""
     _, source_phase, _ = SCOPES[competition]
     season = event.get('season') or {}
+    if not isinstance(season, dict):
+        return False
+
+    # 1. Structured season.type veto FIRST — never overridden by REGULAR_SEASON_SLUG_PATTERNS.
+    for key in ('displayName', 'name', 'abbreviation'):
+        if _has_non_regular_marker(season.get(key)):
+            return False
+
+    event_type_raw = season.get('type')
+    ev_type_code = None
+    if isinstance(event_type_raw, dict):
+        ev_id = event_type_raw.get('id')
+        if ev_id is not None and str(ev_id) != '1':
+            return False
+        for key in ('name', 'abbreviation', 'slug', 'displayName'):
+            if _has_non_regular_marker(event_type_raw.get(key)):
+                return False
+        ev_type_code = event_type_raw.get('type')
+    elif isinstance(event_type_raw, str):
+        if _has_non_regular_marker(event_type_raw):
+            return False
+        if event_type_raw.strip() in ('2', '3', '4'):
+            return False
+        ev_type_code = event_type_raw.strip()
+    elif isinstance(event_type_raw, int):
+        ev_type_code = event_type_raw
+
+    matching_leagues = [
+        lg for lg in board.get('leagues', [])
+        if isinstance(lg, dict) and lg.get('slug') == competition
+    ]
+    league_regular_type_verified = False
+    has_league_type_info = False
+    for league in matching_leagues:
+        lg_season = league.get('season') or {}
+        if not isinstance(lg_season, dict):
+            continue
+        for key in ('displayName', 'name', 'abbreviation', 'slug'):
+            if _has_non_regular_marker(lg_season.get(key)):
+                return False
+        # Inspect league.season.types list if ESPN provides explicit stage definitions
+        lg_types_list = lg_season.get('types')
+        if isinstance(lg_types_list, list) and ev_type_code is not None:
+            for t_entry in lg_types_list:
+                if not isinstance(t_entry, dict):
+                    continue
+                if t_entry.get('type') == ev_type_code or str(t_entry.get('id')) == str(ev_type_code):
+                    if t_entry.get('id') is not None and str(t_entry.get('id')) != '1':
+                        return False
+                    for key in ('name', 'abbreviation', 'slug'):
+                        if _has_non_regular_marker(t_entry.get(key)):
+                            return False
+        lg_type = lg_season.get('type')
+        if isinstance(lg_type, dict) and lg_type:
+            has_league_type_info = True
+            lg_id = lg_type.get('id')
+            if lg_id is not None and str(lg_id) != '1':
+                return False
+            for key in ('name', 'abbreviation', 'slug', 'displayName'):
+                if _has_non_regular_marker(lg_type.get(key)):
+                    return False
+            lg_type_code = lg_type.get('type')
+            if ev_type_code is not None and lg_type_code is not None and ev_type_code != lg_type_code:
+                return False
+            if str(lg_id) == '1' and (ev_type_code is None or lg_type_code is None or ev_type_code == lg_type_code):
+                league_regular_type_verified = True
+        elif isinstance(lg_type, str):
+            has_league_type_info = True
+            if _has_non_regular_marker(lg_type) or lg_type.strip() in ('2', '3', '4'):
+                return False
+        elif isinstance(lg_type, int):
+            has_league_type_info = True
+            if lg_type in (2, 3, 4):
+                return False
+
+    # Without league regular-type metadata claiming it as id=='1', standard ESPN postseason codes (2/3/4) are non-regular.
+    if not has_league_type_info and isinstance(ev_type_code, int) and ev_type_code in (2, 3, 4):
+        return False
+
+    # 2. Slug validation (normalized tokens + hyphen/space regex variants such as play-offs).
     slug = season.get('slug')
     if not isinstance(slug, str) or not slug.strip():
         return False
@@ -177,25 +292,13 @@ def _is_regular_season_event(board, event, competition):
             year == aware(event['date']).year
             and norm_slug == f'{year}-{source_phase}'
         )
-    tokens = set(re.split(r'[^a-z0-9]+', norm_slug))
-    if tokens & NON_REGULAR_SLUG_TOKENS:
+    if _has_non_regular_marker(norm_slug):
         return False
     pattern = REGULAR_SEASON_SLUG_PATTERNS.get(competition)
     if pattern is not None and pattern.fullmatch(norm_slug):
         return True
-    # Fallback to ESPN structured league season.type (id=='1' marks Regular Season).
-    event_type = season.get('type')
-    if event_type is not None:
-        for league in board.get('leagues', []):
-            if not isinstance(league, dict) or league.get('slug') != competition:
-                continue
-            lg_type = (league.get('season') or {}).get('type') or {}
-            lg_name = str(lg_type.get('name', '')).casefold()
-            lg_tokens = set(re.split(r'[^a-z0-9]+', lg_name))
-            if (str(lg_type.get('id')) == '1'
-                    and lg_type.get('type') == event_type
-                    and not (lg_tokens & NON_REGULAR_SLUG_TOKENS)):
-                return True
+    if league_regular_type_verified and ev_type_code is not None:
+        return True
     return False
 
 
@@ -225,8 +328,7 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
     sport_key, _, stage = SCOPES[competition]
     if type(market_max_age_seconds) is not int or not 0 < market_max_age_seconds <= 3600:
         raise ValueError('market age must be within the locked one-hour limit')
-    odds_host = (urlsplit(str(odds_meta.get('url', ''))).hostname or '').casefold()
-    if odds_host in ESPN_PROXY_HOSTS:
+    if is_espn_host(str(odds_meta.get('url', ''))):
         raise ValueError('ESPN capture-time proxy URL cannot supply formal bookmaker quote timestamps')
     odds, board = (check_evidence(root, m) for m in (odds_meta, identity_meta))
     if not isinstance(odds, list) or not isinstance(board, dict):
@@ -303,14 +405,14 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
                 if len(outcomes) != len(names) or {x.get('name') for x in outcomes} != set(names):
                     excluded['incomplete_market'] += 1
                     continue
-                if (market.get('quote_time_inferred_from_capture') is True
-                        or any(m in str(market.get('quote_time_basis', '')).casefold()
-                               for m in PROXY_QUOTE_TIME_MARKERS)):
+                if has_proxy_time_metadata(market) or has_proxy_time_metadata(bookmaker):
                     excluded['proxy_or_inferred_quote_time'] += 1
                     continue
                 value = {'bookmaker': bookmaker.get('key'), 'market': key,
                          'quoted_at': market.get('last_update'),
                          'odds': {names[x['name']]: x.get('price') for x in outcomes}}
+                if is_certified_quote_host(str(odds_meta.get('url', ''))):
+                    value['quote_time_basis'] = 'provider_last_update'
                 if key == 'totals':
                     lines = {x.get('point') for x in outcomes}
                     if len(lines) != 1:

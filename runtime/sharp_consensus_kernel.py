@@ -609,7 +609,7 @@ def predict(fixture):
         )
 
     quality = assess_market_quality(captured['h2h'], captured['primary_book'])
-    time_auth = quote_time_authenticity(fixture, audit['quote'])
+    time_auth = quote_time_authenticity(fixture, audit['quote'], require_quote_evidence=True)
     formal_eligible = bool(time_auth['authentic'])
     c1_list = res['consensus_matrix'].tolist()
     c1_sha = digest(c1_list)

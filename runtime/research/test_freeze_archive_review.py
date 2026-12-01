@@ -18,17 +18,35 @@ from runtime.research import analysis_freeze as af
 from runtime.research import freeze_archive_review as far
 
 
-def _make_fixture(match_id, comp, home, away, *, hours_ahead=4):
+def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certified_quote=True):
     now = datetime.now(timezone.utc)
-    return {
+    cutoff = (now - timedelta(minutes=2)).isoformat()
+    quoted = (now - timedelta(minutes=10)).isoformat()
+    fix = {
         'match_id': match_id,
         'competition': comp,
         'home': home,
         'away': away,
         'kickoff_at': (now + timedelta(hours=hours_ahead)).isoformat(),
-        'cutoff_at': (now - timedelta(minutes=2)).isoformat(),
+        'cutoff_at': cutoff,
         'score_basis': 'regulation_90',
     }
+    if include_certified_quote:
+        fix['total_quote'] = {
+            'verified': True,
+            'match_id': match_id,
+            'bookmaker': 'Pinnacle',
+            'market': 'asian_total',
+            'line': 2.5,
+            'over_odds': 1.92,
+            'under_odds': 1.96,
+            'quoted_at': quoted,
+            'query_time': cutoff,
+            'source_url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+            'source_sha256': 'a' * 64,
+            'quote_time_basis': 'provider_last_update',
+        }
+    return fix
 
 
 def _make_payload(
@@ -612,6 +630,92 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
                 self.assertNotRegex(sanitized, r'[A-Za-z]:[\\/]')
                 self.assertNotIn('/Users/', sanitized)
                 self.assertNotIn('C:\\Users\\', sanitized)
+
+    def test_archive_freezes_commit_retry_after_failure_advances_head_and_returns_commit_sha(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            src = tmp_path / 'src-freezes'
+            repo = tmp_path / 'data-repo'
+            repo.mkdir()
+            subprocess.run(['git', 'init'], cwd=repo, check=True, capture_output=True)
+            subprocess.run(['git', 'config', 'user.name', 'Test'], cwd=repo, check=True)
+            subprocess.run(['git', 'config', 'user.email', 'test@example.com'], cwd=repo, check=True)
+            (repo / 'README.md').write_text('init\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'README.md'], cwd=repo, check=True)
+            subprocess.run(['git', 'commit', '-m', 'init'], cwd=repo, check=True, capture_output=True)
+            initial_head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
+
+            # Pre-stage an unrelated file that must stay untouched across failed commit and retry
+            (repo / 'unrelated-pre-staged.txt').write_text('keep me staged\n', encoding='utf-8')
+            subprocess.run(['git', 'add', 'unrelated-pre-staged.txt'], cwd=repo, check=True)
+
+            fix = _make_fixture('espn:7001', 'ita.1', 'Inter', 'Milan')
+            af.save(_make_payload(comp='ita.1'), fix, stage='prematch', track='sharp-consensus-kernel', root=src)
+
+            # Step 1: Write files without committing (or simulate failed git commit via bad hook / broken config)
+            # Use a failing pre-commit hook to simulate real git commit failure AFTER files are written to disk!
+            hook_dir = repo / '.git' / 'hooks'
+            hook_dir.mkdir(parents=True, exist_ok=True)
+            hook_file = hook_dir / 'pre-commit'
+            hook_file.write_text('#!/bin/sh\nexit 1\n', encoding='utf-8')
+            import os
+            os.chmod(hook_file, 0o755)
+            # Also configure core.hooksPath explicitly so Windows git invokes it reliably
+            subprocess.run(['git', 'config', 'core.hooksPath', str(hook_dir)], cwd=repo, check=True)
+
+            # CLI must exit non-zero when --commit fails!
+            fail_cli = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / 'scripts' / 'archive_and_review.py'),
+                    'archive',
+                    '--source-root', str(src),
+                    '--data-repo', str(repo),
+                    '--commit',
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(fail_cli.returncode, 0)
+            # Target file IS now written on disk, yet HEAD has NOT advanced!
+            archived_on_disk = list((repo / far.DEFAULT_ISSUED_SUBDIR).glob('*/*.json'))
+            self.assertEqual(len(archived_on_disk), 1)
+            self.assertEqual(
+                subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip(),
+                initial_head,
+            )
+
+            # Step 2: Remove failing hook and retry exact same --commit command -> MUST advance HEAD & return commit_sha!
+            hook_file.unlink()
+            subprocess.run(['git', 'config', '--unset', 'core.hooksPath'], cwd=repo, check=True)
+            retry_cli = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / 'scripts' / 'archive_and_review.py'),
+                    'archive',
+                    '--source-root', str(src),
+                    '--data-repo', str(repo),
+                    '--commit',
+                ],
+                capture_output=True,
+                text=True,
+            )
+            self.assertEqual(retry_cli.returncode, 0, retry_cli.stderr)
+            receipt = json.loads(retry_cli.stdout)
+            self.assertEqual(receipt['copied_count'], 0)
+            self.assertEqual(receipt['skipped_existing_count'], 1)
+            self.assertIsNotNone(receipt['commit_sha'])
+            self.assertNotEqual(receipt['commit_sha'], initial_head)
+            new_head = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', 'HEAD'], text=True).strip()
+            self.assertEqual(receipt['commit_sha'], new_head)
+            committed = subprocess.check_output(
+                ['git', '-C', str(repo), 'show', '--name-only', '--format=', 'HEAD'],
+                text=True,
+            ).strip().splitlines()
+            self.assertEqual(committed, receipt['skipped_files'])
+            self.assertNotIn('unrelated-pre-staged.txt', committed)
+            status_after = subprocess.check_output(['git', '-C', str(repo), 'status', '--short'], text=True)
+            self.assertIn('A  unrelated-pre-staged.txt', status_after)
 
 
 if __name__ == '__main__':

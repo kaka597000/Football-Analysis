@@ -33,6 +33,8 @@ def _make_live_fixture(
     primary_book='Pinnacle',
     over_odds=1.92,
     under_odds=1.96,
+    source_url='https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+    quote_time_basis='provider_last_update',
 ):
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(minutes=2)).isoformat()
@@ -41,7 +43,7 @@ def _make_live_fixture(
     sha = hashlib.sha256(f'{match_id}-{primary_book}'.encode()).hexdigest()
     snaps = []
     for bk, h2h_odds, tot_odds in books:
-        snaps.append({
+        h2h_snap = {
             'match_id': match_id,
             'provider_match_id': f'evt-{match_id}',
             'bookmaker': bk,
@@ -51,11 +53,14 @@ def _make_live_fixture(
             'decimal_odds': h2h_odds,
             'quoted_at': quoted,
             'query_time': cutoff,
-            'source_url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+            'source_url': source_url,
             'source_sha256': sha,
-        })
+        }
+        if quote_time_basis is not None:
+            h2h_snap['quote_time_basis'] = quote_time_basis
+        snaps.append(h2h_snap)
         if tot_odds is not None:
-            snaps.append({
+            tot_snap = {
                 'match_id': match_id,
                 'provider_match_id': f'evt-{match_id}',
                 'bookmaker': bk,
@@ -65,9 +70,28 @@ def _make_live_fixture(
                 'decimal_odds': tot_odds,
                 'quoted_at': quoted,
                 'query_time': cutoff,
-                'source_url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+                'source_url': source_url,
                 'source_sha256': sha,
-            })
+            }
+            if quote_time_basis is not None:
+                tot_snap['quote_time_basis'] = quote_time_basis
+            snaps.append(tot_snap)
+    tq = {
+        'verified': True,
+        'match_id': match_id,
+        'provider_match_id': f'evt-{match_id}',
+        'bookmaker': primary_book,
+        'market': 'asian_total',
+        'line': line,
+        'over_odds': over_odds,
+        'under_odds': under_odds,
+        'quoted_at': quoted,
+        'query_time': cutoff,
+        'source_url': source_url,
+        'source_sha256': sha,
+    }
+    if quote_time_basis is not None:
+        tq['quote_time_basis'] = quote_time_basis
     return {
         'match_id': match_id,
         'competition': competition,
@@ -78,20 +102,7 @@ def _make_live_fixture(
         'score_basis': 'regulation_90',
         'kickoff_at': kickoff,
         'cutoff_at': cutoff,
-        'total_quote': {
-            'verified': True,
-            'match_id': match_id,
-            'provider_match_id': f'evt-{match_id}',
-            'bookmaker': primary_book,
-            'market': 'asian_total',
-            'line': line,
-            'over_odds': over_odds,
-            'under_odds': under_odds,
-            'quoted_at': quoted,
-            'query_time': cutoff,
-            'source_url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
-            'source_sha256': sha,
-        },
+        'total_quote': tq,
         'market_snapshots': snaps,
     }
 
@@ -424,6 +435,226 @@ class SingleModelReviewTests(unittest.TestCase):
         self.assertEqual(out_real['top3'], out_proxy['top3'])
         self.assertEqual(out_real['wdl'], out_proxy['wdl'])
         self.assertEqual(out_real['matrix_hash'], out_proxy['matrix_hash'])
+
+    def test_positive_host_allowlist_and_quote_time_credentials_block_bypasses(self):
+        books = [('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96})]
+        # Certified InferSports host + positive credential passes
+        infer_fix = _make_live_fixture(
+            'espn:9400', 'ita.1', 'Inter', 'Roma', books=books,
+            source_url='https://api.infersports.dev/v1/events/evt_1/odds',
+            quote_time_basis='provider_as_of',
+        )
+        self.assertTrue(run_prediction(infer_fix)['formal_kpi_eligible'])
+
+        # 1. ESPN equivalent hosts (trailing dot, uppercase, subdomain, espncdn) blocked even with positive basis
+        for bad_url in (
+            'https://site.api.espn.com./apis/site/v2/sports/soccer/ita.1/scoreboard',
+            'https://SITE.API.ESPN.COM/apis/site/v2/sports/soccer/ita.1/scoreboard',
+            'https://web.espn.com/odds',
+            'https://a.espncdn.com/soccer/odds',
+        ):
+            with self.subTest(bad_url=bad_url):
+                fix = _make_live_fixture('espn:9401', 'ita.1', 'Inter', 'Roma', books=books, source_url=bad_url)
+                out = run_prediction(fix)
+                self.assertFalse(out['formal_kpi_eligible'])
+                self.assertIn('ESPN_CAPTURE_TIME_PROXY_PROHIBITED', out['formal_kpi_ineligible_reasons'])
+
+        # 2. Non-allowlisted host blocked by positive host allowlist
+        unlisted_fix = _make_live_fixture(
+            'espn:9402', 'ita.1', 'Inter', 'Roma', books=books,
+            source_url='https://unofficial-odds-mirror.example/v4/odds',
+        )
+        out_unlisted = run_prediction(unlisted_fix)
+        self.assertFalse(out_unlisted['formal_kpi_eligible'])
+        self.assertIn('UNCERTIFIED_QUOTE_SOURCE_HOST', out_unlisted['formal_kpi_ineligible_reasons'])
+
+        # 3. Variant *time_basis* field (price_time_basis) blocked
+        variant_fix = _make_live_fixture('espn:9403', 'ita.1', 'Inter', 'Roma', books=books)
+        variant_fix['total_quote']['price_time_basis'] = 'capture_time_proxy'
+        out_variant = run_prediction(variant_fix)
+        self.assertFalse(out_variant['formal_kpi_eligible'])
+        self.assertIn('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS', out_variant['formal_kpi_ineligible_reasons'])
+
+        # 4. Completely unmarked quote (missing positive quote_time_basis) blocked even on certified host!
+        unmarked_fix = _make_live_fixture(
+            'espn:9404', 'ita.1', 'Inter', 'Roma', books=books,
+            quote_time_basis=None,
+        )
+        out_unmarked = run_prediction(unmarked_fix)
+        self.assertFalse(out_unmarked['formal_kpi_eligible'])
+        self.assertIn('MISSING_POSITIVE_QUOTE_TIME_CREDENTIAL', out_unmarked['formal_kpi_ineligible_reasons'])
+
+    def test_batch_and_selection_formal_kpi_false_cascades_to_all_children(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freeze_root = Path(tmp) / 'freezes'
+            f1 = _make_live_fixture(
+                'espn:9501', 'eng.1', 'Arsenal', 'Everton',
+                over_odds=1.92, under_odds=1.98,
+                books=[
+                    ('Pinnacle', {'home': 1.60, 'draw': 4.10, 'away': 5.80}, {'over': 1.92, 'under': 1.98}),
+                    ('Betfair Exchange', {'home': 1.62, 'draw': 4.15, 'away': 5.90}, {'over': 1.93, 'under': 1.97}),
+                ],
+            )
+            out1 = run_prediction(f1)
+            self.assertTrue(out1['formal_kpi_eligible'])
+            ref1 = save(out1, f1, stage='prematch', track=DEFAULT_TRACK, root=freeze_root)
+
+            # Top3-selection payload explicitly marks formal_kpi_eligible=False -> MUST cascade and veto child!
+            batch_fixture = {
+                'match_id': 'slate:veto-test',
+                'cutoff_at': datetime.now(timezone.utc).isoformat(),
+                'kickoff_at': f1['kickoff_at'],
+            }
+            top3_payload = {
+                'formal_kpi_eligible': False,
+                'top3': [{
+                    'rank': 1,
+                    'match_id': 'espn:9501',
+                    'primary': out1['primary'],
+                    'wdl': out1['wdl'],
+                    'total_line': out1['full_win_total']['line'],
+                    'total_direction': out1['full_win_total']['strict_full_win_direction'],
+                    'single_model_reference': ref1,
+                }],
+            }
+            save(top3_payload, batch_fixture, stage='prematch', track='top3-selection', root=freeze_root)
+
+            h, a = map(int, out1['primary'].split('-'))
+            res = [{'match_id': 'espn:9501', 'home_goals': h, 'away_goals': a, 'score_basis': 'regulation_90'}]
+            rep_t3 = review_top3_selections(freeze_root, res)
+            self.assertEqual(rep_t3['overall']['eligible_count'], 0)
+            self.assertEqual(rep_t3['overall']['top1_hits'], 0)
+            self.assertEqual(rep_t3['overall']['top3_hits'], 0)
+            self.assertEqual(rep_t3['overall']['wdl_hits'], 0)
+            self.assertEqual(rep_t3['overall']['asian_total']['win'], 0)
+            self.assertEqual(rep_t3['informal_research']['top1_hits'], 1)
+
+            # Batch-level formal_kpi_eligible=False in review_batch also vetoes all children!
+            rep_batch_veto = review_batch(freeze_root, res, batch_formal_kpi_eligible=False)
+            self.assertEqual(rep_batch_veto['overall']['eligible_count'], 0)
+            self.assertEqual(rep_batch_veto['overall']['top1_hits'], 0)
+            self.assertEqual(rep_batch_veto['informal_research']['top1_hits'], 1)
+
+    def test_observe_or_abstain_field_never_inherits_underlying_model_direction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freeze_root = Path(tmp) / 'freezes'
+            # Underlying model favors UNDER 3.0 strongly (low over odds vs under odds)
+            f1 = _make_live_fixture(
+                'espn:9601', 'ita.1', 'Lecce', 'Atalanta',
+                line=3.0, primary_book='Pinnacle', over_odds=2.35, under_odds=1.62,
+                books=[
+                    ('Pinnacle', {'home': 4.80, 'draw': 3.70, 'away': 1.75}, {'over': 2.35, 'under': 1.62}),
+                    ('Betfair Exchange', {'home': 4.90, 'draw': 3.75, 'away': 1.77}, {'over': 2.36, 'under': 1.61}),
+                ],
+            )
+            out1 = run_prediction(f1)
+            self.assertEqual(out1['full_win_total']['strict_full_win_direction'], 'under')
+            ref1 = save(out1, f1, stage='prematch', track=DEFAULT_TRACK, root=freeze_root)
+
+            # Comprehensive & TOP3 explicitly mark total_direction='观望' and wdl='abstain'!
+            comp_fixture = dict(f1, cutoff_at=datetime.now(timezone.utc).isoformat())
+            comp_payload = {
+                'primary': out1['primary'],
+                'wdl': 'abstain',
+                'total_line': 3.0,
+                'total_direction': '观望',
+                'single_model_reference': ref1,
+                'selection_evidence': {
+                    'compared_scores': [out1['primary'], '1-2', '0-1'],
+                    'zero_vs_one': {'home': {'reason': 'compact', 'counterevidence': 'counters'}},
+                    'three_plus_path': 'open transition',
+                },
+            }
+            comp_ref = save(comp_payload, comp_fixture, stage='prematch', track='comprehensive', root=freeze_root)
+            batch_fixture = {
+                'match_id': 'slate:observe-test',
+                'cutoff_at': datetime.now(timezone.utc).isoformat(),
+                'kickoff_at': f1['kickoff_at'],
+            }
+            top3_payload = {
+                'top3': [{
+                    'rank': 1,
+                    'match_id': 'espn:9601',
+                    'primary': out1['primary'],
+                    'wdl': 'abstain',
+                    'total_line': 3.0,
+                    'total_direction': '观望',
+                    'comprehensive_reference': comp_ref,
+                }],
+            }
+            save(top3_payload, batch_fixture, stage='prematch', track='top3-selection', root=freeze_root)
+
+            # FT = 0-1 (total 1 goal -> WOULD have won under 3.0 and away WDL if erroneously inherited!)
+            rep = review_top3_selections(
+                freeze_root,
+                [{'match_id': 'espn:9601', 'home_goals': 0, 'away_goals': 1, 'score_basis': 'regulation_90'}],
+            )
+            m = rep['matches'][0]
+            self.assertIsNone(m['predicted_total_direction'])
+            self.assertIsNone(m['asian_total_outcome'])
+            self.assertIsNone(m['predicted_wdl'])
+            self.assertIsNone(m['wdl_hit'])
+            ov = rep['overall']
+            # Counted in full-batch denominator (1), NOT in total/WDL effective denominators (0), ZERO hits/wins!
+            self.assertEqual(ov['settled_batch_count'], 1)
+            self.assertEqual(ov['asian_total']['evaluated_count'], 0)
+            self.assertEqual(ov['asian_total']['win'], 0)
+            self.assertEqual(ov['wdl_evaluated_count'], 0)
+            self.assertEqual(ov['wdl_hits'], 0)
+            self.assertEqual(ov['top1_evaluated_count'], 1)
+
+    def test_ambiguous_dual_references_rejected_by_both_freeze_and_review(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            freeze_root = Path(tmp) / 'freezes'
+            f1 = _make_live_fixture(
+                'espn:9701', 'esp.1', 'Espanyol', 'Getafe',
+                over_odds=2.05, under_odds=1.85,
+                books=[
+                    ('Pinnacle', {'home': 2.15, 'draw': 3.25, 'away': 3.70}, {'over': 2.05, 'under': 1.85}),
+                    ('Bet365', {'home': 2.15, 'draw': 3.20, 'away': 3.75}, {'over': 2.04, 'under': 1.86}),
+                ],
+            )
+            out1 = run_prediction(f1)
+            ref1 = save(out1, f1, stage='prematch', track=DEFAULT_TRACK, root=freeze_root)
+            comp_fixture = dict(f1, cutoff_at=datetime.now(timezone.utc).isoformat())
+            comp_payload = {
+                'primary': '2-1',
+                'wdl': '主胜',
+                'total_line': 2.5,
+                'total_direction': '大',
+                'single_model_reference': ref1,
+                'selection_evidence': {
+                    'compared_scores': ['2-1', out1['primary'], '1-0'],
+                    'three_plus_path': 'open wings',
+                    'total_reason': 'tempo',
+                },
+            }
+            comp_ref = save(comp_payload, comp_fixture, stage='prematch', track='comprehensive', root=freeze_root)
+
+            # Ambiguous TOP3 item supplying BOTH comprehensive_reference AND single_model_reference MUST fail at freeze!
+            batch_fixture = {
+                'match_id': 'slate:dual-ref',
+                'cutoff_at': datetime.now(timezone.utc).isoformat(),
+                'kickoff_at': f1['kickoff_at'],
+            }
+            ambiguous_item = {
+                'rank': 1,
+                'match_id': 'espn:9701',
+                'primary': '2-1',
+                'wdl': '主胜',
+                'total_line': 2.5,
+                'total_direction': '大',
+                'comprehensive_reference': comp_ref,
+                'single_model_reference': ref1,
+            }
+            with self.assertRaisesRegex(ValueError, 'ambiguous dual references'):
+                save({'top3': [ambiguous_item]}, batch_fixture, stage='prematch', track='top3-selection', root=freeze_root)
+
+            # Even if invoked directly through the shared resolver during review, it MUST raise the exact same error!
+            from research.analysis_freeze import verify as verify_rec
+            from research.score_distribution_audit import resolve_top3_item_references
+            with self.assertRaisesRegex(ValueError, 'ambiguous dual references'):
+                resolve_top3_item_references(ambiguous_item, verify_record=verify_rec)
 
 
 if __name__ == '__main__':

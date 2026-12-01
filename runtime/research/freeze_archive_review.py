@@ -25,11 +25,11 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 try:
-    from runtime.quote_contract import quote_time_authenticity
+    from runtime.quote_contract import has_proxy_time_metadata, quote_time_authenticity
     from runtime.research.analysis_freeze import aware, digest, reject_credentials, verify
     from runtime.storage_lock import exclusive_lock
 except ModuleNotFoundError:
-    from quote_contract import quote_time_authenticity
+    from quote_contract import has_proxy_time_metadata, quote_time_authenticity
     from research.analysis_freeze import aware, digest, reject_credentials, verify
     from storage_lock import exclusive_lock
 
@@ -52,6 +52,19 @@ FINAL_REGULATION_STATUSES = {
     'completed',
 }
 REVOKED_STATUSES = frozenset({'REVOKED', 'WITHDRAWN', 'CANCELLED'})
+ABSTAIN_MARKERS = frozenset({
+    '观望', '弃权', '不推', '不推荐', '放弃', '跳过', '无', '空', '暂不推荐',
+    'abstain', 'observe', 'pass', 'none', 'null', 'skip', 'no_bet', 'nobet',
+    'no_pick', 'nopick', 'hold', 'wait', 'watch', 'n/a', 'na', '-', '',
+})
+_WDL_MAP = {
+    'home': 'home', 'draw': 'draw', 'away': 'away',
+    '主胜': 'home', '平局': 'draw', '客胜': 'away',
+}
+_TOTAL_DIR_MAP = {
+    'over': 'over', 'under': 'under',
+    '大': 'over', '小': 'under',
+}
 
 
 def _sync_directory(path):
@@ -178,6 +191,67 @@ def _git(repo, *args):
     )
 
 
+def _is_committed_cleanly_in_head(data_repo, relpath, has_head):
+    """Return True iff relpath is committed in HEAD, matches working tree, and has clean git status."""
+    if not has_head:
+        return False
+    disk_path = Path(data_repo) / relpath
+    if not disk_path.is_file():
+        return False
+    ls_tree = subprocess.run(
+        ['git', '-C', str(data_repo), 'ls-tree', '-r', '--name-only', 'HEAD', '--', relpath],
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+    )
+    if ls_tree.returncode != 0 or not ls_tree.stdout.strip():
+        return False
+    diff_head = subprocess.run(
+        ['git', '-C', str(data_repo), 'diff', '--quiet', 'HEAD', '--', relpath],
+        capture_output=True,
+    )
+    if diff_head.returncode != 0:
+        return False
+    st = subprocess.run(
+        ['git', '-C', str(data_repo), 'status', '--porcelain', '--untracked-files=all', '--', relpath],
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+    )
+    if st.returncode != 0:
+        raise subprocess.CalledProcessError(st.returncode, st.args, st.stdout, st.stderr)
+    return not st.stdout.strip()
+
+
+def _ensure_targets_committed(data_repo, target_relpaths, commit_message):
+    """Ensure every path in target_relpaths is committed in HEAD via git commit --only.
+
+    Handles retry after a prior failed commit even when files already exist on disk
+    (idempotent skip), never touches unrelated staged files, and fails closed if any
+    target file still fails to appear cleanly in HEAD.
+    """
+    ordered = list(dict.fromkeys(target_relpaths))
+    if not ordered:
+        return None
+    has_head = subprocess.run(
+        ['git', '-C', str(data_repo), 'rev-parse', '--verify', 'HEAD'],
+        capture_output=True,
+    ).returncode == 0
+    dirty = [rel for rel in ordered if not _is_committed_cleanly_in_head(data_repo, rel, has_head)]
+    commit_sha = None
+    if dirty:
+        _git(data_repo, 'add', '--', *dirty)
+        _git(data_repo, 'commit', '--only', '-m', commit_message, '--', *dirty)
+        commit_sha = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
+        has_head = True
+    still_dirty = [rel for rel in ordered if not _is_committed_cleanly_in_head(data_repo, rel, has_head)]
+    if still_dirty:
+        raise RuntimeError(
+            f'git --commit did not leave target file(s) cleanly committed in HEAD: {", ".join(still_dirty)}'
+        )
+    return commit_sha
+
+
 def archive_freezes(
     source_root,
     data_repo,
@@ -209,7 +283,7 @@ def archive_freezes(
     dest_root = data_repo / dest_subdir
     copied = []
     skipped = []
-    staged_relpaths = []
+    target_relpaths = []
     slate_rel = None
     commit_sha = None
     pushed = False
@@ -218,6 +292,8 @@ def archive_freezes(
         for item in verified:
             rel = Path(dest_subdir) / item['scope_hash'] / item['filename']
             target = data_repo / rel
+            rel_posix = rel.as_posix()
+            target_relpaths.append(rel_posix)
             wrote = _append_only_write_bytes(
                 target,
                 item['raw_bytes'],
@@ -225,10 +301,9 @@ def archive_freezes(
                 expected_sha256=item['record'].get('record_sha256'),
             )
             if wrote:
-                copied.append(rel.as_posix())
-                staged_relpaths.append(rel.as_posix())
+                copied.append(rel_posix)
             else:
-                skipped.append(rel.as_posix())
+                skipped.append(rel_posix)
 
         if slate_summary_path is not None:
             slate_src = Path(slate_summary_path)
@@ -239,25 +314,15 @@ def archive_freezes(
             if '/' in resolved_id or '\\' in resolved_id or '..' in resolved_id:
                 raise ValueError(f'invalid slate_id: {resolved_id}')
             slate_rel = (Path(DEFAULT_SLATES_SUBDIR) / f'{resolved_id}.json').as_posix()
-            slate_wrote = _append_only_write_bytes(data_repo / slate_rel, slate_raw)
-            if slate_wrote:
-                staged_relpaths.append(slate_rel)
+            target_relpaths.append(slate_rel)
+            _append_only_write_bytes(data_repo / slate_rel, slate_raw)
 
         if commit or push:
-            if staged_relpaths:
-                _git(data_repo, 'add', '--', *staged_relpaths)
-                diff = subprocess.run(
-                    ['git', '-C', str(data_repo), 'diff', '--cached', '--quiet', '--', *staged_relpaths],
-                    capture_output=True,
-                )
-                if diff.returncode != 0:
-                    msg = commit_message or (
-                        f'Archive {len(copied)} verified WCPP freeze record(s)'
-                        + (f' and slate {slate_id or Path(slate_summary_path).stem}' if slate_rel else '')
-                    )
-                    # Commit strictly the newly archived target paths, never unrelated staged files.
-                    _git(data_repo, 'commit', '--only', '-m', msg, '--', *staged_relpaths)
-                    commit_sha = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
+            msg = commit_message or (
+                f'Archive {len(verified)} verified WCPP freeze record(s)'
+                + (f' and slate {slate_id or Path(slate_summary_path).stem}' if slate_rel else '')
+            )
+            commit_sha = _ensure_targets_committed(data_repo, target_relpaths, msg)
             if push:
                 _git(data_repo, 'push', 'origin', 'HEAD')
                 pushed = True
@@ -466,28 +531,52 @@ def _safe_rate(num, den):
     return round(num / den, 6) if den else None
 
 
-def _evaluate_formal_kpi_eligibility(rec):
-    """Strictly verify formal_kpi_eligible is True and quote timestamps are authentic."""
+def _is_abstain_value(value):
+    if value is None:
+        return True
+    if isinstance(value, str) and value.strip().casefold() in ABSTAIN_MARKERS:
+        return True
+    return False
+
+
+def _evaluate_formal_kpi_eligibility(rec, *, batch_formal_kpi_eligible=None):
+    """Strictly verify positive formal KPI credentials, certified quote hosts, and batch-level veto."""
     payload = rec.get('payload') or {}
     fixture = rec.get('fixture') or {}
     status = payload.get('status', 'UNKNOWN')
     reasons = []
     if status != 'AVAILABLE':
         reasons.append('STATUS_NOT_AVAILABLE')
+    if batch_formal_kpi_eligible is not None and batch_formal_kpi_eligible is not True:
+        reasons.append('BATCH_FORMAL_KPI_VETOED')
+    if 'formal_kpi_eligible' in rec and rec.get('formal_kpi_eligible') is not True:
+        reasons.append('EXPLICIT_FORMAL_KPI_FALSE')
     flag = payload.get('formal_kpi_eligible')
     if flag is False:
         reasons.append('EXPLICIT_FORMAL_KPI_FALSE')
     elif flag is not True:
         reasons.append('MISSING_EXPLICIT_FORMAL_KPI_TRUE')
     sel_audit = rec.get('selection_audit') or {}
-    if sel_audit.get('formal_kpi_eligible') is False:
+    if 'formal_kpi_eligible' in sel_audit and sel_audit.get('formal_kpi_eligible') is not True:
         reasons.append('SELECTION_AUDIT_FORMAL_KPI_FALSE')
+    if has_proxy_time_metadata(payload):
+        reasons.append('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS')
 
-    for src in (fixture, payload.get('input')):
-        if isinstance(src, dict):
-            auth = quote_time_authenticity(src, src.get('total_quote'))
+    sources = [src for src in (fixture, payload.get('input')) if isinstance(src, dict)]
+    if not sources:
+        reasons.append('MISSING_CERTIFIED_QUOTE_EVIDENCE')
+    else:
+        any_quote_evidence = False
+        for src in sources:
+            has_q = isinstance(src.get('total_quote'), dict) or bool(src.get('market_snapshots'))
+            if has_q:
+                any_quote_evidence = True
+            auth = quote_time_authenticity(src, src.get('total_quote'), require_quote_evidence=has_q)
             if not auth['authentic']:
                 reasons.extend(auth['reasons'])
+        if not any_quote_evidence:
+            reasons.append('MISSING_CERTIFIED_QUOTE_EVIDENCE')
+
     dedup = list(dict.fromkeys(reasons))
     return (not dedup), dedup
 
@@ -507,10 +596,15 @@ def _summarize_rows(rows, *, require_formal_kpi=True):
     settled_informal = [r for r in settled if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True]
     settled_abstained = [r for r in settled if r['status'] != 'AVAILABLE']
 
-    exact_hits = sum(1 for r in settled_eligible if r['exact_primary_hit'])
-    top3_hits = sum(1 for r in settled_eligible if r['top3_hit'])
-    cons_top3_hits = sum(1 for r in settled_eligible if r['consensus_top3_hit'])
-    wdl_hits = sum(1 for r in settled_eligible if r['wdl_hit'])
+    top1_eval = [r for r in settled_eligible if r['exact_primary_hit'] is not None]
+    top3_eval = [r for r in settled_eligible if r['top3_hit'] is not None]
+    cons_top3_eval = [r for r in settled_eligible if r['consensus_top3_hit'] is not None]
+    wdl_eval = [r for r in settled_eligible if r['wdl_hit'] is not None]
+
+    exact_hits = sum(1 for r in top1_eval if r['exact_primary_hit'] is True)
+    top3_hits = sum(1 for r in top3_eval if r['top3_hit'] is True)
+    cons_top3_hits = sum(1 for r in cons_top3_eval if r['consensus_top3_hit'] is True)
+    wdl_hits = sum(1 for r in wdl_eval if r['wdl_hit'] is True)
 
     briers = [r['wdl_brier'] for r in settled_eligible if r['wdl_brier'] is not None]
     logloss = [r['wdl_log_loss'] for r in settled_eligible if r['wdl_log_loss'] is not None]
@@ -552,19 +646,23 @@ def _summarize_rows(rows, *, require_formal_kpi=True):
         'informal_settled_count': len(settled_informal),
         'abstained_settled_count': len(settled_abstained),
         'unsettled_count': total_batch - len(settled),
+        'top1_evaluated_count': len(top1_eval),
         'top1_hits': exact_hits,
-        'top1_rate': _safe_rate(exact_hits, elig_settled_count),
+        'top1_rate': _safe_rate(exact_hits, len(top1_eval)),
         'top1_rate_full_batch': _safe_rate(exact_hits, len(settled)),
         'exact_primary_hits': exact_hits,
-        'exact_primary_rate': _safe_rate(exact_hits, elig_settled_count),
+        'exact_primary_rate': _safe_rate(exact_hits, len(top1_eval)),
         'exact_primary_rate_full_denominator': _safe_rate(exact_hits, len(settled)),
+        'top3_evaluated_count': len(top3_eval),
         'top3_hits': top3_hits,
-        'top3_rate': _safe_rate(top3_hits, elig_settled_count),
+        'top3_rate': _safe_rate(top3_hits, len(top3_eval)),
         'top3_rate_full_batch': _safe_rate(top3_hits, len(settled)),
+        'consensus_top3_evaluated_count': len(cons_top3_eval),
         'consensus_top3_hits': cons_top3_hits,
-        'consensus_top3_rate': _safe_rate(cons_top3_hits, elig_settled_count),
+        'consensus_top3_rate': _safe_rate(cons_top3_hits, len(cons_top3_eval)),
+        'wdl_evaluated_count': len(wdl_eval),
         'wdl_hits': wdl_hits,
-        'wdl_rate': _safe_rate(wdl_hits, elig_settled_count),
+        'wdl_rate': _safe_rate(wdl_hits, len(wdl_eval)),
         'wdl_rate_full_batch': _safe_rate(wdl_hits, len(settled)),
         'wdl_brier_mean': round(sum(briers) / len(briers), 6) if briers else None,
         'wdl_log_loss_mean': round(sum(logloss) / len(logloss), 6) if logloss else None,
@@ -647,6 +745,7 @@ def evaluate_records(
     track=DEFAULT_SINGLE_MODEL_TRACK,
     revision_policy='first',
     revoked_match_ids=(),
+    batch_formal_kpi_eligible=None,
 ):
     """Evaluate selected verified single-model records against 90-minute results."""
     rows = []
@@ -657,7 +756,10 @@ def evaluate_records(
         mid = rec['match_id']
         res = results_by_match_id.get(mid)
         status = payload.get('status', 'UNKNOWN')
-        formal_ok, formal_reasons = _evaluate_formal_kpi_eligibility(rec)
+        formal_ok, formal_reasons = _evaluate_formal_kpi_eligibility(
+            rec,
+            batch_formal_kpi_eligible=batch_formal_kpi_eligible,
+        )
         kpi_bucket = (
             'abstain' if status != 'AVAILABLE'
             else ('formal_kpi' if formal_ok else 'informal_research')
@@ -681,14 +783,29 @@ def evaluate_records(
         hs_level = hs_alert.get('level') if hs_alert.get('status') == 'AVAILABLE' else 'unavailable'
         up_level = up_alert.get('level') if up_alert.get('status') in ('AVAILABLE', 'NO_CLEAR_FAVORITE') else 'unavailable'
 
-        top3 = list(payload.get('decoupled_top3') or payload.get('top3') or [])
-        cons_top3 = list(payload.get('consensus_top3') or top3)
-        primary = payload.get('primary')
-        pred_wdl = payload.get('wdl')
+        raw_top3 = payload.get('decoupled_top3') if 'decoupled_top3' in payload else payload.get('top3')
+        top3 = [str(s).strip() for s in (raw_top3 or []) if not _is_abstain_value(s)]
+        raw_cons_top3 = payload.get('consensus_top3') if 'consensus_top3' in payload else top3
+        cons_top3 = [str(s).strip() for s in (raw_cons_top3 or []) if not _is_abstain_value(s)]
+
+        raw_primary = payload.get('primary')
+        primary = None if _is_abstain_value(raw_primary) else str(raw_primary).strip()
+
+        raw_wdl = payload.get('wdl')
+        pred_wdl = (
+            None if _is_abstain_value(raw_wdl)
+            else _WDL_MAP.get(str(raw_wdl).strip().casefold(), _WDL_MAP.get(str(raw_wdl).strip()))
+        )
+
         wdl_probs = payload.get('wdl_probabilities') or {}
         fwt = payload.get('full_win_total') or {}
-        total_line = fwt.get('line')
-        total_dir = fwt.get('strict_full_win_direction')
+        raw_line = fwt.get('line')
+        total_line = None if _is_abstain_value(raw_line) else raw_line
+        raw_total_dir = fwt.get('strict_full_win_direction')
+        total_dir = (
+            None if _is_abstain_value(raw_total_dir)
+            else _TOTAL_DIR_MAP.get(str(raw_total_dir).strip().casefold(), _TOTAL_DIR_MAP.get(str(raw_total_dir).strip()))
+        )
         fav_side = _extract_favorite_side(payload)
 
         row = {
@@ -751,10 +868,10 @@ def evaluate_records(
             if fav_side in ('home', 'away'):
                 row['actual_favorite_upset'] = res['wdl'] != fav_side
             if status == 'AVAILABLE':
-                row['exact_primary_hit'] = primary == res['score']
-                row['top3_hit'] = res['score'] in top3
-                row['consensus_top3_hit'] = res['score'] in cons_top3
-                row['wdl_hit'] = pred_wdl == res['wdl']
+                row['exact_primary_hit'] = (primary == res['score']) if (isinstance(primary, str) and '-' in primary) else None
+                row['top3_hit'] = (res['score'] in top3) if top3 else None
+                row['consensus_top3_hit'] = (res['score'] in cons_top3) if cons_top3 else None
+                row['wdl_hit'] = (pred_wdl == res['wdl']) if pred_wdl in ('home', 'draw', 'away') else None
                 if isinstance(wdl_probs, dict) and {'home', 'draw', 'away'}.issubset(wdl_probs):
                     p_true = max(float(wdl_probs[res['wdl']]), EPS)
                     row['wdl_log_loss'] = round(-math.log(p_true), 6)
@@ -810,6 +927,7 @@ def evaluate_freezes(
     stage='prematch',
     track=None,
     revision_policy='first',
+    batch_formal_kpi_eligible=None,
 ):
     """Evaluate verified frozen predictions against regulation-90 results with bucket breakdowns."""
     if track == 'current-test-pair':
@@ -826,6 +944,7 @@ def evaluate_freezes(
         stage=stage,
         track=track,
         revision_policy=revision_policy,
+        batch_formal_kpi_eligible=batch_formal_kpi_eligible,
     )
 
 
@@ -850,9 +969,9 @@ def render_markdown(report):
         '| --- | --- | --- |',
         f"| 场次构成（全批 / 正式有效 / 非正式研究 / 弃权） | 正式有效 `{overall['eligible_count']}/{overall['total_batch_count']}`（正式覆盖率 {_fmt_pct(overall['coverage'])}） | 全批 `{overall['total_batch_count']}`（非正式 `{overall['informal_research_count']}` / 弃权 `{overall['abstained_count']}`） |",
         f"| 结算进度（已完场 / 未完场） | 正式有效已完场 `{overall['eligible_settled_count']}` | 全批已完场 `{overall['settled_batch_count']}/{overall['total_batch_count']}`（未完场 `{overall['unsettled_count']}`） |",
-        f"| Top1 精确比分命中 | `{overall['top1_hits']}/{overall['eligible_settled_count']}`（{_fmt_pct(overall['top1_rate'])}） | `{overall['top1_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['top1_rate_full_batch'])}） |",
-        f"| Top3 三选命中 | `{overall['top3_hits']}/{overall['eligible_settled_count']}`（{_fmt_pct(overall['top3_rate'])}） | `{overall['top3_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['top3_rate_full_batch'])}） |",
-        f"| 1X2 胜平负命中 | `{overall['wdl_hits']}/{overall['eligible_settled_count']}`（{_fmt_pct(overall['wdl_rate'])}） | `{overall['wdl_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['wdl_rate_full_batch'])}） |",
+        f"| Top1 精确比分命中 | `{overall['top1_hits']}/{overall.get('top1_evaluated_count', overall['eligible_settled_count'])}`（{_fmt_pct(overall['top1_rate'])}） | `{overall['top1_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['top1_rate_full_batch'])}） |",
+        f"| Top3 三选命中 | `{overall['top3_hits']}/{overall.get('top3_evaluated_count', overall['eligible_settled_count'])}`（{_fmt_pct(overall['top3_rate'])}） | `{overall['top3_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['top3_rate_full_batch'])}） |",
+        f"| 1X2 胜平负命中 | `{overall['wdl_hits']}/{overall.get('wdl_evaluated_count', overall['eligible_settled_count'])}`（{_fmt_pct(overall['wdl_rate'])}） | `{overall['wdl_hits']}/{overall['settled_batch_count']}`（{_fmt_pct(overall['wdl_rate_full_batch'])}） |",
         f"| 亚盘大小球严格全赢 `win/(total-push)` | `{tot_all['strict_full_win']}/{tot_all['non_push_count']}`（{_fmt_pct(tot_all['strict_full_win_rate'])}；赢 `{tot_all['win']}` / 半赢 `{tot_all['half_win']}` / 走 `{tot_all['push']}` / 半输 `{tot_all['half_loss']}` / 输 `{tot_all['loss']}`） | 全批非走盘 `{tot_all['strict_full_win']}/{max(overall['settled_batch_count'] - tot_all['push'], 0)}`（{_fmt_pct(tot_all['strict_full_win_rate_full_batch'])}） |",
     ]
 
@@ -888,9 +1007,9 @@ def render_markdown(report):
             tot = stats['asian_total']
             lines.append(
                 f"| `{name}` | `{stats['total_batch_count']}/{stats['settled_batch_count']}/{stats['eligible_settled_count']}` "
-                f"| `{stats['top1_hits']}/{stats['eligible_settled_count']}` ({_fmt_pct(stats['top1_rate'])}) / `{stats['top1_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['top1_rate_full_batch'])}) "
-                f"| `{stats['top3_hits']}/{stats['eligible_settled_count']}` ({_fmt_pct(stats['top3_rate'])}) / `{stats['top3_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['top3_rate_full_batch'])}) "
-                f"| `{stats['wdl_hits']}/{stats['eligible_settled_count']}` ({_fmt_pct(stats['wdl_rate'])}) / `{stats['wdl_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['wdl_rate_full_batch'])}) "
+                f"| `{stats['top1_hits']}/{stats.get('top1_evaluated_count', stats['eligible_settled_count'])}` ({_fmt_pct(stats['top1_rate'])}) / `{stats['top1_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['top1_rate_full_batch'])}) "
+                f"| `{stats['top3_hits']}/{stats.get('top3_evaluated_count', stats['eligible_settled_count'])}` ({_fmt_pct(stats['top3_rate'])}) / `{stats['top3_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['top3_rate_full_batch'])}) "
+                f"| `{stats['wdl_hits']}/{stats.get('wdl_evaluated_count', stats['eligible_settled_count'])}` ({_fmt_pct(stats['wdl_rate'])}) / `{stats['wdl_hits']}/{stats['settled_batch_count']}` ({_fmt_pct(stats['wdl_rate_full_batch'])}) "
                 f"| `{tot['strict_full_win']}/{tot['non_push_count']}` ({_fmt_pct(tot['strict_full_win_rate'])}) "
                 f"| {_fmt_pct(obs['total_ge_4_rate'])} / {_fmt_pct(obs['margin_ge_3_rate'])} / {_fmt_pct(obs['favorite_upset_rate'])} |"
             )
@@ -902,20 +1021,27 @@ def render_markdown(report):
         '| 赛事 | 对阵 | KPI资格 | 分层 | 预警(HS/UP) | 展示预测(首选 / Top3 / 1X2 / 大小) | 实测赛果 | 命中(首选/Top3/1X2/大小) |',
         '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ])
+    def _fmt_hit(flag):
+        return '-' if flag is None else ('Y' if flag else 'N')
+
     for m in report['matches']:
-        pred_total = f"{m['predicted_total_direction']} {m['predicted_total_line']}" if m['predicted_total_line'] is not None else '-'
+        pred_total = (
+            f"{m['predicted_total_direction']} {m['predicted_total_line']}"
+            if (m['predicted_total_line'] is not None and m['predicted_total_direction'] is not None)
+            else '-'
+        )
         actual = m['actual_score'] if m['settled'] else '未完场'
         hits = (
-            f"{'Y' if m['exact_primary_hit'] else 'N'}/"
-            f"{'Y' if m['top3_hit'] else 'N'}/"
-            f"{'Y' if m['wdl_hit'] else 'N'}/"
+            f"{_fmt_hit(m['exact_primary_hit'])}/"
+            f"{_fmt_hit(m['top3_hit'])}/"
+            f"{_fmt_hit(m['wdl_hit'])}/"
             f"{m['asian_total_outcome'] or '-'}"
             if m['settled'] else '-'
         )
         lines.append(
             f"| `{m['competition']}` | {m['home']} vs {m['away']} | `{m['kpi_bucket']}` | `{m['market_quality_tier']}` "
             f"| `{m['high_scoring_alert_level']}/{m['upset_alert_level']}` "
-            f"| `{m['predicted_primary']}` / `{','.join(m['predicted_top3'])}` / `{m['predicted_wdl']}` / `{pred_total}` "
+            f"| `{m['predicted_primary'] or '-'}` / `{','.join(m['predicted_top3']) or '-'}` / `{m['predicted_wdl'] or '-'}` / `{pred_total}` "
             f"| `{actual}` | `{hits}` |"
         )
     return '\n'.join(lines) + '\n'
@@ -1005,21 +1131,12 @@ def archive_review_report(
                 skipped.append(rel)
 
         if commit or push:
-            _git(data_repo, 'add', '--', *target_rels)
-            diff = subprocess.run(
-                ['git', '-C', str(data_repo), 'diff', '--cached', '--quiet', '--', *target_rels],
-                capture_output=True,
+            ov = sanitized_report['overall']
+            msg = commit_message or (
+                f"Archive post-match review {resolved_id} "
+                f"(settled {ov.get('settled_batch_count', 0)}/{ov.get('total_batch_count', 0)})"
             )
-            if diff.returncode not in (0, 1):
-                raise subprocess.CalledProcessError(diff.returncode, diff.args, diff.stdout, diff.stderr)
-            if diff.returncode == 1:
-                ov = sanitized_report['overall']
-                msg = commit_message or (
-                    f"Archive post-match review {resolved_id} "
-                    f"(settled {ov.get('settled_batch_count', 0)}/{ov.get('total_batch_count', 0)})"
-                )
-                _git(data_repo, 'commit', '--only', '-m', msg, '--', *target_rels)
-                commit_sha = _git(data_repo, 'rev-parse', 'HEAD').stdout.strip()
+            commit_sha = _ensure_targets_committed(data_repo, target_rels, msg)
             if push:
                 _git(data_repo, 'push', 'origin', 'HEAD')
                 pushed = True
