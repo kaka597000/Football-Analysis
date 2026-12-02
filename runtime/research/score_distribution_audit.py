@@ -422,6 +422,37 @@ def validate_displayed_top3(payload):
         normalize_and_validate_top3(flat_view.get('kernel_top3'), primary=None, context='payload.kernel_top3')
 
 
+def resolve_selection_score_picks(pick, model_payload, *, comprehensive_payload=None):
+    """Read the effective displayed picks after the selection references have been verified."""
+    comp = comprehensive_payload or {}
+    for submitted in (pick, comp, model_payload):
+        validate_displayed_top3(submitted)
+    model_picks = resolve_authoritative_score_picks(model_payload)
+
+    primary = model_picks['primary'] if comprehensive_payload is None else None
+    for container in (pick, comp):
+        displayed = container.get('displayed_output') or {}
+        if 'primary' in displayed or 'primary' in container:
+            raw = displayed.get('primary', container.get('primary'))
+            primary = None if _is_top3_abstain(raw) else canonical_score(raw, context='displayed.primary')
+            break
+
+    # Model score arrays may fill the primary, but only explicit model display metadata
+    # can supply its backups when the selection and comprehensive record are silent.
+    model_display = {}
+    if comprehensive_payload is None and primary is not None:
+        model_display = {k: model_payload[k] for k in ('displayed_output', 'displayed_top3') if k in model_payload}
+    for context, container in (('TOP3 pick', pick), ('comprehensive payload', comp),
+                               ('model displayed metadata', model_display)):
+        displayed = container.get('displayed_output') or {}
+        present, raw = extract_explicit_top3(displayed, context=f'{context}.displayed_output')
+        if not present:
+            present, raw = extract_explicit_top3(container, context=context)
+        if present:
+            return primary, normalize_and_validate_top3(raw, primary=primary, context=context), model_picks
+    return primary, [], model_picks
+
+
 def _reference(reference, *, expected_track, match_id, cutoff, verify_record,
                reference_index=None, require_archived=False):
     if not isinstance(reference, dict) or not isinstance(reference.get('sha256'), str) or not reference['sha256']:
@@ -645,6 +676,8 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
     seen = set()
     ref_modes = set()
     for rank, item in enumerate(items, 1):
+        if not isinstance(item, dict) or not isinstance(item.get('match_id'), str) or not item['match_id'].strip():
+            raise ValueError('TOP3 selection requires an explicit match identity')
         validate_displayed_top3(item)
         match_id = item['match_id']
         if item.get('rank') != rank or match_id in seen:
@@ -657,6 +690,9 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
             cutoff=cutoff,
             require_single_model_inner=False,
         )
+        model_payload = (resolved['model_rec'] or {}).get('payload') or {}
+        comp_payload = resolved['comp_rec']['payload'] if resolved['comp_rec'] is not None else None
+        resolve_selection_score_picks(item, model_payload, comprehensive_payload=comp_payload)
         if resolved['mode'] == 'single_model':
             if scope != 'active_reference':
                 raise ValueError('single-model TOP3 selection requires active_reference scope')

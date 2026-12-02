@@ -20,7 +20,8 @@ for _p in (str(ROOT), str(RUNTIME)):
 from unittest.mock import patch
 
 from prediction_service import run as run_prediction
-from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, quote_time_authenticity, snapshot as build_quote_snapshot
+from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, check_quote_row_event_binding, quote_time_authenticity
+from quote_contract import snapshot as build_quote_snapshot
 from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, digest, load_verified, save
 from research.freeze_archive_review import DEFAULT_ISSUED_SUBDIR, archive_freezes
 from single_model_review import main as review_main, review_batch, review_top3_selections
@@ -139,7 +140,8 @@ def _make_live_fixture(
             }],
         })
         ev_sha = hashlib.sha256(events_payload.encode()).hexdigest()
-        evidence_map[ev_sha] = {'payload': events_payload}
+        evidence_map[ev_sha] = {'payload': events_payload, 'sha256': ev_sha,
+                                'url': 'https://api.infersports.dev/v1/events', 'captured_at': cutoff}
     else:
         raw_books = {}
         for s in snaps:
@@ -583,6 +585,51 @@ class SingleModelReviewTests(unittest.TestCase):
         self.assertFalse(out_unmarked['formal_kpi_eligible'])
         self.assertIn('MISSING_POSITIVE_QUOTE_TIME_CREDENTIAL', out_unmarked['formal_kpi_ineligible_reasons'])
 
+    def test_fixture_identity_checks_all_names_ids_and_auxiliary_provenance(self):
+        books = [('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96})]
+        fixture = _make_live_fixture('espn:9410', 'eng.1', 'Arsenal', 'Brentford', books=books)
+        positive = run_prediction(fixture)
+        self.assertTrue(positive['formal_kpi_eligible'])
+        named_ids = dict(fixture, home='espn:10', home_id='10', home_name='Arsenal',
+                         away='espn:20', away_team_id=20, away_name='Brentford')
+        self.assertTrue(run_prediction(named_ids)['formal_kpi_eligible'])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            for index, changes in enumerate(({'home': 'Unrelated City', 'home_name': 'Arsenal'},
+                                             {'home': 'Unrelated City', 'home_team': 'Arsenal'},
+                                             {'home_id': 'espn:10', 'home_team_id': 'espn:99'})):
+                other = dict(fixture, **changes)
+                binding = check_quote_row_event_binding(other, other['total_quote'])
+                self.assertEqual(binding['status'], 'MISMATCH')
+                self.assertIn('FIXTURE_TEAM_IDENTITY_CONFLICT', binding['mismatch_reasons'])
+                predicted = run_prediction(other)
+                self.assertEqual(predicted['status'], 'ABSTAIN')
+                self.assertFalse(predicted['formal_kpi_eligible'])
+                root = Path(tmp) / str(index)
+                save(positive, other, stage='prematch', track=DEFAULT_TRACK, root=root)
+                reviewed = review_batch(root, [_ft_result(fixture['match_id'], 1, 1)])
+                self.assertEqual(reviewed['overall']['eligible_count'], 0)
+
+        ids_only = dict(fixture, home='espn:10', away='espn:20')
+        board = {'leagues': [{'slug': 'eng.1'}], 'events': [{
+            'id': '9410', 'date': fixture['kickoff_at'], 'competitions': [{'competitors': [
+                {'homeAway': 'home', 'team': {'id': '10', 'displayName': 'Arsenal'}},
+                {'homeAway': 'away', 'team': {'id': '20', 'displayName': 'Brentford'}},
+            ]}],
+        }]}
+        raw = json.dumps(board)
+        sha = hashlib.sha256(raw.encode()).hexdigest()
+        proof = {'payload': raw, 'sha256': sha, 'captured_at': fixture['cutoff_at'],
+                 'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard'}
+        for malformed in ({'payload': raw}, dict(proof, sha256='0' * 64), dict(proof, url='https://example.org/scoreboard'),
+                          dict(proof, captured_at=fixture['kickoff_at']), {k: v for k, v in proof.items() if k != 'captured_at'}):
+            asserted = dict(ids_only, identity_evidence=malformed)
+            self.assertEqual(check_quote_row_event_binding(asserted, asserted['total_quote'])['status'], 'INCOMPLETE')
+            self.assertFalse(run_prediction(asserted)['formal_kpi_eligible'])
+        verified = dict(ids_only, identity_evidence=proof)
+        self.assertEqual(check_quote_row_event_binding(verified, verified['total_quote'])['status'], 'CONFIRMED')
+        self.assertTrue(run_prediction(verified)['formal_kpi_eligible'])
+
     def test_formal_quote_requires_independent_matching_raw_quote_row(self):
         books = [('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96})]
         original = _make_live_fixture('espn:9440', 'ita.1', 'Inter', 'Roma', books=books)
@@ -675,8 +722,53 @@ class SingleModelReviewTests(unittest.TestCase):
             legacy.pop('record_sha256')
             legacy['record_sha256'] = digest(legacy)
             path.write_text(json.dumps(legacy), encoding='utf-8')
-            with self.assertRaisesRegex(ValueError, 'at most three'):
-                review_top3_selections(root, [{'match_id': fixture['match_id'], 'score': '5-5'}])
+            report = review_top3_selections(root, [_ft_result(fixture['match_id'], 5, 5)])
+            self.assertEqual(report['overall']['quarantined_count'], 1)
+            self.assertEqual(report['overall']['top3_hits'], 0)
+            self.assertIn('at most three', report['quarantined_records'][0]['error'])
+
+    def test_selection_checks_inherited_primary_and_isolates_legacy_invalid_pick(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            books = [('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96})]
+            issued = []
+            truth = []
+            for rank, (mid, home, away) in enumerate((('espn:9741', 'Inter', 'Roma'), ('espn:9742', 'Lazio', 'Milan')), 1):
+                fixture = _make_live_fixture(mid, 'ita.1', home, away, books=books)
+                pred = run_prediction(fixture)
+                ref = save(pred, fixture, stage='prematch', track=DEFAULT_TRACK, root=root)
+                issued.append({'match_id': mid, 'rank': rank, 'single_model_reference': ref, 'top3': pred['top3']})
+                truth.append(_ft_result(mid, *map(int, pred['primary'].split('-'))))
+            batch = {'match_id': 'slate:legacy-scalar',
+                     'kickoff_at': (datetime.now(timezone.utc) + timedelta(hours=2)).isoformat(),
+                     'cutoff_at': datetime.now(timezone.utc).isoformat()}
+            with self.assertRaisesRegex(ValueError, 'must include primary score'):
+                save({'top3': [dict(issued[0], top3=['9-7', '9-8', '9-9']), issued[1]]},
+                     batch, stage='prematch', track='top3-selection', root=root)
+            receipt = save({'top3': issued}, batch, stage='prematch', track='top3-selection', root=root)
+
+            path = Path(receipt['path'])
+            legacy = json.loads(path.read_bytes())
+            invalid = legacy['payload']['top3'][0]
+            invalid.pop('top3')
+            invalid['displayed_top3'] = '1-1'
+            legacy.pop('record_sha256')
+            legacy['record_sha256'] = digest(legacy)
+            path.write_text(json.dumps(legacy), encoding='utf-8')
+            results = root / 'results.json'
+            results.write_text(json.dumps(truth), encoding='utf-8')
+            out = root / 'review.json'
+            for entrypoint in ([RUNTIME / 'single_model_review.py'], [ROOT / 'scripts/archive_and_review.py', 'review']):
+                run = subprocess.run([sys.executable, *map(str, entrypoint), '--freeze-root', str(root), '--mode',
+                                      'top3', '--results', str(results), '--out', str(out)], capture_output=True, text=True)
+                self.assertEqual(run.returncode, 0, run.stderr)
+                report = json.loads(out.read_bytes())
+                self.assertEqual(report['overall']['total_batch_count'], 2)
+                self.assertEqual(report['overall']['eligible_settled_count'], 1)
+                self.assertEqual(report['overall']['top1_hits'], 1)
+                self.assertEqual(report['overall']['quarantined_count'], 1)
+                self.assertEqual(report['quarantined_records'][0]['match_id'], issued[0]['match_id'])
+                self.assertIn('must be a list of scores', report['quarantined_records'][0]['error'])
 
     def test_batch_and_selection_formal_kpi_false_cascades_to_all_children(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1193,9 +1285,12 @@ class SingleModelReviewTests(unittest.TestCase):
             raw_sport_key='soccer_uefa_nations_league',
             raw_commence_time=ko_utc_plus_2m,
         )
+        alias_fx.update(home_name='Turkey', away_team='Czech Republic')
         alias_out = run_prediction(alias_fx)
         self.assertEqual(alias_out['status'], 'AVAILABLE')
         self.assertTrue(alias_out['formal_kpi_eligible'])
+        id_and_alias = dict(alias_fx, home='Turkey', home_name='Türkiye', home_id='espn:465')
+        self.assertTrue(run_prediction(id_and_alias)['formal_kpi_eligible'])
         with tempfile.TemporaryDirectory() as tmp:
             save(alias_out, alias_fx, stage='prematch', track=DEFAULT_TRACK, root=Path(tmp))
             ph, pa = map(int, alias_out['primary'].split('-'))

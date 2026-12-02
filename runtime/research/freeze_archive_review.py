@@ -15,6 +15,7 @@ import argparse
 import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
+from itertools import combinations
 import json
 import math
 import os
@@ -31,6 +32,7 @@ try:
         check_result_fixture_identity,
         has_proxy_time_metadata,
         quote_time_authenticity,
+        resolve_fixture_team_identities,
     )
     from runtime.research.analysis_freeze import aware, digest, reject_credentials, verify
     from runtime.research.score_distribution_audit import (
@@ -47,6 +49,7 @@ except ModuleNotFoundError:
         check_result_fixture_identity,
         has_proxy_time_metadata,
         quote_time_authenticity,
+        resolve_fixture_team_identities,
     )
     from research.analysis_freeze import aware, digest, reject_credentials, verify
     from research.score_distribution_audit import (
@@ -505,14 +508,14 @@ class CertifiedResultMap(dict):
     def __init__(self, *args, non_settleable=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.non_settleable = dict(non_settleable or {})
+        self._sources = {mid: [entry] for mid, entry in (*self.items(), *self.non_settleable.items())}
 
     def merge(self, other):
         """Merge another result map/dict, converting conflicting match_ids to CONFLICTING_RESULTS."""
         if isinstance(other, CertifiedResultMap):
-            for mid, res in other.items():
-                self._merge_one(mid, res)
-            for mid, diag in other.non_settleable.items():
-                self._merge_one(mid, diag)
+            for mid, sources in other._sources.items():
+                for source in sources:
+                    self._merge_one(mid, source)
         elif isinstance(other, dict):
             for mid, val in other.items():
                 if isinstance(val, dict):
@@ -522,47 +525,24 @@ class CertifiedResultMap(dict):
         return self
 
     def _merge_one(self, mid, cert):
-        if mid in self.non_settleable and self.non_settleable[mid].get('certification_status') == 'CONFLICTING_RESULTS':
+        sources = self._sources.setdefault(mid, [])
+        if cert in sources:
             return
-        if mid in self:
-            existing = self[mid]
-            if (cert.get('settleable')
-                    and _certified_result_signature(existing) == _certified_result_signature(cert)
-                    and not _result_identity_conflicts(existing, cert)):
-                merged = _merge_consistent_certified_results(existing, cert)
-                self[mid] = merged
-                return
-            self.pop(mid, None)
-            self.non_settleable[mid] = {
-                'match_id': mid,
-                'settleable': False,
-                'certification_status': 'CONFLICTING_RESULTS',
-                'reasons': ['CONFLICTING_MATCH_RESULTS'],
-                'source': cert.get('source') or existing.get('source'),
-                'status': cert.get('status'),
-                'score_basis': None,
-                'regulation_90_evidence': None,
-            }
-            return
-        if mid in self.non_settleable:
-            existing_diag = self.non_settleable[mid]
-            if not cert.get('settleable') and existing_diag.get('certification_status') == cert.get('certification_status'):
-                return
-            self.non_settleable[mid] = {
-                'match_id': mid,
-                'settleable': False,
-                'certification_status': 'CONFLICTING_RESULTS',
-                'reasons': ['CONFLICTING_MATCH_RESULTS'],
-                'source': cert.get('source') or existing_diag.get('source'),
-                'status': cert.get('status'),
-                'score_basis': None,
-                'regulation_90_evidence': None,
-            }
-            return
-        if cert.get('settleable'):
-            self[mid] = cert
+        sources.append(cert)
+        combined = _combine_result_sources(mid, sources)
+        if combined['settleable']:
+            self.non_settleable.pop(mid, None)
+            self[mid] = combined
         else:
-            self.non_settleable[mid] = cert
+            self.pop(mid, None)
+            self.non_settleable[mid] = combined
+
+    def certify_for_fixture(self, mid, fixture):
+        sources = self._sources.get(mid)
+        if not sources:
+            return None
+        checked = [certify_result(source, expected_fixture=fixture) for source in sources]
+        return _combine_result_sources(mid, checked, fixture=fixture)
 
 
 def _certified_result_signature(res):
@@ -574,26 +554,40 @@ def _certified_result_signature(res):
     )
 
 
-def _norm_text(value):
-    return value.strip().casefold() if isinstance(value, str) and value.strip() else None
+def _combine_result_sources(mid, sources, *, fixture=None):
+    if len(sources) == 1:
+        return sources[0]
+    ordered = sorted(sources, key=lambda row: json.dumps(row, sort_keys=True, ensure_ascii=False, default=str))
+    seed = ordered[0]
+    reasons = {reason for row in ordered for reason in row.get('reasons') or []}
+    if not any(row['settleable'] for row in ordered):
+        if len({row['certification_status'] for row in ordered}) == 1:
+            return dict(seed, reasons=sorted(reasons))
+    elif all(row['settleable'] for row in ordered):
+        for left, right in combinations(ordered, 2):
+            expected = right if fixture is None else dict(right, cutoff_at=fixture.get('cutoff_at'))
+            if fixture is not None and not (right.get('competition') or right.get('cohort')):
+                expected['competition'] = fixture.get('competition') or fixture.get('cohort')
+            reasons.update(check_result_fixture_identity(left, expected))
+        if not reasons and len({_certified_result_signature(row) for row in ordered}) == 1:
+            for incoming in ordered[1:]:
+                seed = _merge_consistent_certified_results(seed, incoming)
+            return seed
+    return {
+        'match_id': mid,
+        'settleable': False,
+        'certification_status': 'CONFLICTING_RESULTS',
+        'reasons': ['CONFLICTING_MATCH_RESULTS', *sorted(reasons - {'CONFLICTING_MATCH_RESULTS'})],
+        'source': seed.get('source'),
+        'status': seed.get('status'),
+        'score_basis': None,
+        'regulation_90_evidence': None,
+    }
 
 
-def _result_identity_conflicts(left, right):
-    """Return True if two certified results carry contradictory match identity metadata."""
-    for key in ('home', 'away', 'competition'):
-        lv = _norm_text(left.get(key))
-        rv = _norm_text(right.get(key))
-        if lv and rv and lv != rv:
-            return True
-    l_ko = left.get('kickoff_at')
-    r_ko = right.get('kickoff_at')
-    if l_ko and r_ko:
-        try:
-            if abs(aware(l_ko) - aware(r_ko)) > timedelta(minutes=15):
-                return True
-        except (TypeError, ValueError):
-            return True
-    return False
+RESULT_IDENTITY_FIELDS = ('competition', 'cohort', 'stage', 'kickoff_at', 'group', 'group_id', 'competition_group',
+                          'home', 'home_name', 'home_team', 'home_id', 'home_team_id',
+                          'away', 'away_name', 'away_team', 'away_id', 'away_team_id', 'shootout_score')
 
 
 def _merge_consistent_certified_results(existing, incoming):
@@ -602,8 +596,7 @@ def _merge_consistent_certified_results(existing, incoming):
         return existing
     merged = copy.deepcopy(existing)
     # Preserve identity fields present on either source.
-    for key in ('competition', 'cohort', 'stage', 'home', 'away', 'kickoff_at',
-                'home_team_id', 'away_team_id', 'shootout_score'):
+    for key in RESULT_IDENTITY_FIELDS:
         if merged.get(key) is None and incoming.get(key) is not None:
             merged[key] = copy.deepcopy(incoming[key])
     # Preserve corroborating evidence when certification method or source differs.
@@ -621,31 +614,13 @@ def _merge_consistent_certified_results(existing, incoming):
 
 
 def _extract_result_identity_fields(entry):
-    """Normalize and retain fixture identity fields from all alias keys on a result entry."""
-    identity = {}
-    conflicts = []
-    for canonical, aliases in (
-        ('home', ('home', 'home_team', 'home_name')),
-        ('away', ('away', 'away_team', 'away_name')),
-    ):
-        found = []
-        found_norm = set()
-        for k in aliases:
-            v = entry.get(k)
-            if isinstance(v, str) and v.strip():
-                cleaned = v.strip()
-                norm = cleaned.casefold()
-                if norm not in found_norm:
-                    found_norm.add(norm)
-                    found.append(cleaned)
-        if len(found) > 1:
-            conflicts.append('RESULT_INTERNAL_IDENTITY_CONFLICT')
-        if found:
-            identity[canonical] = found[0]
-    for opt in ('competition', 'cohort', 'stage', 'kickoff_at', 'home_team_id', 'away_team_id', 'shootout_score'):
-        val = entry.get(opt)
-        if val is not None:
-            identity[opt] = val
+    """Keep contradictory claims visible so a second certification can check them again."""
+    identity = {key: copy.deepcopy(entry[key]) for key in RESULT_IDENTITY_FIELDS if entry.get(key) is not None}
+    sides = resolve_fixture_team_identities(entry)
+    conflicts = ['RESULT_INTERNAL_IDENTITY_CONFLICT'] if any(side['identity_conflict'] for side in sides.values()) else []
+    for side, claims in sides.items():
+        if claims['name'] is not None:
+            identity.setdefault(side, claims['name'])
     return identity, conflicts
 
 
@@ -667,40 +642,18 @@ def _preserve_raw_evidence_fields(target, entry, *, include_raw_score=False):
                     break
 
 
-def _parse_int_score_pair(
-    entry,
-    *,
-    score_keys=('score', 'ft_score', 'raw_score'),
-    home_key='home_goals',
-    away_key='away_goals',
-    prefer_score_keys=False,
-):
-    def _from_strings():
-        for sk in score_keys:
-            raw_score = entry.get(sk)
-            if isinstance(raw_score, str) and '-' in raw_score:
-                parts = raw_score.strip().split('-', 1)
-                if parts[0].strip().isdigit() and parts[1].strip().isdigit():
-                    return int(parts[0].strip()), int(parts[1].strip())
-        return None, None
-
-    def _from_ints():
-        for hk, ak in ((home_key, away_key), ('raw_home_goals', 'raw_away_goals')):
-            hg = entry.get(hk)
-            ag = entry.get(ak)
-            if type(hg) is int and type(ag) is int and hg >= 0 and ag >= 0:
-                return hg, ag
-        return None, None
-
-    if prefer_score_keys:
-        hg, ag = _from_strings()
-        if hg is not None and ag is not None:
+def _parse_int_score_pair(entry):
+    for home, away in (('home_goals', 'away_goals'), ('raw_home_goals', 'raw_away_goals')):
+        hg, ag = entry.get(home), entry.get(away)
+        if type(hg) is int and type(ag) is int and hg >= 0 and ag >= 0:
             return hg, ag
-        return _from_ints()
-    hg, ag = _from_ints()
-    if hg is not None and ag is not None:
-        return hg, ag
-    return _from_strings()
+    for key in ('score', 'ft_score', 'raw_score'):
+        score = entry.get(key)
+        if isinstance(score, str) and '-' in score:
+            home, away = (part.strip() for part in score.split('-', 1))
+            if home.isdecimal() and away.isdecimal():
+                return int(home), int(away)
+    return None, None
 
 
 def _has_valid_result_source(entry):
@@ -869,6 +822,25 @@ def _external_evidence_conflicts(entry, verified_h, verified_a):
     return False
 
 
+def _final_score_for_reg90_extraction(entry, basis):
+    if entry.get('final_score') is not None:
+        return _parse_int_score_pair({'score': entry['final_score']})
+    # A regulation-90 claim describes score/home_goals/away_goals, including our own
+    # certified output. Independent period/event evidence is still required below.
+    if basis == 'regulation_90':
+        return None, None
+    return _parse_int_score_pair(entry)
+
+
+def _reported_reg90_conflicts(entry, basis, verified_h, verified_a):
+    if _external_evidence_conflicts(entry, verified_h, verified_a):
+        return True
+    if basis != 'regulation_90':
+        return False
+    reported = _parse_int_score_pair(entry)
+    return reported != (None, None) and reported != (verified_h, verified_a)
+
+
 def certify_result(entry, *, expected_fixture=None):
     """Unified 90-minute regulation-time result certification shared by all result & review entrypoints.
 
@@ -959,17 +931,13 @@ def certify_result(entry, *, expected_fixture=None):
     # Case A: Extra-time / Penalty shootout result (always re-verified from raw period/event proof)
     is_aet_pen = status_norm in AET_PEN_STATUSES or orig_norm in AET_PEN_STATUSES
     if is_aet_pen:
-        final_hg, final_ag = _parse_int_score_pair(
-            entry,
-            score_keys=('final_score', 'score', 'ft_score', 'raw_score'),
-            prefer_score_keys=entry.get('final_score') is not None,
-        )
+        final_hg, final_ag = _final_score_for_reg90_extraction(entry, basis_norm)
         reg_h, reg_a, evidence = _extract_reg90_from_evidence(entry, final_hg=final_hg, final_ag=final_ag)
         if isinstance(evidence, dict) and evidence.get('conflict'):
             return _non_settleable('CONFLICTING_RESULTS', [evidence['reason']], basis_val=None)
         if reg_h is None or reg_a is None or evidence is None:
             return _non_settleable('AET_OR_PEN_MISSING_REG90_PROOF', ['AET_OR_PEN_MISSING_REG90_PROOF', *missing_reasons])
-        if _external_evidence_conflicts(entry, reg_h, reg_a):
+        if _reported_reg90_conflicts(entry, basis_norm, reg_h, reg_a):
             return _non_settleable('CONFLICTING_RESULTS', ['CONFLICTING_REGULATION_90_EVIDENCE'], basis_val=None)
         if missing_reasons:
             return _non_settleable('INSUFFICIENT_RESULT_EVIDENCE', missing_reasons)
@@ -999,16 +967,12 @@ def certify_result(entry, *, expected_fixture=None):
 
     # Case B: Generic final status (e.g. 'final'/'completed') cannot prove 90-minute regular time alone
     if status_norm in GENERIC_FINAL_STATUSES:
-        final_hg, final_ag = _parse_int_score_pair(
-            entry,
-            score_keys=('final_score', 'score', 'ft_score', 'raw_score'),
-            prefer_score_keys=entry.get('final_score') is not None,
-        )
+        final_hg, final_ag = _final_score_for_reg90_extraction(entry, basis_norm)
         reg_h, reg_a, evidence = _extract_reg90_from_evidence(entry, final_hg=final_hg, final_ag=final_ag)
         if isinstance(evidence, dict) and evidence.get('conflict'):
             return _non_settleable('CONFLICTING_RESULTS', [evidence['reason']], basis_val=None)
         if reg_h is not None and reg_a is not None and evidence is not None and evidence.get('method') != 'regulation_ft':
-            if _external_evidence_conflicts(entry, reg_h, reg_a):
+            if _reported_reg90_conflicts(entry, basis_norm, reg_h, reg_a):
                 return _non_settleable('CONFLICTING_RESULTS', ['CONFLICTING_REGULATION_90_EVIDENCE'], basis_val=None)
             if missing_reasons:
                 return _non_settleable('INSUFFICIENT_RESULT_EVIDENCE', missing_reasons)
@@ -1198,7 +1162,7 @@ def fetch_espn_results(records, *, timeout=15):
     comp_by_mid = {}
     for item in records:
         rec = item['record'] if isinstance(item, dict) and 'record' in item else item
-        if not isinstance(rec, dict):
+        if not isinstance(rec, dict) or rec.get('display_contract_error'):
             continue
         mid = rec.get('match_id', '')
         if not isinstance(mid, str) or not mid.startswith('espn:'):
@@ -1596,7 +1560,7 @@ def evaluate_records(
 ):
     """Evaluate selected verified single-model records against 90-minute results."""
     veto_all, vetoed_ids = _batch_manifest_vetoes(freeze_root if track != 'top3-selection' else None)
-    non_settleable_map = results_by_match_id.non_settleable if isinstance(results_by_match_id, CertifiedResultMap) else {}
+    certified_map = isinstance(results_by_match_id, CertifiedResultMap)
     rows = []
     quarantined_records = []
     for rec in selected_records:
@@ -1604,21 +1568,23 @@ def evaluate_records(
         fixture = rec.get('fixture') or {}
         payload = rec.get('payload') or {}
         mid = rec['match_id']
-        display_contract_error = None
+        display_contract_error = rec.get('display_contract_error')
+        score_picks = {'primary': None, 'top3': [], 'consensus_top3': []}
         try:
-            validate_displayed_top3(payload)
-            score_picks = resolve_authoritative_score_picks(payload)
+            if display_contract_error is None:
+                validate_displayed_top3(payload)
+                score_picks = resolve_authoritative_score_picks(payload)
         except ValueError as exc:
             display_contract_error = str(exc)
-            score_picks = {'primary': None, 'top3': [], 'consensus_top3': []}
-        raw_res = results_by_match_id.get(mid) if isinstance(results_by_match_id, dict) else None
-        if raw_res is None and mid in non_settleable_map:
-            raw_res = non_settleable_map[mid]
-        if raw_res is not None:
-            entry_for_cert = dict(raw_res) if isinstance(raw_res, dict) else raw_res
-            if isinstance(entry_for_cert, dict):
-                entry_for_cert.setdefault('match_id', mid)
-            cert_res = certify_result(entry_for_cert, expected_fixture=fixture)
+        cert_res = None
+        if certified_map:
+            cert_res = results_by_match_id.certify_for_fixture(mid, fixture)
+        elif isinstance(results_by_match_id, dict) and mid in results_by_match_id:
+            raw_res = results_by_match_id[mid]
+            if isinstance(raw_res, dict):
+                raw_res = {'match_id': mid, **raw_res}
+            cert_res = certify_result(raw_res, expected_fixture=fixture)
+        if cert_res is not None:
             res = cert_res if cert_res.get('settleable') else None
             result_status = cert_res['certification_status']
             result_reasons = list(cert_res.get('reasons') or [])

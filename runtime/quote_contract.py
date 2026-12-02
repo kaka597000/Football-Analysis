@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
 from urllib.parse import parse_qsl, urlparse
 
 FIELDS = {
@@ -292,55 +293,88 @@ def _extract_nations_grade(fixture):
     return None
 
 
-def _resolve_espn_board_sides(board, match_id):
+def _resolve_espn_board_sides(board, fixture):
+    match_id = fixture.get('match_id')
     if not isinstance(board, dict) or not isinstance(match_id, str):
         return {}
     ev_id = _strip_espn_prefix(match_id)
     if not ev_id:
         return {}
-    for event in board.get('events') or []:
-        if not isinstance(event, dict) or str(event.get('id', '')).strip() != ev_id:
+    events = [event for event in board.get('events') or []
+              if isinstance(event, dict) and str(event.get('id', '')).strip() == ev_id]
+    if len(events) != 1:
+        return {}
+    event = events[0]
+    try:
+        if abs(aware(event.get('date')) - aware(fixture.get('kickoff_at'))) > KICKOFF_TIME_TOLERANCE:
+            return {}
+    except (TypeError, ValueError):
+        return {}
+    comps = event.get('competitions') or []
+    if not comps or not isinstance(comps[0], dict):
+        return {}
+    sides = {}
+    for comp in comps[0].get('competitors') or []:
+        if not isinstance(comp, dict):
             continue
-        comps = event.get('competitions') or []
-        if not comps or not isinstance(comps[0], dict):
-            continue
-        sides = {}
-        for comp in comps[0].get('competitors') or []:
-            ha = comp.get('homeAway')
-            team = comp.get('team') or {}
-            if ha in ('home', 'away') and isinstance(team, dict):
-                tid = str(team.get('id', '')).strip() or None
-                tname = team.get('displayName') or team.get('name')
-                if isinstance(tname, str) and tname.strip():
-                    sides[ha] = {'id': tid, 'name': tname.strip()}
-        if set(sides) == {'home', 'away'}:
-            return sides
-    return {}
+        ha = comp.get('homeAway')
+        team = comp.get('team') or {}
+        if ha in ('home', 'away') and isinstance(team, dict):
+            if ha in sides:
+                return {}
+            tid = str(team.get('id') or '').strip()
+            tname = team.get('displayName') or team.get('name')
+            if tid and isinstance(tname, str) and tname.strip():
+                sides[ha] = {'id': tid, 'name': tname.strip()}
+    return sides if set(sides) == {'home', 'away'} else {}
 
 
-def resolve_fixture_team_identities(fixture, *, identity_board=None):
-    """Extract directional (home, away) team IDs and display names from fixture & optional board."""
-    board_sides = _resolve_espn_board_sides(identity_board, fixture.get('match_id'))
+def _team_id(value, namespace, *, explicit=False):
+    if type(value) is int and explicit:
+        value = str(value)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    label, sep, token = value.strip().partition(':')
+    if sep and (explicit or label.casefold() in ('espn', namespace)):
+        return (label.casefold(), token.strip()) if token.strip() else None
+    if explicit:
+        return namespace, label
+    return None
+
+
+def resolve_fixture_team_identities(fixture, *, identity_board=None, provider=None):
+    """Check all directional name and same-namespace ID claims before selecting a display name."""
+    board_sides = _resolve_espn_board_sides(identity_board, fixture)
+    namespace = str(fixture.get('match_id') or '').partition(':')[0].casefold() or 'espn'
+    competition, cutoff = _base_competition_code(fixture), fixture.get('cutoff_at')
     resolved = {}
     for side in ('home', 'away'):
-        raw_val = fixture.get(side)
-        explicit_id = fixture.get(f'{side}_id')
-        explicit_name = fixture.get(f'{side}_name') or fixture.get(f'{side}_team')
-        tid = _strip_espn_prefix(explicit_id) if isinstance(explicit_id, str) else None
-        tname = explicit_name.strip() if isinstance(explicit_name, str) and explicit_name.strip() else None
-        if isinstance(raw_val, str) and raw_val.strip():
-            if _is_espn_id_token(raw_val):
-                tid = tid or _strip_espn_prefix(raw_val)
-            else:
-                tname = tname or raw_val.strip()
-        board_team = board_sides.get(side)
+        names = []
+        ids = {}
+        id_conflict = False
+        for key in (side, f'{side}_name', f'{side}_team', f'{side}_id', f'{side}_team_id'):
+            value = fixture.get(key)
+            explicit = key.endswith('_id')
+            identity = _team_id(value, namespace, explicit=explicit)
+            if identity is not None:
+                ns, claimed = identity
+                id_conflict |= ids.setdefault(ns, claimed) != claimed
+            elif not explicit and isinstance(value, str) and value.strip():
+                names.append(value.strip())
+        board_team = board_sides.get(side) or {}
+        board_id = board_team.get('id')
+        board_conflict = board_id is not None and ids.setdefault('espn', board_id) != board_id
         if board_team:
-            if tid and board_team.get('id') and tid != board_team['id']:
-                resolved[side] = {'id': tid, 'name': tname, 'board_id_conflict': True}
-                continue
-            tid = tid or board_team.get('id')
-            tname = tname or board_team.get('name')
-        resolved[side] = {'id': tid, 'name': tname, 'board_id_conflict': False}
+            names.append(board_team['name'])
+        name = names[0] if names else None
+        target = {'id': ids.get('espn'), 'name': name}
+        alias_scope = {'competition': competition, 'provider': provider, 'cutoff': cutoff}
+        name_conflict = any(
+            not team_identity_matches(target, other, **alias_scope)
+            for other in names[1:]
+        )
+        resolved[side] = dict(target, ids=ids, identity_conflict=id_conflict or name_conflict,
+                              board_id_conflict=board_conflict)
     return resolved
 
 
@@ -397,7 +431,7 @@ def team_identity_matches(target_team, raw_name, *, competition=None, provider=N
         if t_id:
             if r_id != str(t_id).strip():
                 continue
-            if isinstance(t_name, str) and t_name.strip() and t_name.strip().casefold() != espn_norm:
+            if isinstance(t_name, str) and t_name.strip() and t_name.strip().casefold() not in (espn_norm, prov_norm):
                 continue
             if raw_norm in (prov_norm, espn_norm):
                 return True
@@ -424,18 +458,13 @@ def _stage_conflict(fixture_stage, raw_stage):
     return f_norm != r_norm
 
 
-def _extract_result_side_name(result_entry, keys):
-    found = []
-    seen = set()
-    for key in keys:
-        val = result_entry.get(key)
-        if isinstance(val, str) and val.strip():
-            cleaned = val.strip()
-            norm = cleaned.casefold()
-            if norm not in seen:
-                seen.add(norm)
-                found.append(cleaned)
-    return (found[0] if found else None), (len(found) > 1)
+def _group_conflict(expected, result):
+    for key in ('group', 'group_id', 'competition_group'):
+        left, right = expected.get(key), result.get(key)
+        if left is not None and right is not None and str(left).strip().casefold() != str(right).strip().casefold():
+            return True
+    left, right = _extract_nations_grade(expected), _extract_nations_grade(result)
+    return left is not None and right is not None and left != right
 
 
 def check_result_fixture_identity(result_entry, expected_fixture, *, kickoff_tolerance=KICKOFF_TIME_TOLERANCE):
@@ -453,6 +482,8 @@ def check_result_fixture_identity(result_entry, expected_fixture, *, kickoff_tol
         reasons.append('RESULT_COMPETITION_MISMATCH')
     if _stage_conflict(expected_fixture.get('stage'), result_entry.get('stage')):
         reasons.append('RESULT_STAGE_MISMATCH')
+    if _group_conflict(expected_fixture, result_entry):
+        reasons.append('RESULT_GROUP_MISMATCH')
     exp_ko = expected_fixture.get('kickoff_at')
     res_ko = result_entry.get('kickoff_at')
     if exp_ko and res_ko:
@@ -462,21 +493,22 @@ def check_result_fixture_identity(result_entry, expected_fixture, *, kickoff_tol
         except (TypeError, ValueError):
             reasons.append('RESULT_KICKOFF_INVALID')
     exp_teams = resolve_fixture_team_identities(expected_fixture)
-    res_home, home_conflict = _extract_result_side_name(result_entry, ('home', 'home_team', 'home_name'))
-    res_away, away_conflict = _extract_result_side_name(result_entry, ('away', 'away_team', 'away_name'))
-    if home_conflict or away_conflict:
+    res_teams = resolve_fixture_team_identities(result_entry)
+    if any(team['identity_conflict'] for team in exp_teams.values()):
+        reasons.append('RESULT_FIXTURE_TEAM_IDENTITY_CONFLICT')
+    if any(team['identity_conflict'] for team in res_teams.values()):
         reasons.append('RESULT_INTERNAL_IDENTITY_CONFLICT')
-    if res_home and res_away:
-        if exp_teams['home'].get('name') and exp_teams['away'].get('name'):
-            cutoff = expected_fixture.get('cutoff_at')
-            h_ok = team_identity_matches(exp_teams['home'], res_home, competition=exp_comp, cutoff=cutoff)
-            a_ok = team_identity_matches(exp_teams['away'], res_away, competition=exp_comp, cutoff=cutoff)
-            if not (h_ok and a_ok):
-                if (team_identity_matches(exp_teams['home'], res_away, competition=exp_comp, cutoff=cutoff)
-                        and team_identity_matches(exp_teams['away'], res_home, competition=exp_comp, cutoff=cutoff)):
-                    reasons.append('RESULT_TEAMS_SWAPPED')
-                else:
-                    reasons.append('RESULT_TEAM_MISMATCH')
+    if any(exp_teams[side]['ids'][ns] != res_teams[side]['ids'][ns]
+           for side in ('home', 'away') for ns in exp_teams[side]['ids'].keys() & res_teams[side]['ids'].keys()):
+        reasons.append('RESULT_TEAM_ID_MISMATCH')
+    compare = {'competition': exp_comp, 'cutoff': expected_fixture.get('cutoff_at')}
+    mismatched = any(exp_teams[side]['name'] and res_teams[side]['name']
+                     and not team_identity_matches(exp_teams[side], res_teams[side]['name'], **compare)
+                     for side in ('home', 'away'))
+    if mismatched:
+        swapped = (team_identity_matches(exp_teams['home'], res_teams['away']['name'], **compare)
+                   and team_identity_matches(exp_teams['away'], res_teams['home']['name'], **compare))
+        reasons.append('RESULT_TEAMS_SWAPPED' if swapped else 'RESULT_TEAM_MISMATCH')
     return reasons
 
 
@@ -771,31 +803,14 @@ def _extract_team_name(raw_team):
 
 
 def _collect_auxiliary_evidence(fixture, item, retained, *, evidence_root=None):
-    """Load any retained ESPN scoreboard or provider event payloads attached alongside quotes."""
+    """Load only checksum-bound and pre-cutoff identity captures from the collection endpoints."""
     identity_board = None
     extra_events = []
     seen_ids = set()
-
-    def _load_entry(entry, expected_sha=None):
-        if not isinstance(entry, dict):
-            return None
-        sha = expected_sha or entry.get('sha256')
-        if 'payload' in entry:
-            if sha:
-                return _retained_quote_response(entry, sha)
-            payload = entry['payload']
-            return json.loads(payload) if isinstance(payload, str) else payload
-        if 'file' in entry:
-            rel = Path(entry['file'])
-            path = (Path(evidence_root) / rel).resolve() if evidence_root and not rel.is_absolute() else rel
-            if path.is_file():
-                raw = path.read_bytes()
-                if sha and hashlib.sha256(raw).hexdigest() != sha:
-                    raise ValueError('auxiliary evidence checksum mismatch')
-                parsed = json.loads(raw)
-                safe_content(parsed, allow_business_key=True)
-                return parsed
-        return None
+    try:
+        cutoff = aware(fixture.get('cutoff_at'))
+    except (TypeError, ValueError):
+        return None, []
 
     candidate_sources = []
     for container in (item, fixture):
@@ -810,19 +825,45 @@ def _collect_auxiliary_evidence(fixture, item, retained, *, evidence_root=None):
             candidate_sources.append((sha, val))
 
     for sha, entry in candidate_sources:
-        marker = (sha, id(entry))
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha):
+            continue
+        marker = id(entry)
         if marker in seen_ids:
             continue
         seen_ids.add(marker)
         try:
-            parsed = _load_entry(entry, expected_sha=sha)
+            url = entry['url']
+            public_url(url)
+            endpoint = urlparse(url)
+            host = normalize_host(url)
+            capture = aware(entry.get('captured_at') or entry.get('query_time'))
+            if capture > cutoff or ('query_time' in entry and aware(entry['query_time']) != capture):
+                continue
+            comp = _base_competition_code(fixture)
+            is_board = (host == 'site.api.espn.com' and comp is not None
+                        and endpoint.path.rstrip('/') == f'/apis/site/v2/sports/soccer/{comp}/scoreboard')
+            is_infer_event = (host == 'api.infersports.dev'
+                              and bool(re.fullmatch(r'/v1/events(?:/evt_[A-Za-z0-9]+)?/?', endpoint.path)))
+            if not (is_board or is_infer_event):
+                continue
+            proof = entry
+            if 'payload' not in proof:
+                if evidence_root is None:
+                    continue
+                root = Path(evidence_root).resolve()
+                rel = Path(proof['file'])
+                path = (root / rel).resolve()
+                if rel.is_absolute() or not path.is_relative_to(root):
+                    continue
+                proof = dict(proof, file=str(path))
+            parsed = _retained_quote_response(proof, sha)
         except (OSError, ValueError, TypeError, KeyError):
             continue
         if not isinstance(parsed, dict):
             continue
-        if isinstance(parsed.get('events'), list) and identity_board is None:
+        if is_board and _resolve_espn_board_sides(parsed, fixture) and identity_board is None:
             identity_board = parsed
-        if isinstance(parsed.get('data'), list) or parsed.get('sport') == 'football' or 'scheduled_at' in parsed:
+        if is_infer_event:
             extra_events.append(parsed)
     return identity_board, extra_events
 
@@ -947,9 +988,11 @@ def verify_raw_event_binding(
                 except (TypeError, ValueError):
                     mismatch.append('ALIAS_REVIEW_AFTER_CUTOFF')
 
-    target_teams = resolve_fixture_team_identities(fixture, identity_board=identity_board)
+    target_teams = resolve_fixture_team_identities(fixture, identity_board=identity_board, provider=provider_name)
     if target_teams['home'].get('board_id_conflict') or target_teams['away'].get('board_id_conflict'):
         mismatch.append('FIXTURE_IDENTITY_BOARD_CONFLICT')
+    if any(team['identity_conflict'] for team in target_teams.values()):
+        mismatch.append('FIXTURE_TEAM_IDENTITY_CONFLICT')
 
     raw_home = _extract_team_name(raw_event.get('home_team'))
     raw_away = _extract_team_name(raw_event.get('away_team'))

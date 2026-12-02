@@ -34,47 +34,39 @@ try:
     from runtime.research.freeze_archive_review import (
         ABSTAIN_MARKERS,
         CertifiedResultMap,
-        _canonical_score,
         _select_records,
         archive_review_report,
         certify_result,
         collect_certified_results,
         evaluate_freezes,
         evaluate_records,
-        extract_explicit_top3,
         fetch_espn_results,
         iter_freeze_records,
         load_results,
-        normalize_and_validate_top3,
         normalize_result,
         render_markdown,
-        resolve_authoritative_score_picks,
         settle_asian_total,
     )
-    from runtime.research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
+    from runtime.research.score_distribution_audit import resolve_selection_score_picks, resolve_top3_item_references
 except ModuleNotFoundError:
     from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, aware, verify
     from research.freeze_archive_review import (
         ABSTAIN_MARKERS,
         CertifiedResultMap,
-        _canonical_score,
         _select_records,
         archive_review_report,
         certify_result,
         collect_certified_results,
         evaluate_freezes,
         evaluate_records,
-        extract_explicit_top3,
         fetch_espn_results,
         iter_freeze_records,
         load_results,
-        normalize_and_validate_top3,
         normalize_result,
         render_markdown,
-        resolve_authoritative_score_picks,
         settle_asian_total,
     )
-    from research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
+    from research.score_distribution_audit import resolve_selection_score_picks, resolve_top3_item_references
 
 VERSION = 'WCPP-SINGLE-MODEL-REVIEW-1'
 WDL_ALIASES = {
@@ -107,7 +99,7 @@ def _normalize_total_dir(value):
 
 def _normalize_results_input(results):
     if isinstance(results, CertifiedResultMap):
-        return CertifiedResultMap(results, non_settleable=results.non_settleable)
+        return results
     if isinstance(results, (str, Path)):
         return load_results(results)
     if isinstance(results, list):
@@ -144,39 +136,6 @@ def _has_explicit_formal_veto(obj):
     return isinstance(obj, dict) and 'formal_kpi_eligible' in obj and obj.get('formal_kpi_eligible') is not True
 
 
-def _extract_container_displayed_top3(container, *, context, require_explicit_display_key=False):
-    """Extract displayed top3 from a container (supporting displayed_output, top3, displayed_top3).
-
-    When ``require_explicit_display_key=True`` (used for underlying model payloads), ONLY
-    explicit display metadata (``displayed_output`` or ``displayed_top3``) counts as display
-    evidence — raw model ``top3`` / ``decoupled_top3`` never backfills a primary-only selection.
-    """
-    if not isinstance(container, dict):
-        return False, None
-    disp = container.get('displayed_output')
-    if isinstance(disp, dict):
-        present, raw = extract_explicit_top3(disp, context=f'{context}.displayed_output')
-        if present:
-            return True, raw
-    if require_explicit_display_key:
-        if 'displayed_top3' in container:
-            return True, container['displayed_top3']
-        return False, None
-    return extract_explicit_top3(container, context=context)
-
-
-def _resolve_displayed_primary(pick, comp_payload):
-    for container in (pick, comp_payload):
-        if not isinstance(container, dict):
-            continue
-        disp = container.get('displayed_output')
-        if isinstance(disp, dict) and 'primary' in disp:
-            return True, disp['primary']
-        if 'primary' in container:
-            return True, container['primary']
-    return False, None
-
-
 def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     """Build an in-memory evaluation record honoring the actual displayed TOP3 pick.
 
@@ -195,7 +154,11 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     eval_rec = copy.deepcopy(model_rec)
     model_payload = copy.deepcopy(model_rec.get('payload') or {})
     payload = eval_rec.setdefault('payload', {})
-    model_picks = resolve_authoritative_score_picks(model_payload)
+    comp_payload = comp_rec['payload'] if comp_rec is not None else None
+    displayed_primary, displayed_top3, model_picks = resolve_selection_score_picks(
+        pick, model_payload, comprehensive_payload=comp_payload,
+    )
+    comp_payload = comp_payload or {}
     underlying_primary = model_picks['primary']
     payload['underlying_model_primary'] = underlying_primary
     payload['model_output'] = {
@@ -206,64 +169,19 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
         'full_win_total': copy.deepcopy(model_payload.get('full_win_total')),
     }
 
-    comp_payload = (comp_rec or {}).get('payload') or {}
-    for submitted in (pick, comp_payload, model_payload):
-        validate_displayed_top3(submitted)
-
-    # Clear stale copied score fields so legacy model fields can NEVER shadow displayed picks.
-    for stale_key in ('displayed_output', 'displayed_top3', 'top3', 'decoupled_top3', 'consensus_top3'):
-        payload.pop(stale_key, None)
-
-    # 1. Resolve displayed primary and displayed top3 centrally
-    primary_present, raw_primary = _resolve_displayed_primary(pick, comp_payload)
-    if primary_present:
-        displayed_primary = None if _is_non_recommendation(raw_primary) else _canonical_score(raw_primary, context='displayed.primary')
-    elif comp_rec is None:
-        displayed_primary = underlying_primary
-    else:
-        displayed_primary = None
-
-    pick_top3_present, pick_raw_top3 = _extract_container_displayed_top3(pick, context='TOP3 pick')
-    comp_top3_present, comp_raw_top3 = _extract_container_displayed_top3(comp_payload, context='comprehensive payload')
-    model_disp_present, model_disp_raw_top3 = _extract_container_displayed_top3(
-        model_payload, context='model payload', require_explicit_display_key=True,
-    )
-
-    if pick_top3_present:
-        displayed_top3 = normalize_and_validate_top3(
-            pick_raw_top3, primary=displayed_primary, context='TOP3 pick',
-        )
-        displayed_cons_top3 = list(displayed_top3)
-    elif comp_top3_present:
-        displayed_top3 = normalize_and_validate_top3(
-            comp_raw_top3, primary=displayed_primary, context='comprehensive payload',
-        )
-        displayed_cons_top3 = list(displayed_top3)
-    elif displayed_primary is None:
-        displayed_top3 = []
-        displayed_cons_top3 = []
-    elif comp_rec is None and model_disp_present:
-        displayed_top3 = normalize_and_validate_top3(
-            model_disp_raw_top3, primary=displayed_primary, context='model displayed metadata',
-        )
-        displayed_cons_top3 = list(displayed_top3)
-    else:
-        # Primary-only selection without two-backup display evidence in the selection,
-        # comprehensive record, or explicit model display metadata:
-        # score primary independently, NEVER backfill backups from the underlying model
-        # (even when displayed_primary happens to equal underlying_primary).
-        displayed_top3 = []
-        displayed_cons_top3 = []
+    # Clear shadowed fields from the copied model before publishing the effective display.
+    for key in ('displayed_output', 'displayed_top3', 'top3', 'decoupled_top3', 'consensus_top3'):
+        payload.pop(key, None)
 
     payload['displayed_output'] = {
         'primary': displayed_primary,
         'top3': list(displayed_top3),
-        'consensus_top3': list(displayed_cons_top3),
+        'consensus_top3': list(displayed_top3),
     }
     payload['primary'] = displayed_primary
     payload['top3'] = list(displayed_top3)
     payload['decoupled_top3'] = list(displayed_top3)
-    payload['consensus_top3'] = list(displayed_cons_top3)
+    payload['consensus_top3'] = list(displayed_top3)
 
     # 2. WDL — explicit 观望/abstain/null strictly clears WDL (never falls back to underlying model)
     wdl_present, raw_wdl = _resolve_displayed_field(pick, comp_payload, 'wdl')
@@ -310,6 +228,24 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     return eval_rec
 
 
+def _slate_picks(record):
+    payload = record.get('payload')
+    return payload.get('top3') if isinstance(payload, dict) and isinstance(payload.get('top3'), list) else None
+
+
+def _invalid_selection_record(selection, pick, error, model=None):
+    match_id = pick.get('match_id') if isinstance(pick, dict) else None
+    if not isinstance(match_id, str) or not match_id.strip():
+        match_id = selection['match_id']
+    return {
+        'match_id': match_id,
+        'freeze_id': selection.get('freeze_id'),
+        'fixture': model['fixture'] if model is not None else {'match_id': match_id},
+        'payload': {},
+        'display_contract_error': error,
+    }
+
+
 def resolve_top3_eval_records(freeze_root, *, revision_policy='first'):
     """Resolve active TOP3 picks per revision policy, honoring revocations and displayed picks."""
     issued_items = iter_freeze_records(freeze_root, stage='prematch')
@@ -322,8 +258,8 @@ def resolve_top3_eval_records(freeze_root, *, revision_policy='first'):
     selected_pick_ids = {
         pick['match_id']
         for rec in selected_slates
-        for pick in ((rec.get('payload') or {}).get('top3') or [])
-        if isinstance(pick, dict) and pick.get('match_id')
+        for pick in _slate_picks(rec) or []
+        if isinstance(pick, dict) and isinstance(pick.get('match_id'), str) and pick['match_id'].strip()
     }
     revoked_ids = set()
     for item in selection_items:
@@ -331,33 +267,38 @@ def resolve_top3_eval_records(freeze_root, *, revision_policy='first'):
         slate_id = rec['match_id']
         chosen = selected_by_slate.get(slate_id)
         if chosen is None or rec.get('revision', 0) < chosen.get('revision', 0):
-            for pick in (rec.get('payload') or {}).get('top3') or []:
+            for pick in _slate_picks(rec) or []:
                 mid = pick.get('match_id') if isinstance(pick, dict) else None
-                if mid and mid not in selected_pick_ids:
+                if isinstance(mid, str) and mid.strip() and mid not in selected_pick_ids:
                     revoked_ids.add(mid)
 
     resolved_records = []
     seen_match_ids = set()
     for rec in selected_slates:
-        selection = rec.get('payload') or {}
-        validate_displayed_top3(selection)
-        for pick in selection.get('top3') or []:
-            resolved = resolve_top3_item_references(
-                pick,
-                verify_record=verify,
-                match_id=pick.get('match_id') if isinstance(pick, dict) else None,
-                cutoff=aware(rec['fixture']['cutoff_at']),
-                require_single_model_inner=True,
-                reference_index=reference_index,
-            )
-            comp_rec = resolved['comp_rec']
-            model_rec = resolved['model_rec']
-            if model_rec['match_id'] in seen_match_ids:
+        picks = _slate_picks(rec)
+        if picks is None or len(picks) > 3:
+            resolved_records.append(_invalid_selection_record(rec, None, 'TOP3 requires a list of at most three issued selections'))
+            continue
+        for pick in picks:
+            model = None
+            try:
+                if not isinstance(pick, dict) or not isinstance(pick.get('match_id'), str) or not pick['match_id'].strip():
+                    raise ValueError('TOP3 selection requires an explicit match identity')
+                resolved = resolve_top3_item_references(
+                    pick, verify_record=verify, match_id=pick['match_id'],
+                    cutoff=aware(rec['fixture']['cutoff_at']), require_single_model_inner=True,
+                    reference_index=reference_index,
+                )
+                model = resolved['model_rec']
+                if model['match_id'] in seen_match_ids:
+                    continue
+                evaluated = _build_top3_eval_record(pick, model, selection_rec=rec, comp_rec=resolved['comp_rec'])
+            except (ValueError, TypeError, KeyError, FileNotFoundError) as exc:
+                error = 'referenced issued freeze file is missing' if isinstance(exc, FileNotFoundError) else str(exc)
+                resolved_records.append(_invalid_selection_record(rec, pick, error, model=model))
                 continue
-            seen_match_ids.add(model_rec['match_id'])
-            resolved_records.append(
-                _build_top3_eval_record(pick, model_rec, selection_rec=rec, comp_rec=comp_rec)
-            )
+            seen_match_ids.add(model['match_id'])
+            resolved_records.append(evaluated)
     return resolved_records, sorted(revoked_ids)
 
 

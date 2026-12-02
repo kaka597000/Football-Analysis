@@ -285,7 +285,12 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                                             or isinstance(aux_parsed.get('data'), list)
                                             or 'scheduled_at' in aux_parsed
                                         ):
-                                            source_evidence.setdefault(aux_sha, {'payload': aux_payload})
+                                            source_evidence.setdefault(aux_sha, {
+                                                'payload': aux_payload,
+                                                'sha256': aux_sha,
+                                                'url': aux_meta['url'],
+                                                'captured_at': aux_meta['captured_at'],
+                                            })
                                             aux_hashes_by_source[checksum].add(aux_sha)
                                 except (OSError, ValueError):
                                     pass

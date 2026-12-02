@@ -181,6 +181,87 @@ def _make_payload(
 
 
 class FreezeArchiveAndReviewTests(unittest.TestCase):
+    def test_conflicting_result_identity_survives_recertification_and_public_cli(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            freezes = root / 'freezes'
+            mid = 'espn:8610'
+            fixture = _make_fixture(mid, 'ger.1', 'Dortmund', 'Leipzig')
+            af.save(_make_payload(comp='ger.1'), fixture, stage='prematch', track='sharp-consensus-kernel', root=freezes)
+            entry = _ft(mid, 2, 1, home='Dortmund', away='Leipzig', home_team='Leipzig', away_team='Dortmund')
+            first = far.certify_result(entry, expected_fixture=fixture)
+            second = far.certify_result(json.loads(json.dumps(first)), expected_fixture=fixture)
+            self.assertEqual(second, first)
+            self.assertFalse(second['settleable'])
+            self.assertIn('RESULT_INTERNAL_IDENTITY_CONFLICT', second['reasons'])
+
+            input_path, output_path = root / 'results.json', root / 'review.json'
+            input_path.write_text(json.dumps([first]), encoding='utf-8')
+            for command in ([RUNTIME / 'single_model_review.py'], [ROOT / 'scripts/archive_and_review.py', 'review']):
+                child = subprocess.run([sys.executable, *map(str, command), '--freeze-root', str(freezes),
+                                        '--results', str(input_path), '--out', str(output_path)], capture_output=True, text=True)
+                self.assertEqual(child.returncode, 0, child.stderr)
+                report = json.loads(output_path.read_bytes())
+                self.assertEqual(report['overall']['eligible_settled_count'], 0)
+                self.assertEqual(report['overall']['top1_hits'], 0)
+                self.assertIn('RESULT_INTERNAL_IDENTITY_CONFLICT', report['matches'][0]['result_reasons'])
+
+    def test_period_only_extra_time_remains_settleable_after_resource_round_trip(self):
+        mid = 'espn:8611'
+        fixture = _make_fixture(mid, 'ger.dfb_pokal', 'Kiel', 'Cologne')
+        periods = {'p1': {'home': 1, 'away': 0}, 'p2': {'home': 0, 'away': 1}, 'et': {'home': 1, 'away': 0}}
+        raw = {'match_id': mid, 'source': 'https://site.api.espn.com/test', 'period_scores': periods}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            af.save(_make_payload(comp='ger.dfb_pokal', primary='1-1', top3=('1-1', '2-1', '1-0')),
+                    fixture, stage='prematch', track='sharp-consensus-kernel', root=root)
+            for status in ('STATUS_FINAL_AET', 'STATUS_FINAL_PEN', 'final'):
+                with self.subTest(status=status):
+                    entry = dict(raw, status=status)
+                    certified = far.certify_result(entry, expected_fixture=fixture)
+                    self.assertTrue(certified['settleable'])
+                    self.assertEqual(certified['score'], '1-1')
+                    self.assertIsNone(certified.get('final_score'))
+                    self.assertEqual(far.certify_result(json.loads(json.dumps(certified)), expected_fixture=fixture), certified)
+                    report = far.evaluate_freezes(root, far.collect_certified_results([entry]))
+                    self.assertEqual(report['overall']['eligible_settled_count'], 1)
+                    self.assertEqual(report['matches'][0]['actual_score'], '1-1')
+                    asserted_wrong = dict(entry, score_basis='regulation_90', score='2-1')
+                    self.assertFalse(far.certify_result(asserted_wrong)['settleable'])
+
+    def test_result_sources_check_stage_group_and_team_ids_before_merge_in_both_orders(self):
+        mid = 'espn:8612'
+        fixture = dict(_make_fixture(mid, 'ger.dfb_pokal', 'Kiel', 'Cologne'), stage='quarter-final',
+                       group='A', home_id='espn:10', away_id='espn:20')
+        ft = _ft(mid, 1, 1, stage='quarter-final', group='A', home_team_id='10', away_team_id='20')
+        aet = {'match_id': mid, 'status': 'STATUS_FINAL_AET', 'source': 'https://site.api.espn.com/test',
+               'period_scores': {'p1': {'home': 1, 'away': 0}, 'p2': {'home': 0, 'away': 1}, 'et': {'home': 1, 'away': 0}}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            af.save(_make_payload(comp='ger.dfb_pokal', primary='1-1', top3=('1-1', '2-1', '1-0')),
+                    fixture, stage='prematch', track='sharp-consensus-kernel', root=root)
+            for changes, reason in (({'stage': 'semi-final'}, 'RESULT_STAGE_MISMATCH'),
+                                    ({'group': 'B'}, 'RESULT_GROUP_MISMATCH'),
+                                    ({'home_team_id': 'espn:99'}, 'RESULT_TEAM_ID_MISMATCH'),
+                                    ({'group': 'A', 'stage': 'quarter-final', 'home_team_id': 'espn:10'}, None)):
+                with self.subTest(changes=changes):
+                    other = dict(aet, **changes)
+                    snapshots = []
+                    for entries in ([ft, other], [other, ft]):
+                        combined = far.CertifiedResultMap()
+                        for entry in entries:
+                            combined.merge(far.collect_certified_results([entry]))
+                        report = far.evaluate_freezes(root, combined)
+                        row = report['matches'][0]
+                        snapshots.append((row['result_status'], row['result_reasons'], row['actual_score']))
+                        self.assertEqual(report['overall']['eligible_settled_count'], 1 if reason is None else 0)
+                        if reason:
+                            self.assertEqual(row['result_status'], 'CONFLICTING_RESULTS')
+                            self.assertIn(reason, row['result_reasons'])
+                        else:
+                            self.assertEqual(row['actual_score'], '1-1')
+                    self.assertEqual(snapshots[0], snapshots[1])
+
     def test_settle_asian_total_quarter_and_half_lines(self):
         self.assertEqual(far.settle_asian_total(3, 2.5, 'over'), 'win')
         self.assertEqual(far.settle_asian_total(2, 2.5, 'over'), 'loss')

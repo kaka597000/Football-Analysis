@@ -115,13 +115,17 @@ class MarketBridgeTests(unittest.TestCase):
                 row['provider_match_id'] = 'fixture-1'
                 row['value']['quote_time_basis'] = 'provider_last_update'
                 row['identity_evidence']['sha256'] = board_sha
+                row['identity_evidence']['url'] = 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard'
                 row['evidence'].update(url='https://api.the-odds-api.com/v4/sports/soccer_epl/odds', sha256=checksum)
             snap['snapshot_sha256'] = digest({k: v for k, v in snap.items() if k != 'snapshot_sha256'})
             path.write_text(json.dumps(channel), encoding='utf-8')
 
             attached, _ = attach_market_bundle(self.fixture, tmp, now=self.now)
             self.assertEqual(attached['quote_source_evidence'][checksum], {'payload': raw})
-            self.assertEqual(attached['quote_source_evidence'][board_sha], {'payload': board_raw})
+            self.assertEqual(attached['quote_source_evidence'][board_sha], {
+                'payload': board_raw, 'sha256': board_sha, 'captured_at': self.cutoff.isoformat(),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+            })
             (root / 'odds.json').unlink()
             (root / 'identity.json').unlink()
             self.assertTrue(run_prediction(dict(attached, score_basis='regulation_90'))['formal_kpi_eligible'])
