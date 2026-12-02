@@ -404,6 +404,88 @@ class MatchAlertsTests(unittest.TestCase):
         self.assertIn('SHARP_SOFT_DIVERGENCE', valid_out['match_alerts']['upset_alert']['triggered_signals'])
         self.assertEqual(valid_out['match_alerts']['upset_alert']['signals_detail']['effective_soft_books'], ['draftkings'])
 
+    def test_old_snapshots_outside_lookback_window_do_not_mask_valid_recent_movement(self):
+        sha = hashlib.sha256(b'recent-movement-window-test').hexdigest()
+        recent_fixture = {
+            'match_id': 'espn:777002',
+            'cohort': 'eng.1',
+            'competition': 'eng.1',
+            'stage': 'regular',
+            'home': 'Arsenal',
+            'away': 'Brentford',
+            'score_basis': 'regulation_90',
+            'cutoff_at': '2026-11-30T12:45:00Z',
+            'kickoff_at': '2026-11-30T14:00:00Z',
+            'total_quote': {
+                'verified': True,
+                'match_id': 'espn:777002',
+                'provider_match_id': 'evt-777002',
+                'bookmaker': 'Pinnacle',
+                'market': 'asian_total',
+                'line': 3.0,
+                'over_odds': 1.80,
+                'under_odds': 2.12,
+                'quoted_at': '2026-11-30T12:30:00Z',
+                'query_time': '2026-11-30T12:35:00Z',
+                'source_url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+                'source_sha256': sha,
+            },
+            'market_snapshots': [
+                # Cutoff - 45m -> Cutoff - 15m: valid over shortening AND valid home favorite drift
+                _snapshot('Pinnacle', 'totals', {'over': 2.05, 'under': 1.85}, line=3.0,
+                          quoted_at='2026-11-30T12:00:00Z', query_time='2026-11-30T12:05:00Z', sha=sha),
+                _snapshot('Pinnacle', 'totals', {'over': 1.80, 'under': 2.12}, line=3.0,
+                          quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha),
+                _snapshot('Pinnacle', '1x2', {'home': 1.55, 'draw': 4.30, 'away': 6.00},
+                          quoted_at='2026-11-30T12:00:00Z', query_time='2026-11-30T12:05:00Z', sha=sha),
+                _snapshot('Pinnacle', '1x2', {'home': 1.72, 'draw': 3.95, 'away': 4.90},
+                          quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha),
+            ],
+        }
+        for snap in recent_fixture['market_snapshots']:
+            snap['match_id'] = 'espn:777002'
+            snap['provider_match_id'] = 'evt-777002'
+
+        base_out = run_prediction(recent_fixture)
+        self.assertIn('OVER_ODDS_SHORTENING', base_out['match_alerts']['high_scoring_alert']['triggered_signals'])
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', base_out['match_alerts']['upset_alert']['triggered_signals'])
+
+        # Append 2-day-old snapshots for the exact same bookmaker/market/line ->
+        # Core prediction AND both movement alerts MUST stay identical!
+        with_old = copy.deepcopy(recent_fixture)
+        old_tot = _snapshot('Pinnacle', 'totals', {'over': 1.95, 'under': 1.95}, line=3.0,
+                            quoted_at='2026-11-28T12:00:00Z', query_time='2026-11-28T12:05:00Z', sha=sha)
+        old_h2h = _snapshot('Pinnacle', '1x2', {'home': 1.65, 'draw': 4.05, 'away': 5.20},
+                            quoted_at='2026-11-28T12:00:00Z', query_time='2026-11-28T12:05:00Z', sha=sha)
+        for snap in (old_tot, old_h2h):
+            snap['match_id'] = 'espn:777002'
+            snap['provider_match_id'] = 'evt-777002'
+        with_old['market_snapshots'].extend([old_tot, old_h2h])
+
+        old_out = run_prediction(with_old)
+        self.assertEqual(old_out['primary'], base_out['primary'])
+        self.assertEqual(old_out['top3'], base_out['top3'])
+        self.assertEqual(old_out['matrix_hash'], base_out['matrix_hash'])
+        self.assertIn('OVER_ODDS_SHORTENING', old_out['match_alerts']['high_scoring_alert']['triggered_signals'])
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', old_out['match_alerts']['upset_alert']['triggered_signals'])
+        self.assertAlmostEqual(
+            old_out['match_alerts']['high_scoring_alert']['signals_detail']['over_implied_prob_shift'],
+            base_out['match_alerts']['high_scoring_alert']['signals_detail']['over_implied_prob_shift'],
+            places=6,
+        )
+        self.assertAlmostEqual(
+            old_out['match_alerts']['upset_alert']['signals_detail']['favorite_drift_change'],
+            base_out['match_alerts']['upset_alert']['signals_detail']['favorite_drift_change'],
+            places=6,
+        )
+
+        # Even if a caller passes an unbounded analyze_movement(with_old, max_lookback=None),
+        # match_alerts.analyze() still recovers the in-window signals!
+        unbounded_mov = analyze_movement(with_old, max_lookback=None)
+        direct_alerts = analyze(old_out['model'], fixture=with_old, market_movement=unbounded_mov)
+        self.assertIn('OVER_ODDS_SHORTENING', direct_alerts['high_scoring_alert']['triggered_signals'])
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', direct_alerts['upset_alert']['triggered_signals'])
+
 
 if __name__ == '__main__':
     unittest.main()

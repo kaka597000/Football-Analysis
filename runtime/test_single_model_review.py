@@ -1,4 +1,5 @@
 """Tests for single-model freeze readback, TOP3 selection verification, and bucketed review."""
+import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
@@ -19,7 +20,7 @@ for _p in (str(ROOT), str(RUNTIME)):
 from unittest.mock import patch
 
 from prediction_service import run as run_prediction
-from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, snapshot as build_quote_snapshot
+from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, quote_time_authenticity, snapshot as build_quote_snapshot
 from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, digest, load_verified, save
 from research.freeze_archive_review import DEFAULT_ISSUED_SUBDIR, archive_freezes
 from single_model_review import main as review_main, review_batch, review_top3_selections
@@ -939,8 +940,18 @@ class SingleModelReviewTests(unittest.TestCase):
             self.assertTrue(ma['wdl_hit'])
             self.assertEqual(ma['asian_total_outcome'], 'win')
 
-            # Case D: Invariant enforcement through actual review entrypoint (duplicate scores / missing primary / conflict)
+            # Case D: Freeze & review parity — save() rejects all malformed displayed top3
+            # (including string displayed_top3 and 2-score displayed_output.top3), while
+            # legacy malformed records in review_batch() are quarantined without crashing the batch!
+            f_valid = _make_live_fixture(
+                'espn:9802', 'ita.1', 'Inter', 'Roma',
+                over_odds=1.90, under_odds=1.98, books=books,
+            )
+            out_valid = run_prediction(f_valid)
+            vh, va = map(int, out_valid['primary'].split('-'))
             for bad_label, bad_patch in (
+                ('string_displayed_top3', {'displayed_top3': '1-0'}),
+                ('nested_two_score_displayed_output', {'displayed_output': {'primary': new_primary, 'top3': [new_primary, '3-1']}}),
                 ('duplicate_scores', {'top3': [new_primary, new_primary, '3-1'], 'displayed_top3': [new_primary, new_primary, '3-1']}),
                 ('missing_primary', {'top3': ['1-0', '1-1', '0-0'], 'displayed_top3': ['1-0', '1-1', '0-0']}),
                 ('two_scores_only', {'top3': [new_primary, '3-1'], 'displayed_top3': [new_primary, '3-1']}),
@@ -948,6 +959,16 @@ class SingleModelReviewTests(unittest.TestCase):
             ):
                 with self.subTest(bad=bad_label):
                     bad_root = Path(tmp) / f'bad-{bad_label}'
+                    bad_payload = copy.deepcopy(out1)
+                    bad_payload['primary'] = new_primary
+                    bad_payload.update(bad_patch)
+                    # Freeze save MUST reject immediately (same rules as review!)
+                    with self.assertRaises(ValueError):
+                        save(bad_payload, f1, stage='prematch', track=DEFAULT_TRACK, root=bad_root)
+
+                    # Even if a legacy tampered freeze sits beside a valid freeze, batch review must NOT crash:
+                    # valid freeze settles normally while legacy malformed freeze is explicitly quarantined.
+                    save(out_valid, f_valid, stage='prematch', track=DEFAULT_TRACK, root=bad_root)
                     rec_ref = save(out1, f1, stage='prematch', track=DEFAULT_TRACK, root=bad_root)
                     p = Path(rec_ref['path'])
                     tampered = json.loads(p.read_bytes())
@@ -956,8 +977,202 @@ class SingleModelReviewTests(unittest.TestCase):
                     tampered.pop('record_sha256')
                     tampered['record_sha256'] = digest(tampered)
                     p.write_text(json.dumps(tampered), encoding='utf-8')
-                    with self.assertRaises(ValueError):
-                        review_batch(bad_root, [_ft_result('espn:9801', nh, na)])
+                    rep_q = review_batch(bad_root, [_ft_result('espn:9801', nh, na), _ft_result('espn:9802', vh, va)])
+                    self.assertEqual(rep_q['overall']['total_batch_count'], 2)
+                    self.assertEqual(rep_q['overall']['quarantined_count'], 1)
+                    self.assertEqual(rep_q['overall']['eligible_settled_count'], 1)
+                    self.assertEqual(rep_q['overall']['top1_hits'], 1)
+                    self.assertEqual(len(rep_q['quarantined_records']), 1)
+                    self.assertEqual(rep_q['quarantined_records'][0]['match_id'], 'espn:9801')
+                    by_mid = {m['match_id']: m for m in rep_q['matches']}
+                    self.assertEqual(by_mid['espn:9801']['kpi_bucket'], 'invalid_display_contract')
+                    self.assertFalse(by_mid['espn:9801']['formal_kpi_eligible'])
+                    self.assertIsNone(by_mid['espn:9801']['top3_hit'])
+                    self.assertIsNone(by_mid['espn:9801']['exact_primary_hit'])
+                    self.assertTrue(by_mid['espn:9802']['exact_primary_hit'])
+
+    def test_primary_only_top3_selection_never_backfills_model_top3_regardless_of_primary_equality(self):
+        books = [
+            ('Pinnacle', {'home': 2.05, 'draw': 3.40, 'away': 3.70}, {'over': 1.92, 'under': 1.96}),
+            ('Betfair Exchange', {'home': 2.08, 'draw': 3.45, 'away': 3.65}, {'over': 1.93, 'under': 1.95}),
+        ]
+        f_same = _make_live_fixture('espn:9851', 'eng.1', 'Arsenal', 'Brentford', books=books)
+        out_same = run_prediction(f_same)
+        model_primary = out_same['primary']
+        model_top3 = list(out_same['top3'])
+        self.assertEqual(len(model_top3), 3)
+        backup_score = next(s for s in model_top3 if s != model_primary)
+        bh, ba = map(int, backup_score.split('-'))
+
+        # Contrast Group A: primary-only selection where displayed primary == model primary
+        # Actual score hits model's backup score -> MUST NOT fabricate Top3 hit!
+        with tempfile.TemporaryDirectory() as tmp:
+            root_same = Path(tmp) / 'same-primary'
+            ref_same = save(out_same, f_same, stage='prematch', track=DEFAULT_TRACK, root=root_same)
+            batch_fix = {
+                'match_id': 'slate:primary-only-same',
+                'cutoff_at': datetime.now(timezone.utc).isoformat(),
+                'kickoff_at': f_same['kickoff_at'],
+            }
+            save({
+                'top3': [{
+                    'rank': 1,
+                    'match_id': 'espn:9851',
+                    'primary': model_primary,
+                    'wdl': out_same['wdl'],
+                    'total_line': out_same['full_win_total']['line'],
+                    'total_direction': out_same['full_win_total']['strict_full_win_direction'],
+                    'single_model_reference': ref_same,
+                }],
+            }, batch_fix, stage='prematch', track='top3-selection', root=root_same)
+            rep_same = review_top3_selections(root_same, [_ft_result('espn:9851', bh, ba)])
+            ov = rep_same['overall']
+            m = rep_same['matches'][0]
+            self.assertTrue(m['formal_kpi_eligible'])
+            self.assertEqual(m['predicted_primary'], model_primary)
+            self.assertEqual(m['predicted_top3'], [])
+            self.assertFalse(m['exact_primary_hit'])
+            self.assertIsNone(m['top3_hit'])
+            self.assertEqual(ov['top1_evaluated_count'], 1)
+            self.assertEqual(ov['top1_hits'], 0)
+            self.assertEqual(ov['top3_evaluated_count'], 0)
+            self.assertEqual(ov['top3_hits'], 0)
+            self.assertEqual(ov['wdl_evaluated_count'], 1)
+            self.assertEqual(ov['asian_total']['evaluated_count'], 1)
+
+            # Contrast Group B: primary-only selection where displayed primary != model primary (via comprehensive)
+            root_diff = Path(tmp) / 'diff-primary'
+            ref_diff = save(out_same, f_same, stage='prematch', track=DEFAULT_TRACK, root=root_diff)
+            alt_primary = next(s for s in ('3-2', '2-2', '0-1', '1-2') if s not in model_top3)
+            comp_fix = dict(f_same, cutoff_at=datetime.now(timezone.utc).isoformat())
+            comp_ref = save({
+                'primary': alt_primary,
+                'wdl': 'home',
+                'total_line': 2.5,
+                'total_direction': 'over',
+                'single_model_reference': ref_diff,
+                'selection_evidence': {
+                    'compared_scores': [alt_primary, model_primary, backup_score],
+                    'zero_vs_one': {'away': {'reason': 'attack', 'counterevidence': 'compact'}},
+                    'three_plus_path': 'transition',
+                    'total_reason': 'tempo',
+                },
+            }, comp_fix, stage='prematch', track='comprehensive', root=root_diff)
+            save({
+                'top3': [{
+                    'rank': 1,
+                    'match_id': 'espn:9851',
+                    'primary': alt_primary,
+                    'wdl': 'home',
+                    'total_line': 2.5,
+                    'total_direction': 'over',
+                    'comprehensive_reference': comp_ref,
+                }],
+            }, dict(batch_fix, match_id='slate:primary-only-diff', cutoff_at=datetime.now(timezone.utc).isoformat()),
+                stage='prematch', track='top3-selection', root=root_diff)
+            rep_diff = review_top3_selections(root_diff, [_ft_result('espn:9851', bh, ba)])
+            self.assertEqual(rep_diff['matches'][0]['predicted_top3'], [])
+            self.assertIsNone(rep_diff['matches'][0]['top3_hit'])
+            self.assertEqual(rep_diff['overall']['top3_evaluated_count'], 0)
+            self.assertEqual(rep_diff['overall']['wdl_evaluated_count'], 1)
+            self.assertEqual(rep_diff['overall']['asian_total']['evaluated_count'], 1)
+
+            # Positive control: explicit displayed top3 on pick scores Top3 normally!
+            root_exp = Path(tmp) / 'explicit-top3'
+            ref_exp = save(out_same, f_same, stage='prematch', track=DEFAULT_TRACK, root=root_exp)
+            save({
+                'top3': [{
+                    'rank': 1,
+                    'match_id': 'espn:9851',
+                    'primary': model_primary,
+                    'top3': model_top3,
+                    'wdl': out_same['wdl'],
+                    'total_line': out_same['full_win_total']['line'],
+                    'total_direction': out_same['full_win_total']['strict_full_win_direction'],
+                    'single_model_reference': ref_exp,
+                }],
+            }, dict(batch_fix, match_id='slate:explicit-top3', cutoff_at=datetime.now(timezone.utc).isoformat()),
+                stage='prematch', track='top3-selection', root=root_exp)
+            rep_exp = review_top3_selections(root_exp, [_ft_result('espn:9851', bh, ba)])
+            self.assertEqual(rep_exp['overall']['top3_evaluated_count'], 1)
+            self.assertEqual(rep_exp['overall']['top3_hits'], 1)
+            self.assertTrue(rep_exp['matches'][0]['top3_hit'])
+
+    def test_untrusted_inline_alias_and_duplicate_raw_event_id_cannot_bypass_binding(self):
+        books = [
+            ('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96}),
+            ('Betfair Exchange', {'home': 2.08, 'draw': 3.60, 'away': 3.85}, {'over': 1.93, 'under': 1.95}),
+        ]
+        # 1. Untrusted inline identity_alias_review (missing date, past date, or future date) MUST NOT bypass mismatch!
+        base_fx = _make_live_fixture(
+            'espn:9951', 'eng.2', 'Coventry City', 'Ipswich Town',
+            books=books,
+            raw_home='Coventry City',
+            raw_away='Ipswich Town',
+            raw_sport_key='soccer_efl_champ',
+        )
+        ok_out = run_prediction(base_fx)
+        self.assertEqual(ok_out['status'], 'AVAILABLE')
+        self.assertTrue(ok_out['formal_kpi_eligible'])
+
+        mismatched = copy.deepcopy(base_fx)
+        mismatched['home'] = 'Unrelated City FC'
+        self.assertEqual(run_prediction(mismatched)['status'], 'ABSTAIN')
+
+        for label, inline_review in (
+            ('missing_reviewed_at', {'espn_name': 'Unrelated City FC', 'provider_name': 'Coventry City'}),
+            ('forged_past_reviewed_at', {
+                'version': 'forged-inline-1',
+                'cohort': 'eng.2',
+                'reviewed_at': '2020-01-01T00:00:00Z',
+                'espn_id': '99999',
+                'espn_name': 'Unrelated City FC',
+                'provider_name': 'Coventry City',
+            }),
+            ('future_reviewed_at', {
+                'reviewed_at': '2099-01-01T00:00:00Z',
+                'espn_name': 'Unrelated City FC',
+                'provider_name': 'Coventry City',
+            }),
+        ):
+            with self.subTest(inline_alias=label):
+                attack_fx = copy.deepcopy(mismatched)
+                attack_fx['identity_alias_review'] = inline_review
+                out = run_prediction(attack_fx)
+                self.assertEqual(out['status'], 'ABSTAIN')
+                self.assertFalse(out['formal_kpi_eligible'])
+                self.assertIn('RAW_EVENT_TEAM_MISMATCH', out['reasons'])
+                auth = quote_time_authenticity(attack_fx, attack_fx['total_quote'])
+                self.assertFalse(auth['authentic'])
+                self.assertIn('RAW_EVENT_TEAM_MISMATCH', auth['hard_mismatch_reasons'])
+
+        # 2. Duplicate objects with same raw_event_id splitting identity (object 1) and prices (object 2) MUST be rejected!
+        dup_fx = copy.deepcopy(base_fx)
+        old_sha = dup_fx['total_quote']['source_sha256']
+        orig_event = json.loads(dup_fx['quote_source_evidence'][old_sha]['payload'])[0]
+        event_id_only = copy.deepcopy(orig_event)
+        event_id_only['bookmakers'] = []
+        event_prices_wrong_team = copy.deepcopy(orig_event)
+        event_prices_wrong_team['home_team'] = 'Totally Different FC'
+        for bk in event_prices_wrong_team['bookmakers']:
+            for mkt in bk['markets']:
+                if mkt['key'] == 'h2h':
+                    for oc in mkt['outcomes']:
+                        if oc['name'] == 'Coventry City':
+                            oc['name'] = 'Totally Different FC'
+        dup_raw = json.dumps([event_id_only, event_prices_wrong_team])
+        dup_sha = hashlib.sha256(dup_raw.encode('utf-8')).hexdigest()
+        dup_fx['quote_source_evidence'] = {dup_sha: {'payload': dup_raw}}
+        for item in [dup_fx['total_quote'], *dup_fx['market_snapshots']]:
+            item['source_sha256'] = dup_sha
+
+        dup_out = run_prediction(dup_fx)
+        self.assertEqual(dup_out['status'], 'ABSTAIN')
+        self.assertFalse(dup_out['formal_kpi_eligible'])
+        self.assertIn('DUPLICATE_CONFLICTING_RAW_EVENT_ID', dup_out['reasons'])
+        dup_auth = quote_time_authenticity(dup_fx, dup_fx['total_quote'])
+        self.assertFalse(dup_auth['authentic'])
+        self.assertIn('DUPLICATE_CONFLICTING_RAW_EVENT_ID', dup_auth['hard_mismatch_reasons'])
 
     def test_raw_quote_event_strong_binding_across_predict_review_and_adapters(self):
         books = [

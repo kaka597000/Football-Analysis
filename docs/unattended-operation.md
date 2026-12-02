@@ -58,17 +58,19 @@ GitHub实际调度可能延迟；额度耗尽、仓库设置或平台故障可�
 一次真实采集烟雾：50请求、47成功、新增14条90分钟结果；45秒试验预算下约20秒结束（为下一次25秒timeout留余量）。部分赛事未扫描，盘口未取得，coverage_complete=false；不把这次报告称全量覆盖。
 文件位于`/workspace/WCPP/handoffs/unattended-seed-20261030-r2`；包含原始响应、request logs、结果、候选和run状态。原Canonical未写入。
 
-## 云端安装与验证
+## 历史云端安装与验证记录（2026-10-30 归档说明，已不适用于当前主仓模板）
+
+> **历史说明**：以下两节保留 2026-10-30 首次部署旧版双模式（`collect` + `train`）数据仓工作流时的历史审计记录。当前主仓 `.github/workflow-templates/unattended-private.yml` 与 `.github/workflows/unattended.yml` 已收敛为 **`collect`-only**，安装当前新模板后**不再包含也不应运行 `train` 模式**；旧训练仅保留于数据仓已锁定历史提交 `6639867d502a2dfe53a9a235c8761f8ee6b91533`。
 
 代理核查仓库为private，将已独立验证SHA256的seed和明确scopes上传；不覆盖已有不同种子。将模板的`__WCPP_CODE_REF__`替换为已推送的完整源码commit，安装为私有`.github/workflows/unattended.yml`。
-先关闭旧公开仓库的unattended workflow，避免重复定时；不影响公开Python测试CI。手动dispatch collect、确认远端成功并在私有runs查到状态；再dispatch train，核查候选、诊断和私有提交。两者成功后才能登记DEPLOYED。
+（历史步骤）当时先关闭旧公开仓库的unattended workflow，避免重复定时；不影响公开Python测试CI。手动dispatch collect、确认远端成功并在私有runs查到状态；再针对旧锁定提交 dispatch train，核查候选、诊断和私有提交。两者成功后登记DEPLOYED。
 私有状态checkout明确指定`ref: main`，让排队任务读取前一任务刚保存的状态；不能用dispatch时的旧event SHA，否则即使串行也可能产生非快进推送失败。禁止force push解决此类问题。
 `scripts/setup_unattended.py`和旧zip保留为原公开执行/部署密钥方案的历史备用，当前方案不使用它们，不要求用户在任何电脑登录或安装。
 
-## 停止、失败和恢复
+## 历史停止、失败和恢复记录（2026-10-30）
 
 - 停止：禁用私有数据仓库的`unattended.yml`，必要时取消正在运行的job。旧公开仓库的Variable不控制当前私有方案。
 - 所有运行共用并发组，避免私有状态多写。结果即使失败也尝试提交私有状态；若超时导致无法提交，会在Actions失败记录中可见，不能当成功采集。
 - source失败、未知阶段、90分钟不明确或缺训练量都显式记录。没有新数据则SKIPPED_UNCHANGED，不每天盲目调参。
-- 重跑使用workflow_dispatch选择collect/train；保留旧快照、候选和诊断，不覆盖原活动工件或冻结记录。
+- （历史说明）旧锁定多模式工作流的重跑使用 `workflow_dispatch` 选择 `collect`/`train`；当前主仓 `unattended.yml` 与新模板仅支持 `collect`。保留旧快照、候选和诊断，不覆盖原活动工件或冻结记录。
 - 当前方案无额外Deploy key/Secret，撤销workflow运行即可停止自动读写。升级固定源码commit后仍需验证一次真实运行。

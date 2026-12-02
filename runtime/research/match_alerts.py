@@ -17,6 +17,7 @@ if str(RUNTIME_DIR) not in sys.path:
 
 try:
     from runtime.quote_contract import aware
+    from runtime.research.market_movement import analyze as analyze_market
     from runtime.sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE,
         SHARP_BOOK_WEIGHTS,
@@ -27,6 +28,7 @@ try:
     )
 except ModuleNotFoundError:
     from quote_contract import aware
+    from research.market_movement import analyze as analyze_market
     from sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE,
         SHARP_BOOK_WEIGHTS,
@@ -393,9 +395,21 @@ def analyze(prediction, fixture=None, market_movement=None):
     source_fixture = fixture if isinstance(fixture, dict) else (
         prediction.get('input') if isinstance(prediction.get('input'), dict) else {}
     )
+    effective_movement = market_movement
+    if isinstance(source_fixture, dict) and source_fixture.get('market_snapshots'):
+        has_out_of_window = (
+            isinstance(market_movement, dict)
+            and isinstance(market_movement.get('comparisons'), list)
+            and any(
+                isinstance(row, dict) and not _movement_within_window(row, source_fixture)
+                for row in market_movement['comparisons']
+            )
+        )
+        if effective_movement is None or has_out_of_window:
+            effective_movement = analyze_market(source_fixture, max_lookback=MAX_MOVEMENT_LOOKBACK)
     wdl_probs = _extract_wdl_probs(prediction, matrix)
-    high_scoring = _build_high_scoring_alert(prediction, matrix, wdl_probs, source_fixture, market_movement)
-    upset = _build_upset_alert(prediction, matrix, wdl_probs, high_scoring['total_mean'], source_fixture, market_movement)
+    high_scoring = _build_high_scoring_alert(prediction, matrix, wdl_probs, source_fixture, effective_movement)
+    upset = _build_upset_alert(prediction, matrix, wdl_probs, high_scoring['total_mean'], source_fixture, effective_movement)
 
     return {
         'version': VERSION,

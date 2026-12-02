@@ -144,6 +144,39 @@ def _has_explicit_formal_veto(obj):
     return isinstance(obj, dict) and 'formal_kpi_eligible' in obj and obj.get('formal_kpi_eligible') is not True
 
 
+def _extract_container_displayed_top3(container, *, context, require_explicit_display_key=False):
+    """Extract displayed top3 from a container (supporting displayed_output, top3, displayed_top3).
+
+    When ``require_explicit_display_key=True`` (used for underlying model payloads), ONLY
+    explicit display metadata (``displayed_output`` or ``displayed_top3``) counts as display
+    evidence — raw model ``top3`` / ``decoupled_top3`` never backfills a primary-only selection.
+    """
+    if not isinstance(container, dict):
+        return False, None
+    disp = container.get('displayed_output')
+    if isinstance(disp, dict):
+        present, raw = extract_explicit_top3(disp, context=f'{context}.displayed_output')
+        if present:
+            return True, raw
+    if require_explicit_display_key:
+        if 'displayed_top3' in container:
+            return True, container['displayed_top3']
+        return False, None
+    return extract_explicit_top3(container, context=context)
+
+
+def _resolve_displayed_primary(pick, comp_payload):
+    for container in (pick, comp_payload):
+        if not isinstance(container, dict):
+            continue
+        disp = container.get('displayed_output')
+        if isinstance(disp, dict) and 'primary' in disp:
+            return True, disp['primary']
+        if 'primary' in container:
+            return True, container['primary']
+    return False, None
+
+
 def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     """Build an in-memory evaluation record honoring the actual displayed TOP3 pick.
 
@@ -153,7 +186,9 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     - Explicit non-recommendation markers (观望 / 弃权 / abstain / observe / pass / null)
       strictly clear that market and NEVER fall back to the underlying model.
     - When only ``primary`` is displayed without two-backup display evidence, scores ``primary``
-      independently without fabricating backups from the model and preserves independent WDL / totals.
+      independently without fabricating backups from the model — regardless of whether
+      ``displayed_primary`` happens to equal the underlying model's primary — and preserves
+      independent WDL / totals.
     - Enforces valid-top3 invariants (3 mutually distinct valid scores containing primary).
     - Batch/selection-level ``formal_kpi_eligible != True`` cascades down to veto all child items.
     """
@@ -180,7 +215,7 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
         payload.pop(stale_key, None)
 
     # 1. Resolve displayed primary and displayed top3 centrally
-    primary_present, raw_primary = _resolve_displayed_field(pick, comp_payload, 'primary')
+    primary_present, raw_primary = _resolve_displayed_primary(pick, comp_payload)
     if primary_present:
         displayed_primary = None if _is_non_recommendation(raw_primary) else _canonical_score(raw_primary, context='displayed.primary')
     elif comp_rec is None:
@@ -188,8 +223,11 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     else:
         displayed_primary = None
 
-    pick_top3_present, pick_raw_top3 = extract_explicit_top3(pick, context='TOP3 pick')
-    comp_top3_present, comp_raw_top3 = extract_explicit_top3(comp_payload, context='comprehensive payload')
+    pick_top3_present, pick_raw_top3 = _extract_container_displayed_top3(pick, context='TOP3 pick')
+    comp_top3_present, comp_raw_top3 = _extract_container_displayed_top3(comp_payload, context='comprehensive payload')
+    model_disp_present, model_disp_raw_top3 = _extract_container_displayed_top3(
+        model_payload, context='model payload', require_explicit_display_key=True,
+    )
 
     if pick_top3_present:
         displayed_top3 = normalize_and_validate_top3(
@@ -204,15 +242,18 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     elif displayed_primary is None:
         displayed_top3 = []
         displayed_cons_top3 = []
-    elif comp_rec is not None or (primary_present and displayed_primary != underlying_primary):
-        # Primary-only display without explicit two-backup evidence:
-        # score primary independently, do NOT fabricate backups from the underlying model.
+    elif comp_rec is None and model_disp_present:
+        displayed_top3 = normalize_and_validate_top3(
+            model_disp_raw_top3, primary=displayed_primary, context='model displayed metadata',
+        )
+        displayed_cons_top3 = list(displayed_top3)
+    else:
+        # Primary-only selection without two-backup display evidence in the selection,
+        # comprehensive record, or explicit model display metadata:
+        # score primary independently, NEVER backfill backups from the underlying model
+        # (even when displayed_primary happens to equal underlying_primary).
         displayed_top3 = []
         displayed_cons_top3 = []
-    else:
-        # Direct unmodified single-model selection: displayed output IS the model output.
-        displayed_top3 = list(model_picks['top3'])
-        displayed_cons_top3 = list(model_picks['consensus_top3'])
 
     payload['displayed_output'] = {
         'primary': displayed_primary,

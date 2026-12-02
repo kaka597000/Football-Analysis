@@ -1100,6 +1100,164 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             # Re-normalizing fetched result is strictly idempotent and retains evidence!
             self.assertEqual(far.normalize_result(fetched['espn:8503']), fetched['espn:8503'])
 
+    def test_adversarial_result_identity_shootout_self_asserted_evidence_merge_and_reasons_stability(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # 1. P1-1: Swapped home_team/away_team MUST be rejected consistently across direct, load_results, and BOTH CLIs!
+            f_swap_root = root / 'swap-freezes'
+            fix_dl = _make_fixture('espn:8601', 'ger.1', 'Dortmund', 'Leipzig')
+            af.save(_make_payload(comp='ger.1', primary='2-1', top3=('2-1', '1-1', '2-0'), wdl='home'),
+                    fix_dl, stage='prematch', track='sharp-consensus-kernel', root=f_swap_root)
+            swapped_entry = {
+                'match_id': 'espn:8601',
+                'home_team': 'Leipzig',
+                'away_team': 'Dortmund',
+                'score': '2-1',
+                'status': 'STATUS_FULL_TIME',
+                'score_basis': 'regulation_90',
+                'source': 'https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard',
+            }
+            direct_cert = far.certify_result(swapped_entry, expected_fixture=fix_dl)
+            self.assertFalse(direct_cert['settleable'])
+            self.assertIn('RESULT_TEAMS_SWAPPED', direct_cert['reasons'])
+
+            swap_json = root / 'swap.json'
+            swap_jsonl = root / 'swap.jsonl'
+            swap_json.write_text(json.dumps([swapped_entry]), encoding='utf-8')
+            swap_jsonl.write_text(json.dumps(swapped_entry) + '\n', encoding='utf-8')
+            for fmt, path in (('json', swap_json), ('jsonl', swap_jsonl)):
+                loaded = far.load_results(path)
+                rep = far.evaluate_freezes(f_swap_root, loaded)
+                self.assertEqual(rep['overall']['settled_batch_count'], 0, fmt)
+                self.assertEqual(rep['matches'][0]['result_status'], 'RESULT_FIXTURE_IDENTITY_MISMATCH', fmt)
+                self.assertIn('RESULT_TEAMS_SWAPPED', rep['matches'][0]['result_reasons'], fmt)
+
+            out_cli = root / 'cli-out.json'
+            for cli_cmd in (
+                [sys.executable, str(ROOT / 'scripts/archive_and_review.py'), 'review', '--mode', 'batch'],
+                [sys.executable, str(RUNTIME / 'single_model_review.py'), '--mode', 'batch'],
+            ):
+                proc = subprocess.run(
+                    [*cli_cmd, '--freeze-root', str(f_swap_root), '--results', str(swap_json), '--out', str(out_cli)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                cli_rep = json.loads(out_cli.read_bytes())
+                self.assertEqual(cli_rep['overall']['settled_batch_count'], 0)
+                self.assertIn('RESULT_TEAMS_SWAPPED', cli_rep['matches'][0]['result_reasons'])
+
+            # Positive control with matching home_team/away_team settles cleanly
+            ok_entry = dict(swapped_entry, home_team='Dortmund', away_team='Leipzig')
+            ok_json = root / 'ok-swap.json'
+            ok_json.write_text(json.dumps([ok_entry]), encoding='utf-8')
+            rep_ok = far.evaluate_freezes(f_swap_root, far.load_results(ok_json))
+            self.assertEqual(rep_ok['overall']['settled_batch_count'], 1)
+            self.assertEqual(rep_ok['matches'][0]['result_status'], 'CERTIFIED_REGULATION_90')
+
+            # 2. P1-2: Shootout-only period 5 events without final score MUST NOT certify as 0-0!
+            f_pen_root = root / 'pen-freezes'
+            fix_pen = _make_fixture('espn:8602', 'ger.dfb_pokal', 'Kiel', 'Hertha')
+            af.save(_make_payload(comp='ger.dfb_pokal', primary='0-0', top3=('0-0', '1-1', '1-0'), wdl='draw', total_dir='under'),
+                    fix_pen, stage='prematch', track='sharp-consensus-kernel', root=f_pen_root)
+            shootout_only = {
+                'match_id': 'espn:8602',
+                'status': 'STATUS_FINAL_PEN',
+                'source': 'https://site.api.espn.com/apis/site/v2/sports/soccer/ger.dfb_pokal/summary?event=8602',
+                'scoring_events': [{'period': 5, 'side': 'home', 'scoringPlay': True}],
+            }
+            pen_json = root / 'shootout-only.json'
+            pen_json.write_text(json.dumps([shootout_only]), encoding='utf-8')
+            for cli_cmd in (
+                [sys.executable, str(ROOT / 'scripts/archive_and_review.py'), 'review', '--mode', 'batch'],
+                [sys.executable, str(RUNTIME / 'single_model_review.py'), '--mode', 'batch'],
+            ):
+                proc = subprocess.run(
+                    [*cli_cmd, '--freeze-root', str(f_pen_root), '--results', str(pen_json), '--out', str(out_cli)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                pen_rep = json.loads(out_cli.read_bytes())
+                self.assertEqual(pen_rep['overall']['settled_batch_count'], 0)
+                self.assertEqual(pen_rep['overall']['top1_hits'], 0)
+                self.assertEqual(pen_rep['overall']['wdl_hits'], 0)
+                self.assertEqual(pen_rep['overall']['asian_total']['win'], 0)
+                self.assertEqual(pen_rep['matches'][0]['result_status'], 'AET_OR_PEN_MISSING_REG90_PROOF')
+
+            # 3. P1-3: Self-asserted regulation_90_evidence CANNOT override real period_scores or certify alone!
+            f_ev_root = root / 'ev-freezes'
+            fix_ev = _make_fixture('espn:8603', 'ger.dfb_pokal', 'Bayern', 'Stuttgart')
+            af.save(_make_payload(comp='ger.dfb_pokal', primary='2-1', top3=('2-1', '1-1', '2-0'), wdl='home'),
+                    fix_ev, stage='prematch', track='sharp-consensus-kernel', root=f_ev_root)
+            real_aet = {
+                'match_id': 'espn:8603',
+                'score': '2-1',
+                'status': 'STATUS_FINAL_AET',
+                'source': 'https://site.api.espn.com/test',
+                'period_scores': {
+                    'p1': {'home': 1, 'away': 0},
+                    'p2': {'home': 0, 'away': 1},
+                    'et': {'home': 1, 'away': 0},
+                },
+            }
+            honest_cert = far.certify_result(real_aet)
+            self.assertTrue(honest_cert['settleable'])
+            self.assertEqual(honest_cert['score'], '1-1')
+
+            forged_override = dict(real_aet, regulation_90_evidence={
+                'method': 'period_scores',
+                'regulation_90_score': '2-1',
+            })
+            forged_json = root / 'forged-ev.json'
+            forged_json.write_text(json.dumps([forged_override]), encoding='utf-8')
+            for cli_cmd in (
+                [sys.executable, str(ROOT / 'scripts/archive_and_review.py'), 'review', '--mode', 'batch'],
+                [sys.executable, str(RUNTIME / 'single_model_review.py'), '--mode', 'batch'],
+            ):
+                proc = subprocess.run(
+                    [*cli_cmd, '--freeze-root', str(f_ev_root), '--results', str(forged_json), '--out', str(out_cli)],
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(proc.returncode, 0, proc.stderr)
+                forged_rep = json.loads(out_cli.read_bytes())
+                self.assertEqual(forged_rep['overall']['settled_batch_count'], 0)
+                self.assertEqual(forged_rep['matches'][0]['result_status'], 'CONFLICTING_RESULTS')
+                self.assertIn('CONFLICTING_REGULATION_90_EVIDENCE', forged_rep['matches'][0]['result_reasons'])
+
+            summary_only_no_periods = {
+                'match_id': 'espn:8603',
+                'score': '2-1',
+                'status': 'STATUS_FINAL_AET',
+                'source': 'https://site.api.espn.com/test',
+                'regulation_90_evidence': {'method': 'period_scores', 'regulation_90_score': '2-1'},
+            }
+            self.assertFalse(far.certify_result(summary_only_no_periods)['settleable'])
+
+            # 4. P2-1: Same 90-minute score (1-1) from direct FT and AET period_scores merges cleanly!
+            ft_11 = _ft('espn:8603', 1, 1, competition='ger.dfb_pokal', home='Bayern', away='Stuttgart')
+            merged_map = far.collect_certified_results([ft_11, real_aet])
+            self.assertIn('espn:8603', merged_map)
+            self.assertNotIn('espn:8603', merged_map.non_settleable)
+            self.assertEqual(merged_map['espn:8603']['score'], '1-1')
+            rep_merged = far.evaluate_freezes(f_ev_root, merged_map)
+            self.assertEqual(rep_merged['overall']['settled_batch_count'], 1)
+            self.assertEqual(rep_merged['matches'][0]['actual_score'], '1-1')
+
+            # Reverse order (AET extracted first, FT second) also merges cleanly!
+            merged_rev = far.collect_certified_results([real_aet, ft_11])
+            self.assertIn('espn:8603', merged_rev)
+            self.assertEqual(merged_rev['espn:8603']['score'], '1-1')
+
+            # 5. P3: Repeated certify_result() on non-settleable records has zero reasons drift!
+            for raw_bad in (
+                {'match_id': 'espn:8699', 'score': '1-0', 'status': 'STATUS_FULL_TIME', 'score_basis': 'regulation_90'},  # missing source
+                {'match_id': 'espn:8699', 'score': '1-0', 'status': 'STATUS_FULL_TIME', 'source': 'https://site.api.espn.com/test'},  # missing score_basis
+            ):
+                c1 = far.certify_result(raw_bad)
+                c2 = far.certify_result(c1)
+                self.assertFalse(c1['settleable'])
+                self.assertEqual(c1['certification_status'], c2['certification_status'])
+                self.assertEqual(c1['reasons'], c2['reasons'])
+
 
 if __name__ == '__main__':
     unittest.main()
