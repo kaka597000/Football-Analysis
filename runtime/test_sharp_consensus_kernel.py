@@ -318,6 +318,81 @@ class SharpConsensusKernelTests(unittest.TestCase):
         ):
             self.assertNotIn(removed, out)
 
+    def test_c1_d1_per_match_invariants_and_reproducible_tie_breaking(self):
+        from sharp_consensus_kernel import score_picks, total_settlement
+
+        cases = [
+            # Strong home favorite on quarter line 2.75 (asymmetry flip case)
+            (
+                'home_fav_q275',
+                {'Pinnacle': {'home': 1.55, 'draw': 4.30, 'away': 6.40}, 'Bet365': {'home': 1.53, 'draw': 4.20, 'away': 6.20}},
+                {'Pinnacle': {'over': 1.86, 'under': 2.04}, 'Bet365': {'over': 1.85, 'under': 2.02}},
+                2.75,
+            ),
+            # Away favorite on integer line 3.0
+            (
+                'away_fav_int30',
+                {'Pinnacle': {'home': 4.90, 'draw': 3.80, 'away': 1.72}, 'Betfair Exchange': {'home': 4.95, 'draw': 3.85, 'away': 1.74}},
+                {'Pinnacle': {'over': 1.98, 'under': 1.90}},
+                3.0,
+            ),
+            # Exact symmetric tie match (home == away odds -> ties like 1-0/0-1, 2-1/1-2) on half line 2.5
+            (
+                'symmetric_tie_h25',
+                {'Pinnacle': {'home': 2.80, 'draw': 3.20, 'away': 2.80}},
+                {'Pinnacle': {'over': 1.95, 'under': 1.95}},
+                2.5,
+            ),
+            # Low-scoring symmetric match on quarter line 2.25
+            (
+                'low_total_q225',
+                {'Pinnacle': {'home': 2.65, 'draw': 3.05, 'away': 2.95}, 'Bet365': {'home': 2.62, 'draw': 3.00, 'away': 2.90}},
+                {'Pinnacle': {'over': 2.08, 'under': 1.82}},
+                2.25,
+            ),
+            # High-scoring blowout on quarter line 3.25
+            (
+                'blowout_q325',
+                {'Pinnacle': {'home': 1.25, 'draw': 6.50, 'away': 12.00}, 'Betfair Exchange': {'home': 1.26, 'draw': 6.60, 'away': 12.50}},
+                {'Pinnacle': {'over': 1.88, 'under': 2.00}},
+                3.25,
+            ),
+        ]
+
+        for label, h2h, tot, line in cases:
+            with self.subTest(case=label):
+                res1 = sharp_consensus_matrices(h2h, tot, line)
+                res2 = sharp_consensus_matrices(h2h, tot, line)
+                c1_picks = score_picks(res1['consensus_matrix'], line=line)
+
+                # 1. C1 and D1 MUST be identical on primary score & probability
+                self.assertEqual(res1['primary'], c1_picks['primary'])
+                self.assertEqual(res1['primary_probability'], c1_picks['primary_probability'])
+
+                # 2. C1 and D1 MUST be identical on WDL direction & probabilities
+                self.assertEqual(res1['wdl'], c1_picks['wdl'])
+                self.assertEqual(res1['wdl_probabilities'], c1_picks['wdl_probabilities'])
+
+                # 3. C1 and D1 MUST be identical on Asian total line, strict direction, and 5-way settlements
+                self.assertEqual(res1['total']['line'], c1_picks['total']['line'])
+                self.assertEqual(res1['total']['strict_full_win_direction'], c1_picks['total']['direction'])
+                for side in ('over', 'under'):
+                    expected_settle = total_settlement(res1['consensus_matrix'], line, side)
+                    self.assertEqual(res1['total']['settlements'][side], c1_picks['total']['settlements'][side])
+                    self.assertEqual(res1['total']['settlements'][side], expected_settle)
+
+                # 4. D1 only changes the two mutually distinct backups; ordered top3 starts with primary
+                self.assertEqual(len(res1['decoupled_top3']), 3)
+                self.assertEqual(len(set(res1['decoupled_top3'])), 3)
+                self.assertEqual(res1['decoupled_top3'][0], res1['primary'])
+                self.assertEqual(res1['consensus_top3'][0], res1['primary'])
+                self.assertEqual(len(set(res1['consensus_top3'])), 3)
+
+                # 5. Deterministic tie-breaking across repeated invocations
+                self.assertEqual(res1['decoupled_top3'], res2['decoupled_top3'])
+                self.assertEqual(res1['consensus_top3'], res2['consensus_top3'])
+                self.assertEqual(res1['primary'], res2['primary'])
+
 
 if __name__ == '__main__':
     unittest.main()

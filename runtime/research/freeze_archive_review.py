@@ -15,10 +15,12 @@ import argparse
 import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
+from itertools import combinations
 import json
 import math
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -26,14 +28,40 @@ import urllib.request
 from zoneinfo import ZoneInfo
 
 try:
-    from runtime.quote_contract import has_proxy_time_metadata, quote_time_authenticity
+    from runtime.quote_contract import (
+        check_result_fixture_identity,
+        has_proxy_time_metadata,
+        quote_time_authenticity,
+        resolve_fixture_team_identities,
+    )
     from runtime.research.analysis_freeze import aware, digest, reject_credentials, verify
-    from runtime.research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
+    from runtime.research.score_distribution_audit import (
+        canonical_score as _canonical_score,
+        extract_explicit_top3,
+        normalize_and_validate_top3,
+        resolve_authoritative_primary,
+        resolve_authoritative_score_picks,
+        resolve_top3_item_references,
+        validate_displayed_top3,
+    )
     from runtime.storage_lock import exclusive_lock
 except ModuleNotFoundError:
-    from quote_contract import has_proxy_time_metadata, quote_time_authenticity
+    from quote_contract import (
+        check_result_fixture_identity,
+        has_proxy_time_metadata,
+        quote_time_authenticity,
+        resolve_fixture_team_identities,
+    )
     from research.analysis_freeze import aware, digest, reject_credentials, verify
-    from research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
+    from research.score_distribution_audit import (
+        canonical_score as _canonical_score,
+        extract_explicit_top3,
+        normalize_and_validate_top3,
+        resolve_authoritative_primary,
+        resolve_authoritative_score_picks,
+        resolve_top3_item_references,
+        validate_displayed_top3,
+    )
     from storage_lock import exclusive_lock
 
 
@@ -47,15 +75,61 @@ ARCHIVE_TRAILER = 'WCPP-Archive'
 LEGACY_ARCHIVE_TAG = 'archive/pre-single-model-cleanup'
 SHANGHAI_TZ = ZoneInfo('Asia/Shanghai')
 EPS = 1e-12
-FINAL_REGULATION_STATUSES = {
-    None,
-    '',
-    'final',
+STRICT_REGULATION_FT_STATUSES = frozenset({
     'ft',
     'full_time',
     'status_full_time',
+    'regular_ft',
+    'regulation_ft',
+})
+AET_PEN_STATUSES = frozenset({
+    'aet',
+    'ft_aet',
+    'final_aet',
+    'status_final_aet',
+    'extra_time',
+    'pen',
+    'pens',
+    'penalties',
+    'ft_pen',
+    'ft_pens',
+    'final_pen',
+    'status_final_pen',
+    'pso',
+})
+GENERIC_FINAL_STATUSES = frozenset({
+    'final',
     'completed',
+    'finished',
+    'ended',
+})
+DISRUPTED_STATUS_MAP = {
+    'postponed': 'POSTPONED',
+    'status_postponed': 'POSTPONED',
+    'delayed': 'POSTPONED',
+    'status_delayed': 'POSTPONED',
+    'abandoned': 'ABANDONED',
+    'status_abandoned': 'ABANDONED',
+    'suspended': 'SUSPENDED',
+    'status_suspended': 'SUSPENDED',
+    'cancelled': 'CANCELLED',
+    'canceled': 'CANCELLED',
+    'status_canceled': 'CANCELLED',
+    'status_cancelled': 'CANCELLED',
+    'awarded': 'AWARDED',
+    'forfeited': 'FORFEITED',
+    'void': 'VOID',
+    'walkover': 'VOID',
+    'scheduled': 'NOT_FINISHED',
+    'pre': 'NOT_FINISHED',
+    'status_scheduled': 'NOT_FINISHED',
+    'live': 'NOT_FINISHED',
+    'in_progress': 'NOT_FINISHED',
+    'halftime': 'NOT_FINISHED',
+    'status_in_progress': 'NOT_FINISHED',
+    'status_halftime': 'NOT_FINISHED',
 }
+FINAL_REGULATION_STATUSES = STRICT_REGULATION_FT_STATUSES
 REVOKED_STATUSES = frozenset({'REVOKED', 'WITHDRAWN', 'CANCELLED'})
 ABSTAIN_MARKERS = frozenset({
     '观望', '弃权', '不推', '不推荐', '放弃', '跳过', '无', '空', '暂不推荐',
@@ -430,32 +504,551 @@ def settle_asian_total(total_goals, line, side):
     return 'loss'
 
 
-def normalize_result(entry):
-    """Validate and normalize a single regulation-90 match result."""
+class CertifiedResultMap(dict):
+    """Dict of settleable certified regulation-90 results plus non-settleable match diagnostics."""
+
+    def __init__(self, *args, non_settleable=None, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.non_settleable = dict(non_settleable or {})
+        self._sources = {mid: [entry] for mid, entry in (*self.items(), *self.non_settleable.items())}
+
+    def merge(self, other):
+        """Merge another result map/dict, converting conflicting match_ids to CONFLICTING_RESULTS."""
+        if isinstance(other, CertifiedResultMap):
+            for mid, sources in other._sources.items():
+                for source in sources:
+                    self._merge_one(mid, source)
+        elif isinstance(other, dict):
+            for mid, val in other.items():
+                if isinstance(val, dict):
+                    item = dict(val)
+                    item.setdefault('match_id', mid)
+                    self._merge_one(mid, certify_result(item))
+        return self
+
+    def _merge_one(self, mid, cert):
+        sources = self._sources.setdefault(mid, [])
+        if cert in sources:
+            return
+        sources.append(cert)
+        combined = _combine_result_sources(mid, sources)
+        if combined['settleable']:
+            self.non_settleable.pop(mid, None)
+            self[mid] = combined
+        else:
+            self.pop(mid, None)
+            self.non_settleable[mid] = combined
+
+    def certify_for_fixture(self, mid, fixture):
+        sources = self._sources.get(mid)
+        if not sources:
+            return None
+        checked = [certify_result(source, expected_fixture=fixture) for source in sources]
+        return _combine_result_sources(mid, checked, fixture=fixture)
+
+
+def _certified_result_signature(res):
+    return (
+        res.get('match_id'),
+        res.get('home_goals'),
+        res.get('away_goals'),
+        res.get('score_basis'),
+    )
+
+
+def _combine_result_sources(mid, sources, *, fixture=None):
+    if len(sources) == 1:
+        return sources[0]
+    ordered = sorted(sources, key=lambda row: json.dumps(row, sort_keys=True, ensure_ascii=False, default=str))
+    seed = ordered[0]
+    reasons = {reason for row in ordered for reason in row.get('reasons') or []}
+    if not any(row['settleable'] for row in ordered):
+        if len({row['certification_status'] for row in ordered}) == 1:
+            return dict(seed, reasons=sorted(reasons))
+    elif all(row['settleable'] for row in ordered):
+        for left, right in combinations(ordered, 2):
+            expected = right if fixture is None else dict(right, cutoff_at=fixture.get('cutoff_at'))
+            if fixture is not None and not (right.get('competition') or right.get('cohort')):
+                expected['competition'] = fixture.get('competition') or fixture.get('cohort')
+            reasons.update(check_result_fixture_identity(left, expected))
+        if not reasons and len({_certified_result_signature(row) for row in ordered}) == 1:
+            for incoming in ordered[1:]:
+                seed = _merge_consistent_certified_results(seed, incoming)
+            return seed
+    return {
+        'match_id': mid,
+        'settleable': False,
+        'certification_status': 'CONFLICTING_RESULTS',
+        'reasons': ['CONFLICTING_MATCH_RESULTS', *sorted(reasons - {'CONFLICTING_MATCH_RESULTS'})],
+        'source': seed.get('source'),
+        'status': seed.get('status'),
+        'score_basis': None,
+        'regulation_90_evidence': None,
+    }
+
+
+RESULT_IDENTITY_FIELDS = ('competition', 'cohort', 'stage', 'kickoff_at', 'group', 'group_id', 'competition_group',
+                          'home', 'home_name', 'home_team', 'home_id', 'home_team_id',
+                          'away', 'away_name', 'away_team', 'away_id', 'away_team_id', 'shootout_score')
+
+
+def _merge_consistent_certified_results(existing, incoming):
+    """Merge two agreeing regulation-90 certified results without falsely flagging conflict."""
+    if existing == incoming:
+        return existing
+    merged = copy.deepcopy(existing)
+    # Preserve identity fields present on either source.
+    for key in RESULT_IDENTITY_FIELDS:
+        if merged.get(key) is None and incoming.get(key) is not None:
+            merged[key] = copy.deepcopy(incoming[key])
+    # Preserve corroborating evidence when certification method or source differs.
+    inc_ev = incoming.get('regulation_90_evidence')
+    ex_ev = merged.get('regulation_90_evidence')
+    if isinstance(ex_ev, dict) and isinstance(inc_ev, dict):
+        inc_core = {k: v for k, v in inc_ev.items() if k != 'corroborating_evidence'}
+        ex_core = {k: v for k, v in ex_ev.items() if k != 'corroborating_evidence'}
+        if inc_core != ex_core:
+            corroborating = list(ex_ev.get('corroborating_evidence') or [])
+            if inc_core not in corroborating:
+                corroborating.append(copy.deepcopy(inc_core))
+            ex_ev['corroborating_evidence'] = corroborating
+    return merged
+
+
+def _extract_result_identity_fields(entry):
+    """Keep contradictory claims visible so a second certification can check them again."""
+    identity = {key: copy.deepcopy(entry[key]) for key in RESULT_IDENTITY_FIELDS if entry.get(key) is not None}
+    sides = resolve_fixture_team_identities(entry)
+    conflicts = ['RESULT_INTERNAL_IDENTITY_CONFLICT'] if any(side['identity_conflict'] for side in sides.values()) else []
+    for side, claims in sides.items():
+        if claims['name'] is not None:
+            identity.setdefault(side, claims['name'])
+    return identity, conflicts
+
+
+def _preserve_raw_evidence_fields(target, entry, *, include_raw_score=False):
+    """Retain raw score/period/event proof fields so re-certification is deterministic without shortcuts."""
+    for key in ('final_score', 'period_scores', 'linescores', 'half_scores',
+                'scoring_events', 'goal_events', 'keyEvents', 'summary_url'):
+        if entry.get(key) is not None and key not in target:
+            target[key] = copy.deepcopy(entry[key])
+    if include_raw_score:
+        for raw_key, src_keys in (
+            ('raw_home_goals', ('home_goals', 'raw_home_goals')),
+            ('raw_away_goals', ('away_goals', 'raw_away_goals')),
+            ('raw_score', ('score', 'ft_score', 'raw_score')),
+        ):
+            for sk in src_keys:
+                if entry.get(sk) is not None and raw_key not in target:
+                    target[raw_key] = entry[sk]
+                    break
+
+
+def _parse_int_score_pair(entry):
+    for home, away in (('home_goals', 'away_goals'), ('raw_home_goals', 'raw_away_goals')):
+        hg, ag = entry.get(home), entry.get(away)
+        if type(hg) is int and type(ag) is int and hg >= 0 and ag >= 0:
+            return hg, ag
+    for key in ('score', 'ft_score', 'raw_score'):
+        score = entry.get(key)
+        if isinstance(score, str) and '-' in score:
+            home, away = (part.strip() for part in score.split('-', 1))
+            if home.isdecimal() and away.isdecimal():
+                return int(home), int(away)
+    return None, None
+
+
+def _has_valid_result_source(entry):
+    src = entry.get('source')
+    if isinstance(src, str) and src.strip():
+        return True
+    if isinstance(src, dict) and any(isinstance(src.get(k), str) and src[k].strip() for k in ('url', 'provider', 'name')):
+        return True
+    return False
+
+
+def _extract_reg90_from_periods(raw_periods, *, final_hg=None, final_ag=None):
+    if isinstance(raw_periods, dict):
+        p1 = raw_periods.get('p1') or raw_periods.get('1') or raw_periods.get('first_half') or raw_periods.get('h1')
+        p2 = raw_periods.get('p2') or raw_periods.get('2') or raw_periods.get('second_half') or raw_periods.get('h2')
+        if isinstance(p1, dict) and isinstance(p2, dict):
+            h1, a1 = p1.get('home'), p1.get('away')
+            h2, a2 = p2.get('home'), p2.get('away')
+            if all(type(x) is int and x >= 0 for x in (h1, a1, h2, a2)):
+                reg_h, reg_a = h1 + h2, a1 + a2
+                et_h = et_a = 0
+                has_et = False
+                for k in ('et', 'et1', 'et2', 'p3', 'p4', '3', '4', 'extra_time'):
+                    ev = raw_periods.get(k)
+                    if isinstance(ev, dict) and type(ev.get('home')) is int and type(ev.get('away')) is int:
+                        et_h += ev['home']
+                        et_a += ev['away']
+                        has_et = True
+                if final_hg is not None and final_ag is not None:
+                    if reg_h > final_hg or reg_a > final_ag:
+                        return None, None, None
+                    if has_et and (reg_h + et_h != final_hg or reg_a + et_a != final_ag):
+                        return None, None, None
+                return reg_h, reg_a, {
+                    'method': 'period_scores',
+                    'regulation_90_score': f'{reg_h}-{reg_a}',
+                    'periods_used': [1, 2],
+                    'extra_time_goals': f'{et_h}-{et_a}' if has_et else None,
+                    'final_score': f'{final_hg}-{final_ag}' if (final_hg is not None and final_ag is not None) else None,
+                }
+    elif isinstance(raw_periods, list) and raw_periods:
+        by_p = {}
+        for row in raw_periods:
+            if not isinstance(row, dict):
+                continue
+            pnum = row.get('period')
+            h = row.get('home')
+            a = row.get('away')
+            if type(pnum) is int and type(h) is int and type(a) is int and h >= 0 and a >= 0:
+                by_p[pnum] = (h, a)
+        if 1 in by_p and 2 in by_p:
+            reg_h = by_p[1][0] + by_p[2][0]
+            reg_a = by_p[1][1] + by_p[2][1]
+            et_h = sum(v[0] for k, v in by_p.items() if k in (3, 4))
+            et_a = sum(v[1] for k, v in by_p.items() if k in (3, 4))
+            has_et = any(k in by_p for k in (3, 4))
+            if final_hg is not None and final_ag is not None:
+                if reg_h > final_hg or reg_a > final_ag:
+                    return None, None, None
+                if has_et and (reg_h + et_h != final_hg or reg_a + et_a != final_ag):
+                    return None, None, None
+            return reg_h, reg_a, {
+                'method': 'period_scores',
+                'regulation_90_score': f'{reg_h}-{reg_a}',
+                'periods_used': [1, 2],
+                'extra_time_goals': f'{et_h}-{et_a}' if has_et else None,
+                'final_score': f'{final_hg}-{final_ag}' if (final_hg is not None and final_ag is not None) else None,
+            }
+    return None, None, None
+
+
+def _extract_reg90_from_scoring_events(entry, raw_events, *, final_hg=None, final_ag=None):
+    # Without an explicit non-shootout final score to reconcile against, an event list
+    # (especially shootout-only period 5 events) can NEVER certify a 90-minute score.
+    if not isinstance(raw_events, list) or final_hg is None or final_ag is None:
+        return None, None, None
+    home_tid = str(entry.get('home_team_id', '')).strip()
+    away_tid = str(entry.get('away_team_id', '')).strip()
+    reg_h = reg_a = et_h = et_a = 0
+    reg_count = et_count = 0
+    for ev in raw_events:
+        if not isinstance(ev, dict):
+            return None, None, None
+        if 'scoringPlay' in ev and ev.get('scoringPlay') is not True:
+            continue
+        p_raw = ev.get('period')
+        pnum = p_raw.get('number') if isinstance(p_raw, dict) else p_raw
+        if type(pnum) is not int or pnum < 1:
+            return None, None, None
+        if pnum >= 5:
+            continue
+        side = ev.get('side')
+        if side not in ('home', 'away'):
+            ev_tid = str((ev.get('team') or {}).get('id') if isinstance(ev.get('team'), dict) else ev.get('team_id', '')).strip()
+            if ev_tid and ev_tid == home_tid:
+                side = 'home'
+            elif ev_tid and ev_tid == away_tid:
+                side = 'away'
+            else:
+                return None, None, None
+        if pnum in (1, 2):
+            reg_count += 1
+            if side == 'home':
+                reg_h += 1
+            else:
+                reg_a += 1
+        elif pnum in (3, 4):
+            et_count += 1
+            if side == 'home':
+                et_h += 1
+            else:
+                et_a += 1
+    if reg_h + et_h != final_hg or reg_a + et_a != final_ag:
+        return None, None, None
+    method = 'scoring_events'
+    evidence = {
+        'method': method,
+        'regulation_90_score': f'{reg_h}-{reg_a}',
+        'regulation_goal_events': reg_count,
+        'extra_time_goal_events': et_count,
+        'extra_time_goals': f'{et_h}-{et_a}',
+        'final_score': f'{final_hg}-{final_ag}',
+    }
+    if entry.get('summary_url') and entry.get('summary_url') == entry.get('source'):
+        evidence['method'] = 'espn_summary_events'
+        evidence['summary_url'] = entry['summary_url']
+    return reg_h, reg_a, evidence
+
+
+def _extract_reg90_from_evidence(entry, *, final_hg=None, final_ag=None):
+    """Independently verify or extract 90-minute score strictly from raw period or scoring-event proof.
+
+    NEVER trusts caller-supplied ``regulation_90_evidence`` as standalone proof; instead checks
+    raw period breakdowns and scoring events directly and flags any contradiction.
+    """
+    raw_periods = entry.get('period_scores') or entry.get('linescores') or entry.get('half_scores')
+    p_h, p_a, p_ev = _extract_reg90_from_periods(raw_periods, final_hg=final_hg, final_ag=final_ag)
+
+    raw_events = entry.get('scoring_events')
+    if raw_events is None:
+        raw_events = entry.get('goal_events')
+    if raw_events is None:
+        raw_events = entry.get('keyEvents')
+    e_h, e_a, e_ev = _extract_reg90_from_scoring_events(entry, raw_events, final_hg=final_hg, final_ag=final_ag)
+
+    if p_ev is not None and e_ev is not None and (p_h != e_h or p_a != e_a):
+        return None, None, {'conflict': True, 'reason': 'CONFLICTING_REGULATION_90_EVIDENCE'}
+    if p_ev is not None:
+        return p_h, p_a, p_ev
+    if e_ev is not None:
+        return e_h, e_a, e_ev
+    return None, None, None
+
+
+def _external_evidence_conflicts(entry, verified_h, verified_a):
+    """Return True if a caller-supplied regulation_90_evidence summary contradicts the verified 90m score."""
+    existing_ev = entry.get('regulation_90_evidence')
+    if not isinstance(existing_ev, dict):
+        return False
+    claimed = existing_ev.get('regulation_90_score')
+    if claimed is None:
+        return False
+    expected = f'{verified_h}-{verified_a}'
+    if not isinstance(claimed, str) or claimed.strip() != expected:
+        return True
+    return False
+
+
+def _final_score_for_reg90_extraction(entry, basis):
+    final_hg, final_ag = _parse_int_score_pair({'score': entry.get('final_score')})
+    if final_hg is not None and final_ag is not None:
+        return final_hg, final_ag
+    # A regulation-90 claim describes score/home_goals/away_goals, including our own
+    # certified output. Independent period/event evidence is still required below.
+    if basis == 'regulation_90':
+        return None, None
+    return _parse_int_score_pair(entry)
+
+
+def _reported_reg90_conflicts(entry, basis, verified_h, verified_a):
+    if _external_evidence_conflicts(entry, verified_h, verified_a):
+        return True
+    if basis != 'regulation_90':
+        return False
+    reported = _parse_int_score_pair(entry)
+    return reported != (None, None) and reported != (verified_h, verified_a)
+
+
+def certify_result(entry, *, expected_fixture=None):
+    """Unified 90-minute regulation-time result certification shared by all result & review entrypoints.
+
+    Never silently defaults missing/blank score_basis to regulation_90, never invents a source,
+    never trusts caller-supplied regulation_90_evidence summaries over raw period/event proof,
+    preserves full identity and raw proof fields for deterministic re-certification, and
+    classifies disrupted/generic/insufficient/conflicting results explicitly.
+    """
     if not isinstance(entry, dict):
-        return None
+        return {
+            'match_id': None,
+            'settleable': False,
+            'certification_status': 'INVALID_RESULT_OBJECT',
+            'reasons': ['INVALID_RESULT_OBJECT'],
+            'source': None,
+            'status': None,
+            'score_basis': None,
+            'regulation_90_evidence': None,
+        }
     match_id = entry.get('match_id')
     if not isinstance(match_id, str) or not match_id.strip():
-        return None
-    score_basis = entry.get('score_basis')
-    if score_basis not in (None, 'regulation_90'):
-        return None
-    status = entry.get('status')
-    if status is not None and str(status).strip().casefold() not in FINAL_REGULATION_STATUSES:
-        return None
-    hg = entry.get('home_goals')
-    ag = entry.get('away_goals')
+        return {
+            'match_id': None,
+            'settleable': False,
+            'certification_status': 'MISSING_MATCH_ID',
+            'reasons': ['MISSING_MATCH_ID'],
+            'source': entry.get('source'),
+            'status': entry.get('status'),
+            'score_basis': entry.get('score_basis'),
+            'regulation_90_evidence': None,
+        }
+
+    identity_fields, internal_id_conflicts = _extract_result_identity_fields(entry)
+
+    def _non_settleable(cert_status, reasons, *, status_val=None, basis_val=None):
+        out = {
+            'match_id': match_id,
+            'settleable': False,
+            'certification_status': cert_status,
+            'reasons': list(dict.fromkeys(reasons)),
+            'source': entry.get('source'),
+            'status': entry.get('status') if status_val is None else status_val,
+            'score_basis': entry.get('score_basis') if basis_val is None else basis_val,
+            'regulation_90_evidence': None,
+        }
+        if entry.get('original_status') is not None:
+            out['original_status'] = entry['original_status']
+        out.update(identity_fields)
+        _preserve_raw_evidence_fields(out, entry, include_raw_score=True)
+        return out
+
+    if entry.get('certification_status') == 'CONFLICTING_RESULTS':
+        return _non_settleable(
+            'CONFLICTING_RESULTS',
+            list(entry.get('reasons') or ['CONFLICTING_MATCH_RESULTS']),
+            basis_val=None,
+        )
+
+    if internal_id_conflicts:
+        return _non_settleable('RESULT_FIXTURE_IDENTITY_MISMATCH', internal_id_conflicts)
+
+    if expected_fixture is not None:
+        normalized_for_id = dict(entry)
+        normalized_for_id.update(identity_fields)
+        id_reasons = check_result_fixture_identity(normalized_for_id, expected_fixture)
+        if id_reasons:
+            return _non_settleable('RESULT_FIXTURE_IDENTITY_MISMATCH', id_reasons)
+
+    raw_status = entry.get('status')
+    orig_status = entry.get('original_status') or raw_status
+    status_norm = str(raw_status).strip().casefold() if isinstance(raw_status, str) and raw_status.strip() else ''
+    orig_norm = str(orig_status).strip().casefold() if isinstance(orig_status, str) and orig_status.strip() else ''
+    raw_basis = entry.get('score_basis')
+    basis_norm = str(raw_basis).strip().casefold() if isinstance(raw_basis, str) and raw_basis.strip() else ''
+    has_source = _has_valid_result_source(entry)
+
+    # Disrupted / non-completed match statuses are explicitly classified and never scored as normal W/L.
+    if status_norm in DISRUPTED_STATUS_MAP:
+        cls = DISRUPTED_STATUS_MAP[status_norm]
+        return _non_settleable(cls, [f'MATCH_{cls}'])
+
+    missing_reasons = []
+    if not status_norm:
+        missing_reasons.append('MISSING_COMPLETION_STATUS')
+    if not has_source:
+        missing_reasons.append('MISSING_RESULT_SOURCE')
+
+    # Case A: Extra-time / Penalty shootout result (always re-verified from raw period/event proof)
+    is_aet_pen = status_norm in AET_PEN_STATUSES or orig_norm in AET_PEN_STATUSES
+    if is_aet_pen:
+        final_hg, final_ag = _final_score_for_reg90_extraction(entry, basis_norm)
+        reg_h, reg_a, evidence = _extract_reg90_from_evidence(entry, final_hg=final_hg, final_ag=final_ag)
+        if isinstance(evidence, dict) and evidence.get('conflict'):
+            return _non_settleable('CONFLICTING_RESULTS', [evidence['reason']], basis_val=None)
+        if reg_h is None or reg_a is None or evidence is None:
+            return _non_settleable('AET_OR_PEN_MISSING_REG90_PROOF', ['AET_OR_PEN_MISSING_REG90_PROOF', *missing_reasons])
+        if _reported_reg90_conflicts(entry, basis_norm, reg_h, reg_a):
+            return _non_settleable('CONFLICTING_RESULTS', ['CONFLICTING_REGULATION_90_EVIDENCE'], basis_val=None)
+        if missing_reasons:
+            return _non_settleable('INSUFFICIENT_RESULT_EVIDENCE', missing_reasons)
+        wdl = 'home' if reg_h > reg_a else ('away' if reg_h < reg_a else 'draw')
+        certified = {
+            'match_id': match_id,
+            'settleable': True,
+            'certification_status': 'CERTIFIED_REGULATION_90_EXTRACTED',
+            'reasons': [],
+            'home_goals': reg_h,
+            'away_goals': reg_a,
+            'score': f'{reg_h}-{reg_a}',
+            'total_goals': reg_h + reg_a,
+            'margin': abs(reg_h - reg_a),
+            'wdl': wdl,
+            'score_basis': 'regulation_90',
+            'status': raw_status,
+            'original_status': orig_status,
+            'source': entry.get('source'),
+            'regulation_90_evidence': evidence,
+        }
+        if final_hg is not None and final_ag is not None:
+            certified['final_score'] = f'{final_hg}-{final_ag}'
+        certified.update(identity_fields)
+        _preserve_raw_evidence_fields(certified, entry, include_raw_score=False)
+        return certified
+
+    # Case B: Generic final status (e.g. 'final'/'completed') cannot prove 90-minute regular time alone
+    if status_norm in GENERIC_FINAL_STATUSES:
+        final_hg, final_ag = _final_score_for_reg90_extraction(entry, basis_norm)
+        reg_h, reg_a, evidence = _extract_reg90_from_evidence(entry, final_hg=final_hg, final_ag=final_ag)
+        if isinstance(evidence, dict) and evidence.get('conflict'):
+            return _non_settleable('CONFLICTING_RESULTS', [evidence['reason']], basis_val=None)
+        if reg_h is not None and reg_a is not None and evidence is not None and evidence.get('method') != 'regulation_ft':
+            if _reported_reg90_conflicts(entry, basis_norm, reg_h, reg_a):
+                return _non_settleable('CONFLICTING_RESULTS', ['CONFLICTING_REGULATION_90_EVIDENCE'], basis_val=None)
+            if missing_reasons:
+                return _non_settleable('INSUFFICIENT_RESULT_EVIDENCE', missing_reasons)
+            wdl = 'home' if reg_h > reg_a else ('away' if reg_h < reg_a else 'draw')
+            certified = {
+                'match_id': match_id,
+                'settleable': True,
+                'certification_status': 'CERTIFIED_REGULATION_90_EXTRACTED',
+                'reasons': [],
+                'home_goals': reg_h,
+                'away_goals': reg_a,
+                'score': f'{reg_h}-{reg_a}',
+                'total_goals': reg_h + reg_a,
+                'margin': abs(reg_h - reg_a),
+                'wdl': wdl,
+                'score_basis': 'regulation_90',
+                'status': raw_status,
+                'original_status': orig_status,
+                'source': entry.get('source'),
+                'regulation_90_evidence': evidence,
+            }
+            if final_hg is not None and final_ag is not None:
+                certified['final_score'] = f'{final_hg}-{final_ag}'
+            certified.update(identity_fields)
+            _preserve_raw_evidence_fields(certified, entry, include_raw_score=False)
+            return certified
+        reasons = ['UNVERIFIED_GENERIC_FINAL_SCORE']
+        if not basis_norm:
+            reasons.append('MISSING_SCORE_BASIS')
+        elif basis_norm != 'regulation_90':
+            reasons.append('NON_REGULATION_SCORE_BASIS')
+        reasons.extend(missing_reasons)
+        return _non_settleable('UNVERIFIED_GENERIC_FINAL_SCORE', reasons)
+
+    # Case C: Non-regulation score_basis explicitly supplied (e.g. extra_time_120, including_extra_time)
+    if basis_norm and basis_norm != 'regulation_90':
+        return _non_settleable('UNVERIFIED_GENERIC_FINAL_SCORE', ['NON_REGULATION_SCORE_BASIS', *missing_reasons])
+
+    if not basis_norm:
+        missing_reasons.append('MISSING_SCORE_BASIS')
+
+    # Case D: Strict regular-time FT status required
+    if status_norm and status_norm not in STRICT_REGULATION_FT_STATUSES:
+        return _non_settleable('UNRECOGNIZED_RESULT_STATUS', ['UNRECOGNIZED_RESULT_STATUS', *missing_reasons])
+
+    hg, ag = _parse_int_score_pair(entry)
     if hg is None or ag is None:
-        raw_score = entry.get('score') or entry.get('ft_score')
-        if isinstance(raw_score, str) and '-' in raw_score:
-            parts = raw_score.strip().split('-', 1)
-            if parts[0].isdigit() and parts[1].isdigit():
-                hg, ag = int(parts[0]), int(parts[1])
-    if type(hg) is not int or type(ag) is not int or hg < 0 or ag < 0:
-        return None
+        missing_reasons.append('MISSING_OR_INVALID_SCORE')
+
+    if missing_reasons:
+        return _non_settleable('INSUFFICIENT_RESULT_EVIDENCE', missing_reasons)
+
+    # If raw period/event proof is also attached to an FT result, it must not contradict the FT score.
+    ev_h, ev_a, ev_proof = _extract_reg90_from_evidence(entry, final_hg=hg, final_ag=ag)
+    if isinstance(ev_proof, dict) and ev_proof.get('conflict'):
+        return _non_settleable('CONFLICTING_RESULTS', [ev_proof['reason']], basis_val=None)
+    if ev_proof is not None and (ev_h != hg or ev_a != ag):
+        return _non_settleable('CONFLICTING_RESULTS', ['CONFLICTING_REGULATION_90_EVIDENCE'], basis_val=None)
+    if _external_evidence_conflicts(entry, hg, ag):
+        return _non_settleable('CONFLICTING_RESULTS', ['CONFLICTING_REGULATION_90_EVIDENCE'], basis_val=None)
+
     wdl = 'home' if hg > ag else ('away' if hg < ag else 'draw')
-    return {
+    reg_evidence = {
+        'method': 'regulation_ft',
+        'regulation_90_score': f'{hg}-{ag}',
+        'status': raw_status,
+        'source': entry.get('source'),
+    }
+    certified = {
         'match_id': match_id,
+        'settleable': True,
+        'certification_status': 'CERTIFIED_REGULATION_90',
+        'reasons': [],
         'home_goals': hg,
         'away_goals': ag,
         'score': f'{hg}-{ag}',
@@ -463,16 +1056,40 @@ def normalize_result(entry):
         'margin': abs(hg - ag),
         'wdl': wdl,
         'score_basis': 'regulation_90',
-        'source': entry.get('source', 'supplied'),
+        'status': raw_status,
+        'original_status': orig_status,
+        'source': entry.get('source'),
+        'regulation_90_evidence': reg_evidence,
     }
+    certified.update(identity_fields)
+    _preserve_raw_evidence_fields(certified, entry, include_raw_score=False)
+    return certified
+
+
+def normalize_result(entry, *, expected_fixture=None):
+    """Validate and certify a regulation-90 result; return certified dict if settleable else None."""
+    certified = certify_result(entry, expected_fixture=expected_fixture)
+    return certified if certified.get('settleable') else None
+
+
+def collect_certified_results(entries):
+    """Certify a sequence of result dicts into a CertifiedResultMap, flagging conflicting match_ids."""
+    result_map = CertifiedResultMap()
+    for entry in entries:
+        cert = certify_result(entry)
+        mid = cert.get('match_id')
+        if not mid:
+            continue
+        result_map._merge_one(mid, cert)
+    return result_map
 
 
 def load_results(path):
-    """Load settled regulation-90 results from a JSON or JSONL file."""
+    """Load and certify regulation-90 results from a JSON or JSONL file."""
     path = Path(path)
     text = path.read_text(encoding='utf-8').strip()
     if not text:
-        return {}
+        return CertifiedResultMap()
     entries = []
     if path.suffix.lower() == '.jsonl':
         for line in text.splitlines():
@@ -494,21 +1111,63 @@ def load_results(path):
                         item = dict(val)
                         item.setdefault('match_id', key)
                         entries.append(item)
-    results = {}
-    for entry in entries:
-        norm = normalize_result(entry)
-        if norm is not None:
-            results[norm['match_id']] = norm
-    return results
+    return collect_certified_results(entries)
+
+
+def _fetch_espn_summary_reg90(comp, event_id, *, timeout=15):
+    """Fetch ESPN summary keyEvents to extract certified 90-minute score for AET/PEN cup matches."""
+    summary_url = f'https://site.api.espn.com/apis/site/v2/sports/soccer/{comp}/summary?event={event_id}'
+    req = urllib.request.Request(summary_url, headers={'User-Agent': 'WCPP-Review/1.0'})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        data = json.loads(resp.read().decode('utf-8'))
+    header = data.get('header') or {}
+    comps = header.get('competitions') or []
+    comp_obj = comps[0] if comps else {}
+    status_name = ((comp_obj.get('status') or {}).get('type') or {}).get('name')
+    competitors = comp_obj.get('competitors') or []
+    home_c = next((c for c in competitors if c.get('homeAway') == 'home'), {})
+    away_c = next((c for c in competitors if c.get('homeAway') == 'away'), {})
+    home_id = str((home_c.get('team') or {}).get('id') or home_c.get('id') or '').strip()
+    away_id = str((away_c.get('team') or {}).get('id') or away_c.get('id') or '').strip()
+    home_name = (home_c.get('team') or {}).get('displayName')
+    away_name = (away_c.get('team') or {}).get('displayName')
+    final_h = int(home_c['score']) if str(home_c.get('score', '')).isdigit() else None
+    final_a = int(away_c['score']) if str(away_c.get('score', '')).isdigit() else None
+    shootout_h = home_c.get('shootoutScore')
+    shootout_a = away_c.get('shootoutScore')
+    key_events = data.get('keyEvents')
+    if not isinstance(key_events, list):
+        return None
+    entry = {
+        'match_id': f'espn:{event_id}',
+        'competition': comp,
+        'home': home_name,
+        'away': away_name,
+        'home_team_id': home_id,
+        'away_team_id': away_id,
+        'kickoff_at': comp_obj.get('date'),
+        'home_goals': final_h,
+        'away_goals': final_a,
+        'status': status_name,
+        'source': summary_url,
+        'summary_url': summary_url,
+        'keyEvents': key_events,
+    }
+    if shootout_h is not None or shootout_a is not None:
+        entry['shootout_score'] = f'{shootout_h}-{shootout_a}'
+    return certify_result(entry)
 
 
 def fetch_espn_results(records, *, timeout=15):
-    """Fetch official ESPN regulation-90 full-time scores for frozen espn:<id> matches."""
+    """Fetch official ESPN 90-minute results (including AET/PEN verified via summary keyEvents)."""
     queries = set()
     wanted_ids = set()
+    comp_by_mid = {}
     for item in records:
         rec = item['record'] if isinstance(item, dict) and 'record' in item else item
         if not isinstance(rec, dict):
+            continue
+        if rec.get('display_contract_error') and (rec.get('payload') or {}).get('status') != 'AVAILABLE':
             continue
         mid = rec.get('match_id', '')
         if not isinstance(mid, str) or not mid.startswith('espn:'):
@@ -519,19 +1178,21 @@ def fetch_espn_results(records, *, timeout=15):
         if not comp or not kickoff:
             continue
         wanted_ids.add(mid)
+        comp_by_mid[mid] = comp
         dt_utc = aware(kickoff).astimezone(timezone.utc)
         for delta_days in (-1, 0, 1):
             day = (dt_utc + timedelta(days=delta_days)).strftime('%Y%m%d')
             queries.add((comp, day))
 
-    results = {}
+    results = CertifiedResultMap()
     for comp, day in sorted(queries):
         url = f'https://site.api.espn.com/apis/site/v2/sports/soccer/{comp}/scoreboard?dates={day}'
         req = urllib.request.Request(url, headers={'User-Agent': 'WCPP-Review/1.0'})
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             data = json.loads(resp.read().decode('utf-8'))
         for event in data.get('events') or []:
-            mid = f"espn:{event.get('id')}"
+            raw_ev_id = str(event.get('id', '')).strip()
+            mid = f'espn:{raw_ev_id}'
             if mid not in wanted_ids:
                 continue
             competitions = event.get('competitions') or []
@@ -539,29 +1200,66 @@ def fetch_espn_results(records, *, timeout=15):
                 continue
             comp_obj = competitions[0]
             status_name = ((comp_obj.get('status') or {}).get('type') or {}).get('name')
-            # Strictly accept 90-minute regular-time FT only (exclude AET / penalties).
-            if status_name != 'STATUS_FULL_TIME':
-                continue
+            status_norm = str(status_name).strip().casefold() if isinstance(status_name, str) else ''
             home_goals = away_goals = None
+            home_name = away_name = None
             for competitor in comp_obj.get('competitors') or []:
                 score_str = competitor.get('score')
-                if score_str is None or not str(score_str).isdigit():
-                    continue
+                tname = (competitor.get('team') or {}).get('displayName')
                 if competitor.get('homeAway') == 'home':
-                    home_goals = int(score_str)
+                    home_name = tname
+                    if score_str is not None and str(score_str).isdigit():
+                        home_goals = int(score_str)
                 elif competitor.get('homeAway') == 'away':
-                    away_goals = int(score_str)
-            if home_goals is not None and away_goals is not None:
-                norm = normalize_result({
+                    away_name = tname
+                    if score_str is not None and str(score_str).isdigit():
+                        away_goals = int(score_str)
+
+            if status_norm in STRICT_REGULATION_FT_STATUSES:
+                if home_goals is not None and away_goals is not None:
+                    cert = certify_result({
+                        'match_id': mid,
+                        'competition': comp,
+                        'home': home_name,
+                        'away': away_name,
+                        'kickoff_at': event.get('date') or comp_obj.get('date'),
+                        'home_goals': home_goals,
+                        'away_goals': away_goals,
+                        'score_basis': 'regulation_90',
+                        'status': status_name,
+                        'source': url,
+                    })
+                    results._merge_one(mid, cert)
+            elif status_norm in AET_PEN_STATUSES:
+                extracted = None
+                try:
+                    extracted = _fetch_espn_summary_reg90(comp_by_mid.get(mid, comp), raw_ev_id, timeout=timeout)
+                except Exception:
+                    extracted = None
+                if extracted is not None:
+                    results._merge_one(mid, extracted)
+                else:
+                    results._merge_one(mid, certify_result({
+                        'match_id': mid,
+                        'competition': comp,
+                        'home': home_name,
+                        'away': away_name,
+                        'kickoff_at': event.get('date') or comp_obj.get('date'),
+                        'home_goals': home_goals,
+                        'away_goals': away_goals,
+                        'status': status_name,
+                        'source': url,
+                    }))
+            elif status_norm in DISRUPTED_STATUS_MAP:
+                results._merge_one(mid, certify_result({
                     'match_id': mid,
-                    'home_goals': home_goals,
-                    'away_goals': away_goals,
-                    'score_basis': 'regulation_90',
+                    'competition': comp,
+                    'home': home_name,
+                    'away': away_name,
+                    'kickoff_at': event.get('date') or comp_obj.get('date'),
                     'status': status_name,
                     'source': url,
-                })
-                if norm is not None:
-                    results[mid] = norm
+                }))
     return results
 
 
@@ -646,18 +1344,29 @@ def _evaluate_formal_kpi_eligibility(rec, *, batch_formal_kpi_eligible=None):
 
 def _summarize_rows(rows, *, require_formal_kpi=True):
     total_batch = len(rows)
+    quarantined_rows = [r for r in rows if r.get('display_contract_error')]
     available = sum(1 for r in rows if r['status'] == 'AVAILABLE')
-    eligible_rows = [r for r in rows if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is True]
-    informal_rows = [r for r in rows if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True]
-    abstained_rows = [r for r in rows if r['status'] != 'AVAILABLE']
+    eligible_rows = [
+        r for r in rows
+        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is True
+    ]
+    informal_rows = [
+        r for r in rows
+        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True
+    ]
+    abstained_rows = [r for r in rows if r['status'] != 'AVAILABLE' and not r.get('display_contract_error')]
 
     settled = [r for r in rows if r['settled']]
     settled_eligible = [
         r for r in settled
-        if r['status'] == 'AVAILABLE' and (r['formal_kpi_eligible'] is True or not require_formal_kpi)
+        if r['status'] == 'AVAILABLE'
+        and (r['formal_kpi_eligible'] is True or not require_formal_kpi)
     ]
-    settled_informal = [r for r in settled if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True]
-    settled_abstained = [r for r in settled if r['status'] != 'AVAILABLE']
+    settled_informal = [
+        r for r in settled
+        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True
+    ]
+    settled_abstained = [r for r in settled if r['status'] != 'AVAILABLE' and not r.get('display_contract_error')]
 
     top1_eval = [r for r in settled_eligible if r['exact_primary_hit'] is not None]
     top3_eval = [r for r in settled_eligible if r['top3_hit'] is not None]
@@ -691,6 +1400,11 @@ def _summarize_rows(rows, *, require_formal_kpi=True):
 
     elig_count = len(eligible_rows) if require_formal_kpi else available
     elig_settled_count = len(settled_eligible)
+    non_settleable_counts = {}
+    for r in rows:
+        if not r['settled']:
+            st = r.get('result_status') or 'UNSETTLED'
+            non_settleable_counts[st] = non_settleable_counts.get(st, 0) + 1
 
     return {
         'total_batch_count': total_batch,
@@ -700,6 +1414,7 @@ def _summarize_rows(rows, *, require_formal_kpi=True):
         'available_count': available,
         'informal_research_count': len(informal_rows),
         'abstained_count': len(abstained_rows),
+        'quarantined_count': len(quarantined_rows),
         'coverage': _safe_rate(elig_count, total_batch),
         'available_coverage': _safe_rate(available, total_batch),
         'settled_batch_count': len(settled),
@@ -709,6 +1424,7 @@ def _summarize_rows(rows, *, require_formal_kpi=True):
         'informal_settled_count': len(settled_informal),
         'abstained_settled_count': len(settled_abstained),
         'unsettled_count': total_batch - len(settled),
+        'non_settleable_result_counts': dict(sorted(non_settleable_counts.items())),
         'top1_evaluated_count': len(top1_eval),
         'top1_hits': exact_hits,
         'top1_rate': _safe_rate(exact_hits, len(top1_eval)),
@@ -848,23 +1564,62 @@ def evaluate_records(
 ):
     """Evaluate selected verified single-model records against 90-minute results."""
     veto_all, vetoed_ids = _batch_manifest_vetoes(freeze_root if track != 'top3-selection' else None)
+    certified_map = isinstance(results_by_match_id, CertifiedResultMap)
     rows = []
+    quarantined_records = []
     for rec in selected_records:
         _guard_legacy_dual_model(rec, track=track)
         fixture = rec.get('fixture') or {}
         payload = rec.get('payload') or {}
-        validate_displayed_top3(payload)
         mid = rec['match_id']
-        res = results_by_match_id.get(mid)
+        display_contract_error = rec.get('display_contract_error')
+        score_picks = {'primary': None, 'top3': [], 'consensus_top3': []}
+        try:
+            if display_contract_error is None:
+                validate_displayed_top3(payload)
+                score_picks = resolve_authoritative_score_picks(payload)
+        except ValueError as exc:
+            display_contract_error = str(exc)
+        if display_contract_error is not None:
+            try:
+                score_picks['primary'] = resolve_authoritative_primary(payload)
+            except ValueError:
+                pass
+        cert_res = None
+        if certified_map:
+            cert_res = results_by_match_id.certify_for_fixture(mid, fixture)
+        elif isinstance(results_by_match_id, dict) and mid in results_by_match_id:
+            raw_res = results_by_match_id[mid]
+            if isinstance(raw_res, dict):
+                raw_res = {'match_id': mid, **raw_res}
+            cert_res = certify_result(raw_res, expected_fixture=fixture)
+        if cert_res is not None:
+            res = cert_res if cert_res.get('settleable') else None
+            result_status = cert_res['certification_status']
+            result_reasons = list(cert_res.get('reasons') or [])
+            reg90_evidence = cert_res.get('regulation_90_evidence')
+        else:
+            res = None
+            result_status = 'UNSETTLED'
+            result_reasons = ['RESULT_NOT_PROVIDED']
+            reg90_evidence = None
         status = payload.get('status', 'UNKNOWN')
         vetoed = veto_all or mid in vetoed_ids or rec.get('freeze_id') in vetoed_ids
         formal_ok, formal_reasons = _evaluate_formal_kpi_eligibility(
             rec,
             batch_formal_kpi_eligible=False if vetoed else batch_formal_kpi_eligible,
         )
+        if display_contract_error is not None:
+            quarantined_records.append({
+                'match_id': mid,
+                'freeze_id': rec.get('freeze_id'),
+                'error': display_contract_error,
+                'scope': 'scores' if status == 'AVAILABLE' else 'selection',
+            })
         kpi_bucket = (
-            'abstain' if status != 'AVAILABLE'
-            else ('formal_kpi' if formal_ok else 'informal_research')
+            'invalid_display_contract' if display_contract_error is not None and status != 'AVAILABLE'
+            else ('abstain' if status != 'AVAILABLE'
+                  else ('formal_kpi' if formal_ok else 'informal_research'))
         )
 
         in_primary = payload.get('in_primary_scope')
@@ -885,13 +1640,9 @@ def evaluate_records(
         hs_level = hs_alert.get('level') if hs_alert.get('status') == 'AVAILABLE' else 'unavailable'
         up_level = up_alert.get('level') if up_alert.get('status') in ('AVAILABLE', 'NO_CLEAR_FAVORITE') else 'unavailable'
 
-        raw_top3 = payload.get('displayed_top3', payload.get('decoupled_top3', payload.get('top3')))
-        top3 = [str(s).strip() for s in raw_top3 if not _is_abstain_value(s)] if isinstance(raw_top3, list) else []
-        raw_cons_top3 = payload.get('consensus_top3') if 'consensus_top3' in payload else top3
-        cons_top3 = [str(s).strip() for s in raw_cons_top3 if not _is_abstain_value(s)] if isinstance(raw_cons_top3, list) else []
-
-        raw_primary = payload.get('primary')
-        primary = None if _is_abstain_value(raw_primary) else str(raw_primary).strip()
+        primary = score_picks['primary']
+        top3 = score_picks['top3']
+        cons_top3 = score_picks['consensus_top3']
 
         raw_wdl = payload.get('wdl')
         pred_wdl = (
@@ -921,6 +1672,7 @@ def evaluate_records(
             'status': status,
             'formal_kpi_eligible': formal_ok,
             'formal_kpi_ineligible_reasons': formal_reasons,
+            'display_contract_error': display_contract_error,
             'kpi_bucket': kpi_bucket,
             'in_primary_scope': in_primary,
             'primary_scope_bucket': primary_scope_bucket,
@@ -941,6 +1693,9 @@ def evaluate_records(
             'predicted_total_line': total_line,
             'predicted_total_direction': total_dir,
             'settled': False,
+            'result_status': result_status,
+            'result_reasons': result_reasons,
+            'regulation_90_evidence': reg90_evidence,
             'actual_score': None,
             'actual_wdl': None,
             'actual_total_goals': None,
@@ -992,6 +1747,7 @@ def evaluate_records(
         ('formal_kpi', True),
         ('informal_research', False),
         ('abstain', True),
+        ('invalid_display_contract', True),
     ):
         subset = [r for r in rows if r['kpi_bucket'] == bucket_name]
         if subset:
@@ -1006,6 +1762,7 @@ def evaluate_records(
         'track': track,
         'revision_policy': revision_policy,
         'revoked_match_ids': sorted(set(revoked_match_ids)),
+        'quarantined_records': quarantined_records,
         'legacy_dual_model_archive_tag': LEGACY_ARCHIVE_TAG,
         'overall': _summarize_rows(rows, require_formal_kpi=True),
         'informal_research': _summarize_rows(informal_rows, require_formal_kpi=False),
@@ -1087,6 +1844,20 @@ def render_markdown(report):
             f"- 场次：`{informal['total_batch_count']}`（已完场 `{informal['settled_batch_count']}`）｜首选 `{informal['top1_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['top1_rate'])}）｜Top3 `{informal['top3_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['top3_rate'])}）｜1X2 `{informal['wdl_hits']}/{informal['settled_batch_count']}`（{_fmt_pct(informal['wdl_rate'])}）｜大小球严格全赢 `{inf_tot.get('strict_full_win', 0)}/{inf_tot.get('non_push_count', 0)}`（{_fmt_pct(inf_tot.get('strict_full_win_rate'))}）",
         ])
 
+    quarantined = report.get('quarantined_records') or []
+    if quarantined:
+        lines.extend([
+            '',
+            '### 已隔离的异常展示契约',
+            '',
+            '比分异常只影响出错的比分项。有效首选、胜平负及大小球分别结算。',
+            '',
+        ])
+        for qrec in quarantined:
+            lines.append(
+                f"- `{qrec.get('match_id')}` (`{qrec.get('freeze_id')}`): {qrec.get('error')}"
+            )
+
     lines.extend(['', '## 2. 自动分桶统计'])
     bucket_titles = [
         ('in_primary_scope', '优先赛事范围 (`in_primary_scope`)'),
@@ -1132,7 +1903,12 @@ def render_markdown(report):
             if (m['predicted_total_line'] is not None and m['predicted_total_direction'] is not None)
             else '-'
         )
-        actual = m['actual_score'] if m['settled'] else '未完场'
+        if m['settled']:
+            actual = m['actual_score']
+        elif m.get('result_status') in (None, 'UNSETTLED', 'NOT_FINISHED'):
+            actual = '未完场'
+        else:
+            actual = f"未结算({m['result_status']})"
         hits = (
             f"{_fmt_hit(m['exact_primary_hit'])}/"
             f"{_fmt_hit(m['top3_hit'])}/"
@@ -1317,25 +2093,25 @@ def main(argv=None):
             from runtime.single_model_review import resolve_top3_eval_records, review_top3_selections
         except ModuleNotFoundError:
             from single_model_review import resolve_top3_eval_records, review_top3_selections
-        results = {}
+        results = CertifiedResultMap()
         if args.fetch_espn:
             resolved, _ = resolve_top3_eval_records(args.freeze_root, revision_policy=args.revision_policy)
-            results.update(fetch_espn_results(resolved))
+            results.merge(fetch_espn_results(resolved))
         if args.results:
-            results.update(load_results(args.results))
+            results.merge(load_results(args.results))
         report = review_top3_selections(
             args.freeze_root,
             results,
             revision_policy=args.revision_policy,
         )
     else:
-        results = {}
+        results = CertifiedResultMap()
         if args.fetch_espn:
             verified = iter_freeze_records(args.freeze_root, stage=args.stage, track=args.track)
             selected = _select_records(verified, revision_policy=args.revision_policy)
-            results.update(fetch_espn_results(selected))
+            results.merge(fetch_espn_results(selected))
         if args.results:
-            results.update(load_results(args.results))
+            results.merge(load_results(args.results))
         report = evaluate_freezes(
             args.freeze_root,
             results,

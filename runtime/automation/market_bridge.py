@@ -118,6 +118,7 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
     total_candidates = []
     h2h_candidates = []
     source_evidence = {}
+    aux_hashes_by_source = defaultdict(set)
     files = sorted(Path(market_dir).rglob('market-channel.json'))
 
     for path in files:
@@ -268,6 +269,35 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                                 excluded['MISSING_OR_UNSAFE_RAW_QUOTE_EVIDENCE'] += 1
                             else:
                                 source_evidence[checksum] = {'payload': payload}
+                        # Also retain auxiliary identity / provider event evidence for portable event binding.
+                        for aux_key in ('identity_evidence', 'provider_event_evidence'):
+                            aux_meta = row.get(aux_key)
+                            if isinstance(aux_meta, dict) and aux_meta.get('file') and aux_meta.get('sha256'):
+                                aux_sha = aux_meta['sha256']
+                                try:
+                                    aux_raw = (path.parent / aux_meta['file']).read_bytes()
+                                    if hashlib.sha256(aux_raw).hexdigest() == aux_sha:
+                                        aux_payload = aux_raw.decode('utf-8')
+                                        aux_parsed = json.loads(aux_payload)
+                                        safe_content(aux_parsed, allow_business_key=True)
+                                        if isinstance(aux_parsed, dict) and (
+                                            isinstance(aux_parsed.get('events'), list)
+                                            or isinstance(aux_parsed.get('data'), list)
+                                            or 'scheduled_at' in aux_parsed
+                                        ):
+                                            source_evidence.setdefault(aux_sha, {
+                                                'payload': aux_payload,
+                                                'sha256': aux_sha,
+                                                'url': aux_meta['url'],
+                                                'captured_at': aux_meta['captured_at'],
+                                            })
+                                            aux_hashes_by_source[checksum].add(aux_sha)
+                                except (OSError, ValueError):
+                                    pass
+                        if row.get('identity_alias_review'):
+                            snap_row['identity_alias_review'] = row['identity_alias_review']
+                        if row.get('identity_alias_reviews'):
+                            snap_row['identity_alias_reviews'] = row['identity_alias_reviews']
 
                     if market_kind == '1x2':
                         if not _valid_odds(value.get('odds'), {'home', 'draw', 'away'}):
@@ -539,6 +569,8 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
     attached_hashes = {row['source_sha256'] for row in bundle_snapshots}
     if selected:
         attached_hashes.add(selected['quote']['source_sha256'])
+    for sha in list(attached_hashes):
+        attached_hashes.update(aux_hashes_by_source.get(sha, ()))
     retained = {sha: source_evidence[sha] for sha in sorted(attached_hashes & source_evidence.keys())}
     if retained:
         previous = result.get('quote_source_evidence')

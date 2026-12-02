@@ -22,10 +22,24 @@ from scipy.stats import poisson, skellam
 
 try:
     from runtime.competition_scope import classify_scope, permitted
-    from runtime.quote_contract import aware, digest, public_url, quote_audit, quote_time_authenticity
+    from runtime.quote_contract import (
+        aware,
+        check_quote_row_event_binding,
+        digest,
+        public_url,
+        quote_audit,
+        quote_time_authenticity,
+    )
 except ModuleNotFoundError:
     from competition_scope import classify_scope, permitted
-    from quote_contract import aware, digest, public_url, quote_audit, quote_time_authenticity
+    from quote_contract import (
+        aware,
+        check_quote_row_event_binding,
+        digest,
+        public_url,
+        quote_audit,
+        quote_time_authenticity,
+    )
 
 
 VERSION = 'WCPP-SHARP-KERNEL-1'
@@ -391,31 +405,38 @@ def assess_market_quality(h2h_by_book, primary_book):
     }
 
 
-def _verified_book_captures(fixture, quote):
-    """Collect all valid pre-match 1x2 and same-line total snapshots within 1h of cutoff."""
-    cutoff, kickoff = (aware(fixture[key]) for key in ('cutoff_at', 'kickoff_at'))
-    primary_capture = aware(quote['query_time'])
-    primary_source = quote.get('source_sha256')
-    primary_book = _book(quote['bookmaker'])
-    if not primary_source or not re.fullmatch(r'[a-fA-F0-9]{64}', primary_source):
-        return None, 'NO_SOURCE_CAPTURE_SHA256'
-    if not primary_book or not primary_capture <= cutoff < kickoff:
-        return None, 'CAPTURE_OR_KICKOFF_CONFLICT'
+def collect_valid_market_snapshots(fixture, *, line=None, max_age=MAXIMUM_QUOTE_AGE):
+    """Filter fixture market_snapshots using core engine source, identity, scope, clock, freshness & binding rules."""
+    if not isinstance(fixture, dict):
+        return {}
+    try:
+        cutoff = aware(fixture['cutoff_at'])
+        kickoff = aware(fixture['kickoff_at'])
+    except (KeyError, TypeError, ValueError):
+        return {}
+    if not cutoff < kickoff:
+        return {}
+    match_id = fixture.get('match_id')
+    if not isinstance(match_id, str) or not match_id.strip():
+        return {}
+    if fixture.get('score_basis') not in (None, 'regulation_90'):
+        return {}
     snapshots = fixture.get('market_snapshots') or []
     if not isinstance(snapshots, list):
-        return None, 'NO_ALIGNED_TWO_MARKET_CAPTURE'
+        return {}
 
     by_book = {}
-    line = quote['line']
     for row in snapshots:
         if not isinstance(row, dict) or row.get('market') not in ('1x2', 'totals'):
             continue
         market = row['market']
+        if market == 'totals' and line is None:
+            continue
         bk = _book(row.get('bookmaker'))
         src = row.get('source_sha256')
         expected = {'home', 'draw', 'away'} if market == '1x2' else {'over', 'under'}
         expected_line = None if market == '1x2' else line
-        if (not bk or row.get('match_id') != fixture['match_id']
+        if (not bk or row.get('match_id') != match_id
                 or row.get('period', 'regulation_90') != 'regulation_90'
                 or row.get('line') != expected_line
                 or not src or not re.fullmatch(r'[a-fA-F0-9]{64}', src)
@@ -426,11 +447,59 @@ def _verified_book_captures(fixture, quote):
             public_url(row['source_url'])
             q_time = aware(row['query_time'])
             p_time = aware(row['quoted_at'])
-            if not (p_time <= q_time <= cutoff < kickoff) or cutoff - p_time > MAXIMUM_QUOTE_AGE:
+            if not (p_time <= q_time <= cutoff < kickoff) or cutoff - p_time > max_age:
                 continue
         except (KeyError, ValueError, TypeError, AttributeError):
             continue
+        binding = check_quote_row_event_binding(fixture, row)
+        if binding is not None and binding['status'] == 'MISMATCH':
+            continue
         by_book.setdefault(bk, {'1x2': [], 'totals': []})[market].append(row)
+    return by_book
+
+
+def resolve_valid_1x2_book_quotes(fixture, *, max_age=MAXIMUM_QUOTE_AGE):
+    """Resolve one conflict-free latest valid 1X2 quote per bookmaker within the core freshness window."""
+    by_book = collect_valid_market_snapshots(fixture, line=None, max_age=max_age)
+    resolved = {}
+    for bk, pack in sorted(by_book.items()):
+        rows = pack['1x2']
+        if not rows:
+            continue
+        latest_q = max(aware(r['quoted_at']) for r in rows)
+        latest_rows = [r for r in rows if aware(r['quoted_at']) == latest_q]
+        if len({tuple(sorted(r['decimal_odds'].items())) for r in latest_rows}) != 1:
+            continue
+        rep = min(latest_rows, key=lambda r: (r['source_url'], r['query_time']))
+        resolved[bk] = {
+            'decimal_odds': rep['decimal_odds'].copy(),
+            'quoted_at': rep['quoted_at'],
+            'query_time': rep['query_time'],
+            'provider_match_id': rep['provider_match_id'],
+            'source_sha256': rep['source_sha256'],
+        }
+    return resolved
+
+
+def _verified_book_captures(fixture, quote):
+    """Collect all valid pre-match 1x2 and same-line total snapshots within 1h of cutoff."""
+    cutoff, kickoff = (aware(fixture[key]) for key in ('cutoff_at', 'kickoff_at'))
+    primary_capture = aware(quote['query_time'])
+    primary_source = quote.get('source_sha256')
+    primary_book = _book(quote['bookmaker'])
+    if not primary_source or not re.fullmatch(r'[a-fA-F0-9]{64}', primary_source):
+        return None, 'NO_SOURCE_CAPTURE_SHA256'
+    if not primary_book or not primary_capture <= cutoff < kickoff:
+        return None, 'CAPTURE_OR_KICKOFF_CONFLICT'
+    primary_binding = check_quote_row_event_binding(fixture, quote)
+    if primary_binding is not None and primary_binding['status'] == 'MISMATCH':
+        return None, 'QUOTE_EVENT_IDENTITY_MISMATCH'
+    snapshots = fixture.get('market_snapshots') or []
+    if not isinstance(snapshots, list):
+        return None, 'NO_ALIGNED_TWO_MARKET_CAPTURE'
+
+    line = quote['line']
+    by_book = collect_valid_market_snapshots(fixture, line=line, max_age=MAXIMUM_QUOTE_AGE)
 
     primary_pack = by_book.get(primary_book)
     if not primary_pack or not primary_pack['1x2'] or not primary_pack['totals']:
@@ -463,8 +532,18 @@ def _verified_book_captures(fixture, quote):
             or chosen_total['decimal_odds'] != {'over': quote['over_odds'], 'under': quote['under_odds']}):
         return None, 'PRIMARY_TOTAL_QUOTE_DISAGREES_WITH_CAPTURE'
 
-    h2h_books = {primary_book: min(p_h2h, key=lambda r: (r['source_url'], r['quoted_at']))['decimal_odds'].copy()}
+    chosen_h2h = min(p_h2h, key=lambda r: (r['source_url'], r['quoted_at']))
+    h2h_books = {primary_book: chosen_h2h['decimal_odds'].copy()}
     total_books = {primary_book: chosen_total['decimal_odds'].copy()}
+    effective_h2h_quotes = {
+        primary_book: {
+            'decimal_odds': chosen_h2h['decimal_odds'].copy(),
+            'quoted_at': chosen_h2h['quoted_at'],
+            'query_time': chosen_h2h['query_time'],
+            'provider_match_id': chosen_h2h['provider_match_id'],
+            'source_sha256': chosen_h2h['source_sha256'],
+        }
+    }
     provenance = {
         primary_book: {
             'provider_match_id': event_id,
@@ -485,6 +564,14 @@ def _verified_book_captures(fixture, quote):
             if len({tuple(sorted(r['decimal_odds'].items())) for r in latest_rows}) == 1:
                 rep = min(latest_rows, key=lambda r: r['source_url'])
                 target_dict[bk] = rep['decimal_odds'].copy()
+                if mkt_name == '1x2':
+                    effective_h2h_quotes[bk] = {
+                        'decimal_odds': rep['decimal_odds'].copy(),
+                        'quoted_at': rep['quoted_at'],
+                        'query_time': rep['query_time'],
+                        'provider_match_id': rep['provider_match_id'],
+                        'source_sha256': rep['source_sha256'],
+                    }
                 provenance.setdefault(bk, {
                     'provider_match_id': rep['provider_match_id'],
                     'source_sha256': rep['source_sha256'],
@@ -495,6 +582,7 @@ def _verified_book_captures(fixture, quote):
         'primary_book': primary_book,
         'h2h': h2h_books,
         'totals': total_books,
+        'effective_h2h_quotes': effective_h2h_quotes,
         'line': line,
         'books': provenance,
     }, None
@@ -624,6 +712,7 @@ def predict(fixture):
         sharp_book_count=quality['sharp_book_count'],
         pooled_h2h_books=sorted(captured['h2h']),
         pooled_total_books=sorted(captured['totals']),
+        effective_h2h_quotes=captured['effective_h2h_quotes'],
         book_provenance=captured['books'],
         primary=res['primary'],
         primary_probability=res['primary_probability'],

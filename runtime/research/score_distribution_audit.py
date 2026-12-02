@@ -264,11 +264,205 @@ def _aware(value):
     return result
 
 
+_TOP3_ABSTAIN_MARKERS = frozenset({
+    '观望', '弃权', '不推', '不推荐', '放弃', '跳过', '无', '空', '暂不推荐',
+    'abstain', 'observe', 'pass', 'none', 'null', 'skip', 'no_bet', 'nobet',
+    'no_pick', 'nopick', 'hold', 'wait', 'watch', 'n/a', 'na', '-', '',
+})
+
+
+def _is_top3_abstain(value):
+    if value is None:
+        return True
+    return isinstance(value, str) and value.strip().casefold() in _TOP3_ABSTAIN_MARKERS
+
+
+def canonical_score(value, *, context='score'):
+    if isinstance(value, str) and re.fullmatch(r'\s*\d+\s*-\s*\d+\s*', value):
+        h, a = (int(p.strip()) for p in value.split('-', 1))
+        return f'{h}-{a}'
+    if (isinstance(value, (list, tuple)) and len(value) == 2
+            and all(type(x) is int and x >= 0 for x in value)):
+        return f'{value[0]}-{value[1]}'
+    raise ValueError(f'invalid score value in {context}: {value!r}')
+
+
+def _raw_top3_equal(left, right):
+    if _is_top3_abstain(left) and _is_top3_abstain(right):
+        return True
+    if isinstance(left, (list, tuple)) and isinstance(right, (list, tuple)):
+        l_clean = [None if _is_top3_abstain(x) else str(x).strip() for x in left]
+        r_clean = [None if _is_top3_abstain(x) else str(x).strip() for x in right]
+        return l_clean == r_clean
+    return left == right
+
+
+def extract_explicit_top3(container, *, context='payload'):
+    """Read explicit displayed top3 or legacy displayed_top3 alias from a single container."""
+    if not isinstance(container, dict):
+        return False, None
+    has_top3 = 'top3' in container
+    has_disp = 'displayed_top3' in container
+    if has_top3 and has_disp:
+        if not _raw_top3_equal(container['top3'], container['displayed_top3']):
+            raise ValueError(f'conflicting top3 and displayed_top3 in {context}')
+        return True, container['top3']
+    if has_top3:
+        return True, container['top3']
+    if has_disp:
+        return True, container['displayed_top3']
+    return False, None
+
+
+def normalize_and_validate_top3(raw_top3, *, primary=None, context='payload'):
+    """Validate and normalize a displayed top3 score list against business invariants.
+
+    Explicit null / abstain / empty list clears top3 without error.
+    Any non-empty displayed top3 MUST be a list/tuple of exactly 3 mutually distinct valid
+    scores and MUST include primary when primary is present (guaranteeing top1_hit => top3_hit).
+    """
+    if _is_top3_abstain(raw_top3):
+        return []
+    if not isinstance(raw_top3, (list, tuple)):
+        raise ValueError(f'{context} top3 must be a list of scores or abstain/null')
+    if len(raw_top3) > 3:
+        raise ValueError(f'{context} top3 must contain at most three entries')
+    if not raw_top3:
+        return []
+    if all(_is_top3_abstain(item) for item in raw_top3):
+        return []
+    if any(_is_top3_abstain(item) for item in raw_top3):
+        raise ValueError(f'{context} top3 cannot mix scores with abstain/null entries')
+    scores = [canonical_score(item, context=f'{context}.top3') for item in raw_top3]
+    if len(scores) != 3:
+        raise ValueError(f'{context} top3 must contain exactly three distinct scores')
+    if len(set(scores)) != 3:
+        raise ValueError(f'{context} top3 scores must be mutually distinct')
+    if primary is not None and primary not in scores:
+        raise ValueError(f'{context} top3 must include primary score {primary}')
+    return scores
+
+
+def resolve_authoritative_primary(payload):
+    """Read the displayed primary independently of the backup-score list."""
+    if not isinstance(payload, dict):
+        return None
+    displayed = payload.get('displayed_output')
+    if displayed is not None and not isinstance(displayed, dict):
+        raise ValueError('displayed_output must be a mapping')
+    raw = (payload if displayed is None else displayed).get('primary')
+    context = 'payload.primary' if displayed is None else 'displayed_output.primary'
+    return None if _is_top3_abstain(raw) else canonical_score(raw, context=context)
+
+
+def resolve_authoritative_score_picks(payload):
+    """Single authoritative score-pick reader shared by freeze validation and post-match review.
+
+    Priority:
+      1. Explicit ``payload['displayed_output']`` (written by TOP3/comprehensive resolution;
+         never falls back to underlying ``model_output`` or stale flat legacy keys).
+      2. Flat record explicit displayed fields (``top3`` / legacy alias ``displayed_top3``);
+         if both exist and disagree, raises ValueError rather than letting stale fields shadow.
+      3. Underlying model ``decoupled_top3`` ONLY when neither ``top3`` nor ``displayed_top3``
+         key is present in the flat payload.
+    """
+    if not isinstance(payload, dict):
+        return {'primary': None, 'top3': [], 'consensus_top3': []}
+
+    primary = resolve_authoritative_primary(payload)
+    if 'displayed_output' in payload and payload['displayed_output'] is not None:
+        displayed = payload['displayed_output']
+        top3_present, raw_top3 = extract_explicit_top3(displayed, context='displayed_output')
+        top3 = normalize_and_validate_top3(raw_top3, primary=primary, context='displayed_output') if top3_present else []
+        if 'consensus_top3' in displayed:
+            cons_top3 = normalize_and_validate_top3(
+                displayed.get('consensus_top3'), primary=primary, context='displayed_output.consensus_top3',
+            )
+        else:
+            cons_top3 = list(top3)
+        return {'primary': primary, 'top3': top3, 'consensus_top3': cons_top3}
+
+    explicit_present, raw_top3 = extract_explicit_top3(payload, context='payload')
+    if explicit_present:
+        top3 = normalize_and_validate_top3(raw_top3, primary=primary, context='payload')
+    elif 'decoupled_top3' in payload:
+        top3 = normalize_and_validate_top3(payload.get('decoupled_top3'), primary=primary, context='payload.decoupled_top3')
+    else:
+        top3 = []
+
+    if 'consensus_top3' in payload:
+        raw_cons = payload.get('consensus_top3')
+        cons_top3 = normalize_and_validate_top3(raw_cons, primary=None, context='payload.consensus_top3')
+    else:
+        cons_top3 = list(top3)
+    return {'primary': primary, 'top3': top3, 'consensus_top3': cons_top3}
+
+
 def validate_displayed_top3(payload):
+    """Enforce identical score-pick & displayed-top3 validation rules across freeze save and review."""
+    if not isinstance(payload, dict):
+        return
+    # Top3-selection slate containers hold a list of match pick dicts under 'top3'.
+    top3_val = payload.get('top3')
+    if isinstance(top3_val, (list, tuple)) and any(isinstance(x, dict) for x in top3_val):
+        if len(top3_val) > 3:
+            raise ValueError('top3 must contain at most three entries')
+        for item in top3_val:
+            if isinstance(item, dict):
+                validate_displayed_top3(item)
+        return
+
     for key in ('top3', 'displayed_top3', 'decoupled_top3', 'consensus_top3', 'kernel_top3'):
         values = payload.get(key)
         if isinstance(values, (list, tuple)) and len(values) > 3:
             raise ValueError(f'{key} must contain at most three entries')
+
+    # Validate nested displayed_output using the exact same authoritative parser.
+    if 'displayed_output' in payload and payload['displayed_output'] is not None:
+        resolve_authoritative_score_picks({'displayed_output': payload['displayed_output']})
+
+    # Validate flat fields too (even if displayed_output is also present, flat fields must not be malformed).
+    flat_view = {k: v for k, v in payload.items() if k != 'displayed_output'}
+    if any(k in flat_view for k in ('primary', 'top3', 'displayed_top3', 'decoupled_top3', 'consensus_top3')):
+        resolve_authoritative_score_picks(flat_view)
+    if 'kernel_top3' in flat_view:
+        normalize_and_validate_top3(flat_view.get('kernel_top3'), primary=None, context='payload.kernel_top3')
+
+
+def resolve_selection_primary(pick, model_payload, *, comprehensive_payload=None):
+    for container in (pick, comprehensive_payload or {}):
+        displayed = container.get('displayed_output')
+        if displayed is not None and not isinstance(displayed, dict):
+            raise ValueError('displayed_output must be a mapping')
+        displayed = displayed or {}
+        if 'primary' in displayed or 'primary' in container:
+            raw = displayed.get('primary', container.get('primary'))
+            return None if _is_top3_abstain(raw) else canonical_score(raw, context='displayed.primary')
+    return resolve_authoritative_primary(model_payload) if comprehensive_payload is None else None
+
+
+def resolve_selection_score_picks(pick, model_payload, *, comprehensive_payload=None):
+    """Read the effective displayed picks after the selection references have been verified."""
+    comp = comprehensive_payload or {}
+    for submitted in (pick, comp, model_payload):
+        validate_displayed_top3(submitted)
+    model_picks = resolve_authoritative_score_picks(model_payload)
+    primary = resolve_selection_primary(pick, model_payload, comprehensive_payload=comprehensive_payload)
+
+    # Model score arrays may fill the primary, but only explicit model display metadata
+    # can supply its backups when the selection and comprehensive record are silent.
+    model_display = {}
+    if comprehensive_payload is None and primary is not None:
+        model_display = {k: model_payload[k] for k in ('displayed_output', 'displayed_top3') if k in model_payload}
+    for context, container in (('TOP3 pick', pick), ('comprehensive payload', comp),
+                               ('model displayed metadata', model_display)):
+        displayed = container.get('displayed_output') or {}
+        present, raw = extract_explicit_top3(displayed, context=f'{context}.displayed_output')
+        if not present:
+            present, raw = extract_explicit_top3(container, context=context)
+        if present:
+            return primary, normalize_and_validate_top3(raw, primary=primary, context=context), model_picks
+    return primary, [], model_picks
 
 
 def _reference(reference, *, expected_track, match_id, cutoff, verify_record,
@@ -494,6 +688,8 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
     seen = set()
     ref_modes = set()
     for rank, item in enumerate(items, 1):
+        if not isinstance(item, dict) or not isinstance(item.get('match_id'), str) or not item['match_id'].strip():
+            raise ValueError('TOP3 selection requires an explicit match identity')
         validate_displayed_top3(item)
         match_id = item['match_id']
         if item.get('rank') != rank or match_id in seen:
@@ -506,6 +702,9 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
             cutoff=cutoff,
             require_single_model_inner=False,
         )
+        model_payload = (resolved['model_rec'] or {}).get('payload') or {}
+        comp_payload = resolved['comp_rec']['payload'] if resolved['comp_rec'] is not None else None
+        resolve_selection_score_picks(item, model_payload, comprehensive_payload=comp_payload)
         if resolved['mode'] == 'single_model':
             if scope != 'active_reference':
                 raise ValueError('single-model TOP3 selection requires active_reference scope')

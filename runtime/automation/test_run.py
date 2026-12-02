@@ -62,5 +62,19 @@ class RunTests(unittest.TestCase):
         for value in (True,0,29,301,150.0):
             with self.assertRaises(ValueError):execute('/does-not-exist','collect',max_collection_seconds=value)
 
+    def test_main_workflows_align_with_collect_only_run_entrypoint(self):
+        repo = Path(__file__).resolve().parents[2]
+        for rel in ('.github/workflows/unattended.yml', '.github/workflow-templates/unattended-private.yml'):
+            text = (repo / rel).read_text(encoding='utf-8')
+            self.assertIn('options: [collect]', text)
+            self.assertNotIn('[collect, train]', text)
+            self.assertNotIn('mode=train', text)
+            self.assertNotIn('lightgbm', text)
+            self.assertIn('python -m runtime.automation.run collect', text)
+        doc_text = (repo / 'docs/unattended-operation.md').read_text(encoding='utf-8')
+        self.assertIn('任务用途', doc_text)
+        self.assertIn('6639867d502a2dfe53a9a235c8761f8ee6b91533', doc_text)
+        self.assertIn('fbed25e9648e4ba4061042b7f97b6a2f23f1213c', doc_text)
+
 
 if __name__=='__main__':unittest.main()

@@ -11,6 +11,7 @@ import hashlib
 import json
 import math
 from pathlib import Path
+import re
 from urllib.parse import parse_qsl, urlparse
 
 FIELDS = {
@@ -59,6 +60,456 @@ BOOKMAKER_ALIASES = {
     'betfair_exchange': 'betfair exchange',
     'betfair_sb_uk': 'betfair',
 }
+KICKOFF_TIME_TOLERANCE = timedelta(minutes=15)
+COMPETITION_TO_ODDS_SPORT_KEY = {
+    'uefa.nations': 'soccer_uefa_nations_league',
+    'eng.1': 'soccer_epl',
+    'eng.2': 'soccer_efl_champ',
+    'eng.fa': 'soccer_fa_cup',
+    'eng.league_cup': 'soccer_england_efl_cup',
+    'esp.1': 'soccer_spain_la_liga',
+    'esp.2': 'soccer_spain_segunda_division',
+    'esp.copa_del_rey': 'soccer_spain_copa_del_rey',
+    'ger.1': 'soccer_germany_bundesliga',
+    'ger.2': 'soccer_germany_bundesliga2',
+    'ger.dfb_pokal': 'soccer_germany_dfb_pokal',
+    'ita.1': 'soccer_italy_serie_a',
+    'ita.2': 'soccer_italy_serie_b',
+    'ita.coppa_italia': 'soccer_italy_coppa_italia',
+    'fra.1': 'soccer_france_ligue_one',
+    'fra.2': 'soccer_france_ligue_two',
+    'fra.coupe_de_france': 'soccer_france_coupe_de_france',
+    'ned.1': 'soccer_netherlands_eredivisie',
+    'por.1': 'soccer_portugal_primeira_liga',
+    'nor.1': 'soccer_norway_eliteserien',
+    'swe.1': 'soccer_sweden_allsvenskan',
+    'jpn.1': 'soccer_japan_j_league',
+    'bra.1': 'soccer_brazil_campeonato',
+    'uefa.champions': 'soccer_uefa_champs_league',
+    'uefa.europa': 'soccer_uefa_europa_league',
+    'uefa.europa.conf': 'soccer_uefa_europa_conference_league',
+    'tur.1': 'soccer_turkey_super_league',
+    'sco.1': 'soccer_spl',
+    'bel.1': 'soccer_belgium_first_div',
+    'aut.1': 'soccer_austria_bundesliga',
+    'sui.1': 'soccer_switzerland_superleague',
+    'den.1': 'soccer_denmark_superliga',
+    'gre.1': 'soccer_greece_super_league',
+    'usa.1': 'soccer_usa_mls',
+    'mex.1': 'soccer_mexico_ligamx',
+    'arg.1': 'soccer_argentina_primera_division',
+    'aus.1': 'soccer_australia_aleague',
+    'kor.1': 'soccer_korea_kleague1',
+}
+ODDS_SPORT_KEY_TO_COMPETITION = {v: k for k, v in COMPETITION_TO_ODDS_SPORT_KEY.items()}
+INFER_LEAGUE_MAP = {
+    'lg_BEJAVP29': ('uefa.nations', 'UEFANLA', 'A'),
+    'lg_4GXKQVPJ': ('uefa.nations', 'UEFANLB', 'B'),
+    'lg_FDN4KCTA': ('uefa.nations', 'UEFANLC', 'C'),
+}
+INFER_LEAGUE_NAME_MAP = {name: (comp, lid, grade) for lid, (comp, name, grade) in INFER_LEAGUE_MAP.items()}
+_BUILTIN_REVIEWED_ALIASES = (
+    {
+        'version': 'nations-national-teams-20261112-1',
+        'provider': ('the-odds-api', 'infersports'),
+        'cohort': 'uefa.nations',
+        'reviewed_at': '2026-11-12T13:43:21.438909+00:00',
+        'espn_id': '465',
+        'espn_name': 'Türkiye',
+        'provider_name': 'Turkey',
+    },
+    {
+        'version': 'nations-national-teams-20261112-1',
+        'provider': ('the-odds-api',),
+        'cohort': 'uefa.nations',
+        'reviewed_at': '2026-11-12T13:43:21.438909+00:00',
+        'espn_id': '450',
+        'espn_name': 'Czechia',
+        'provider_name': 'Czech Republic',
+    },
+    {
+        'version': 'nations-bosnia-20261116-1',
+        'provider': ('the-odds-api',),
+        'cohort': 'uefa.nations',
+        'reviewed_at': '2026-11-16T09:30:46+00:00',
+        'espn_id': '452',
+        'espn_name': 'Bosnia-Herzegovina',
+        'provider_name': 'Bosnia & Herzegovina',
+    },
+)
+_NON_REGULAR_STAGE_TOKENS = frozenset({
+    'playoff', 'playoffs', 'relegation', 'knockout', 'cup', 'copa', 'pokal',
+    'coupe', 'coppa', 'supercup', 'supercoppa', 'friendly', 'promotion',
+    'final', 'finals', 'semifinal', 'quarterfinal', 'qualifying',
+})
+_CONFIG_ALIAS_CACHE = None
+
+
+def _normalize_trusted_alias_rule(rule, *, default_provider=None, default_cohort=None):
+    """Validate a trusted repository alias-review rule; reject rules missing review metadata."""
+    if not isinstance(rule, dict):
+        return None
+    version = rule.get('version')
+    cohort = rule.get('cohort') or default_cohort
+    reviewed_at = rule.get('reviewed_at')
+    espn_id = str(rule.get('espn_id', '')).strip()
+    espn_name = rule.get('espn_name')
+    provider_name = rule.get('provider_name')
+    if (not isinstance(version, str) or not version.strip()
+            or not isinstance(cohort, str) or not cohort.strip()
+            or not espn_id
+            or not isinstance(espn_name, str) or not espn_name.strip()
+            or not isinstance(provider_name, str) or not provider_name.strip()):
+        return None
+    try:
+        aware(reviewed_at)
+    except (TypeError, ValueError):
+        return None
+    raw_prov = rule.get('provider', default_provider)
+    if isinstance(raw_prov, str) and raw_prov.strip():
+        providers = (raw_prov.strip().casefold(),)
+    elif isinstance(raw_prov, (list, tuple, set, frozenset)):
+        providers = tuple(str(p).strip().casefold() for p in raw_prov if isinstance(p, str) and p.strip())
+    else:
+        providers = ()
+    if not providers:
+        return None
+    return {
+        'version': version.strip(),
+        'provider': providers,
+        'cohort': cohort.strip(),
+        'reviewed_at': reviewed_at,
+        'espn_id': espn_id,
+        'espn_name': espn_name.strip(),
+        'provider_name': provider_name.strip(),
+        'trusted': True,
+    }
+
+
+def _load_config_aliases():
+    """Load reviewed team aliases ONLY from trusted built-in and repository config registries."""
+    global _CONFIG_ALIAS_CACHE
+    if _CONFIG_ALIAS_CACHE is not None:
+        return _CONFIG_ALIAS_CACHE
+    entries = []
+    for raw in _BUILTIN_REVIEWED_ALIASES:
+        norm = _normalize_trusted_alias_rule(raw)
+        if norm is not None:
+            entries.append(norm)
+    configs_dir = Path(__file__).resolve().parents[1] / 'configs'
+    market_aliases_path = configs_dir / 'market-team-alias-reviews.json'
+    if market_aliases_path.is_file():
+        try:
+            reviews = json.loads(market_aliases_path.read_text(encoding='utf-8'))
+            for rev in reviews if isinstance(reviews, list) else []:
+                if not isinstance(rev, dict):
+                    continue
+                for team in rev.get('teams') or []:
+                    if not isinstance(team, dict):
+                        continue
+                    norm = _normalize_trusted_alias_rule({
+                        'version': rev.get('version'),
+                        'provider': rev.get('provider') or 'the-odds-api',
+                        'cohort': rev.get('cohort'),
+                        'reviewed_at': rev.get('reviewed_at'),
+                        'espn_id': team.get('espn_id'),
+                        'espn_name': team.get('espn_name'),
+                        'provider_name': team.get('provider_name'),
+                    })
+                    if norm is not None:
+                        entries.append(norm)
+        except (OSError, ValueError, TypeError):
+            pass
+    infer_aliases_path = configs_dir / 'infer-nations-alias-reviews.json'
+    if infer_aliases_path.is_file():
+        try:
+            reviews = json.loads(infer_aliases_path.read_text(encoding='utf-8'))
+            for rev in reviews if isinstance(reviews, list) else []:
+                if not isinstance(rev, dict):
+                    continue
+                norm = _normalize_trusted_alias_rule({
+                    'version': rev.get('version'),
+                    'provider': rev.get('provider') or 'infersports',
+                    'cohort': rev.get('cohort') or 'uefa.nations',
+                    'reviewed_at': rev.get('reviewed_at'),
+                    'espn_id': rev.get('espn_id'),
+                    'espn_name': rev.get('espn_name'),
+                    'provider_name': rev.get('provider_name'),
+                })
+                if norm is not None:
+                    entries.append(norm)
+        except (OSError, ValueError, TypeError):
+            pass
+    _CONFIG_ALIAS_CACHE = tuple(entries)
+    return _CONFIG_ALIAS_CACHE
+
+
+def _inline_alias_review_timestamps(container):
+    """Extract reviewed_at timestamps from attached audit metadata solely for cutoff-violation checks."""
+    stamps = []
+    if not isinstance(container, dict):
+        return stamps
+    raw_reviews = []
+    if isinstance(container.get('identity_alias_review'), dict):
+        raw_reviews.append(container['identity_alias_review'])
+    if isinstance(container.get('identity_alias_reviews'), list):
+        raw_reviews.extend(r for r in container['identity_alias_reviews'] if isinstance(r, dict))
+    for rev in raw_reviews:
+        if 'reviewed_at' in rev:
+            stamps.append(rev.get('reviewed_at'))
+        if isinstance(rev.get('used_reviews'), list):
+            for sub in rev['used_reviews']:
+                if isinstance(sub, dict) and 'reviewed_at' in sub:
+                    stamps.append(sub.get('reviewed_at'))
+    return stamps
+
+
+def _is_espn_id_token(value):
+    return isinstance(value, str) and value.strip().casefold().startswith('espn:')
+
+
+def _strip_espn_prefix(value):
+    if not isinstance(value, str):
+        return None
+    raw = value.strip()
+    if raw.casefold().startswith('espn:'):
+        return raw.split(':', 1)[1].strip() or None
+    return raw or None
+
+
+def _base_competition_code(fixture):
+    comp = fixture.get('competition') or fixture.get('cohort')
+    if not isinstance(comp, str) or not comp.strip():
+        return None
+    return comp.strip().split(':', 1)[0].casefold()
+
+
+def _extract_nations_grade(fixture):
+    cohort = fixture.get('cohort')
+    if isinstance(cohort, str) and cohort.casefold().startswith('uefa.nations:'):
+        parts = cohort.split(':')
+        if len(parts) >= 2 and parts[1].strip().upper() in ('A', 'B', 'C', 'D'):
+            return parts[1].strip().upper()
+    return None
+
+
+def _resolve_espn_board_sides(board, fixture):
+    match_id = fixture.get('match_id')
+    if not isinstance(board, dict) or not isinstance(match_id, str):
+        return {}
+    ev_id = _strip_espn_prefix(match_id)
+    if not ev_id:
+        return {}
+    events = [event for event in board.get('events') or []
+              if isinstance(event, dict) and str(event.get('id', '')).strip() == ev_id]
+    if len(events) != 1:
+        return {}
+    event = events[0]
+    try:
+        if abs(aware(event.get('date')) - aware(fixture.get('kickoff_at'))) > KICKOFF_TIME_TOLERANCE:
+            return {}
+    except (TypeError, ValueError):
+        return {}
+    comps = event.get('competitions') or []
+    if not comps or not isinstance(comps[0], dict):
+        return {}
+    sides = {}
+    for comp in comps[0].get('competitors') or []:
+        if not isinstance(comp, dict):
+            continue
+        ha = comp.get('homeAway')
+        team = comp.get('team') or {}
+        if ha in ('home', 'away') and isinstance(team, dict):
+            if ha in sides:
+                return {}
+            tid = str(team.get('id') or '').strip()
+            tname = team.get('displayName') or team.get('name')
+            if tid and isinstance(tname, str) and tname.strip():
+                sides[ha] = {'id': tid, 'name': tname.strip()}
+    return sides if set(sides) == {'home', 'away'} else {}
+
+
+def _team_id(value, namespace, *, explicit=False):
+    if type(value) is int and explicit:
+        value = str(value)
+    if not isinstance(value, str) or not value.strip():
+        return None
+    label, sep, token = value.strip().partition(':')
+    if sep and (explicit or label.casefold() in ('espn', namespace)):
+        return (label.casefold(), token.strip()) if token.strip() else None
+    if explicit:
+        return namespace, label
+    return None
+
+
+def resolve_fixture_team_identities(fixture, *, identity_board=None, provider=None):
+    """Check all directional name and same-namespace ID claims before selecting a display name."""
+    board_sides = _resolve_espn_board_sides(identity_board, fixture)
+    namespace = str(fixture.get('match_id') or '').partition(':')[0].casefold() or 'espn'
+    competition, cutoff = _base_competition_code(fixture), fixture.get('cutoff_at')
+    resolved = {}
+    for side in ('home', 'away'):
+        names = []
+        ids = {}
+        id_conflict = False
+        for key in (side, f'{side}_name', f'{side}_team', f'{side}_id', f'{side}_team_id'):
+            value = fixture.get(key)
+            explicit = key.endswith('_id')
+            identity = _team_id(value, namespace, explicit=explicit)
+            if identity is not None:
+                ns, claimed = identity
+                id_conflict |= ids.setdefault(ns, claimed) != claimed
+            elif not explicit and isinstance(value, str) and value.strip():
+                names.append(value.strip())
+        board_team = board_sides.get(side) or {}
+        board_id = board_team.get('id')
+        board_conflict = board_id is not None and ids.setdefault('espn', board_id) != board_id
+        if board_team:
+            names.append(board_team['name'])
+        name = names[0] if names else None
+        target = {'id': ids.get('espn'), 'name': name}
+        alias_scope = {'competition': competition, 'provider': provider, 'cutoff': cutoff}
+        name_conflict = any(
+            not team_identity_matches(target, other, **alias_scope)
+            for other in names[1:]
+        )
+        resolved[side] = dict(target, ids=ids, identity_conflict=id_conflict or name_conflict,
+                              board_id_conflict=board_conflict)
+    return resolved
+
+
+def team_identity_matches(target_team, raw_name, *, competition=None, provider=None, cutoff=None):
+    """Verify exact or trusted repository reviewed-alias team match (never fuzzy/untrusted inline).
+
+    Reviewed aliases MUST come from the trusted repository registry (_load_config_aliases),
+    carry valid review metadata (version, cohort, provider, espn_id, timezone-aware reviewed_at),
+    match the fixture competition and provider, and have reviewed_at <= cutoff.
+    """
+    if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(target_team, dict):
+        return False
+    raw_norm = raw_name.strip().casefold()
+    t_name = target_team.get('name')
+    t_id = target_team.get('id')
+    if isinstance(t_name, str) and t_name.strip() and not _is_espn_id_token(t_name):
+        if t_name.strip().casefold() == raw_norm:
+            return True
+    # Reviewed aliases require a verified competition scope AND a verified cutoff timestamp.
+    comp_norm = competition.strip().casefold() if isinstance(competition, str) and competition.strip() else None
+    if not comp_norm or cutoff is None:
+        return False
+    try:
+        cutoff_dt = aware(cutoff) if isinstance(cutoff, str) else cutoff
+    except (TypeError, ValueError):
+        return False
+    if cutoff_dt is None or getattr(cutoff_dt, 'tzinfo', None) is None:
+        return False
+    prov_norm_req = provider.strip().casefold() if isinstance(provider, str) and provider.strip() else None
+
+    for rule in _load_config_aliases():
+        if not isinstance(rule, dict) or rule.get('trusted') is not True:
+            continue
+        r_espn_name = rule.get('espn_name')
+        r_prov_name = rule.get('provider_name')
+        r_cohort = rule.get('cohort')
+        r_at = rule.get('reviewed_at')
+        r_id = str(rule.get('espn_id', '')).strip()
+        r_providers = rule.get('provider') or ()
+        if not (isinstance(r_espn_name, str) and isinstance(r_prov_name, str)
+                and isinstance(r_cohort, str) and r_cohort.strip() and r_id and r_at):
+            continue
+        if r_cohort.strip().split(':', 1)[0].casefold() != comp_norm:
+            continue
+        if prov_norm_req and prov_norm_req not in r_providers:
+            continue
+        try:
+            if aware(r_at) > cutoff_dt:
+                continue
+        except (TypeError, ValueError):
+            continue
+        espn_norm = r_espn_name.strip().casefold()
+        prov_norm = r_prov_name.strip().casefold()
+        if t_id:
+            if r_id != str(t_id).strip():
+                continue
+            if isinstance(t_name, str) and t_name.strip() and t_name.strip().casefold() not in (espn_norm, prov_norm):
+                continue
+            if raw_norm in (prov_norm, espn_norm):
+                return True
+        elif isinstance(t_name, str) and t_name.strip():
+            t_norm = t_name.strip().casefold()
+            if (t_norm == espn_norm and raw_norm == prov_norm) or (t_norm == prov_norm and raw_norm == espn_norm):
+                return True
+    return False
+
+
+def _stage_conflict(fixture_stage, raw_stage):
+    if not isinstance(fixture_stage, str) or not isinstance(raw_stage, str):
+        return False
+    f_norm = fixture_stage.strip().casefold()
+    r_norm = raw_stage.strip().casefold()
+    if not f_norm or not r_norm or f_norm == r_norm:
+        return False
+    f_non_reg = any(tok in f_norm for tok in _NON_REGULAR_STAGE_TOKENS)
+    r_non_reg = any(tok in r_norm for tok in _NON_REGULAR_STAGE_TOKENS)
+    if f_non_reg != r_non_reg:
+        return True
+    if f_norm in ('regular', 'regular-season', 'league-phase') and r_norm in ('regular', 'regular-season', 'league-phase'):
+        return False
+    return f_norm != r_norm
+
+
+def _group_conflict(expected, result):
+    for key in ('group', 'group_id', 'competition_group'):
+        left, right = expected.get(key), result.get(key)
+        if left is not None and right is not None and str(left).strip().casefold() != str(right).strip().casefold():
+            return True
+    left, right = _extract_nations_grade(expected), _extract_nations_grade(result)
+    return left is not None and right is not None and left != right
+
+
+def check_result_fixture_identity(result_entry, expected_fixture, *, kickoff_tolerance=KICKOFF_TIME_TOLERANCE):
+    """Verify a match result refers to the same fixture (match_id, directional teams, competition, stage, kickoff)."""
+    reasons = []
+    if not isinstance(expected_fixture, dict) or not isinstance(result_entry, dict):
+        return reasons
+    exp_mid = expected_fixture.get('match_id')
+    res_mid = result_entry.get('match_id')
+    if exp_mid and res_mid and exp_mid != res_mid:
+        reasons.append('RESULT_MATCH_ID_MISMATCH')
+    exp_comp = _base_competition_code(expected_fixture)
+    res_comp = _base_competition_code(result_entry)
+    if exp_comp and res_comp and exp_comp != res_comp:
+        reasons.append('RESULT_COMPETITION_MISMATCH')
+    if _stage_conflict(expected_fixture.get('stage'), result_entry.get('stage')):
+        reasons.append('RESULT_STAGE_MISMATCH')
+    if _group_conflict(expected_fixture, result_entry):
+        reasons.append('RESULT_GROUP_MISMATCH')
+    exp_ko = expected_fixture.get('kickoff_at')
+    res_ko = result_entry.get('kickoff_at')
+    if exp_ko and res_ko:
+        try:
+            if abs(aware(res_ko) - aware(exp_ko)) > kickoff_tolerance:
+                reasons.append('RESULT_KICKOFF_MISMATCH')
+        except (TypeError, ValueError):
+            reasons.append('RESULT_KICKOFF_INVALID')
+    exp_teams = resolve_fixture_team_identities(expected_fixture)
+    res_teams = resolve_fixture_team_identities(result_entry)
+    if any(team['identity_conflict'] for team in exp_teams.values()):
+        reasons.append('RESULT_FIXTURE_TEAM_IDENTITY_CONFLICT')
+    if any(team['identity_conflict'] for team in res_teams.values()):
+        reasons.append('RESULT_INTERNAL_IDENTITY_CONFLICT')
+    if any(exp_teams[side]['ids'][ns] != res_teams[side]['ids'][ns]
+           for side in ('home', 'away') for ns in exp_teams[side]['ids'].keys() & res_teams[side]['ids'].keys()):
+        reasons.append('RESULT_TEAM_ID_MISMATCH')
+    compare = {'competition': exp_comp, 'cutoff': expected_fixture.get('cutoff_at')}
+    mismatched = any(exp_teams[side]['name'] and res_teams[side]['name']
+                     and not team_identity_matches(exp_teams[side], res_teams[side]['name'], **compare)
+                     for side in ('home', 'away'))
+    if mismatched:
+        swapped = (team_identity_matches(exp_teams['home'], res_teams['away']['name'], **compare)
+                   and team_identity_matches(exp_teams['away'], res_teams['home']['name'], **compare))
+        reasons.append('RESULT_TEAMS_SWAPPED' if swapped else 'RESULT_TEAM_MISMATCH')
+    return reasons
 
 
 def aware(value):
@@ -197,13 +648,40 @@ def _retained_quote_response(evidence, checksum):
     return response
 
 
+def _infer_event_identity_key(cand):
+    home = (_extract_team_name(cand.get('home_team')) or '').casefold()
+    away = (_extract_team_name(cand.get('away_team')) or '').casefold()
+    league = cand.get('league')
+    lid = league.get('id') if isinstance(league, dict) else None
+    lname = league.get('name') if isinstance(league, dict) else None
+    ko_raw = cand.get('scheduled_at')
+    try:
+        ko_norm = aware(ko_raw).astimezone(timezone.utc).isoformat() if ko_raw is not None else ''
+    except (TypeError, ValueError):
+        ko_norm = repr(ko_raw)
+    stage_raw = cand.get('stage') or cand.get('phase')
+    stage_norm = stage_raw.strip().casefold() if isinstance(stage_raw, str) and stage_raw.strip() else ''
+    return (home, away, lid, lname, ko_norm, stage_norm)
+
+
 def _infer_quote_rows(response, event_id):
     if not isinstance(response, dict):
         return
     if isinstance(response.get('data'), list):
-        for entry in response['data']:
-            if isinstance(entry, dict) and entry.get('event_id') == event_id:
-                yield from _infer_quote_rows(entry.get('odds'), event_id)
+        matched = [
+            entry for entry in response['data']
+            if isinstance(entry, dict) and entry.get('event_id') == event_id
+        ]
+        if len(matched) > 1:
+            id_keys = {
+                _infer_event_identity_key(e)
+                for e in matched
+                if any(k in e for k in ('home_team', 'away_team', 'scheduled_at', 'league'))
+            }
+            if len(id_keys) > 1:
+                return
+        for entry in matched:
+            yield from _infer_quote_rows(entry.get('odds'), event_id)
     elif response.get('event_id') == event_id and response.get('stale') is False:
         for row in response.get('odds', []):
             if (isinstance(row, dict) and row.get('period') == 'full_time'
@@ -213,34 +691,456 @@ def _infer_quote_rows(response, event_id):
                        row.get('line'), row.get('prices'), row.get('as_of'))
 
 
+def _odds_api_event_identity_key(event):
+    home = (_extract_team_name(event.get('home_team')) or '').casefold()
+    away = (_extract_team_name(event.get('away_team')) or '').casefold()
+    sk_raw = event.get('sport_key')
+    sk = sk_raw.strip().casefold() if isinstance(sk_raw, str) and sk_raw.strip() else ''
+    ko_raw = event.get('commence_time')
+    try:
+        ko_norm = aware(ko_raw).astimezone(timezone.utc).isoformat() if ko_raw is not None else ''
+    except (TypeError, ValueError):
+        ko_norm = repr(ko_raw)
+    stage_raw = event.get('stage') or event.get('phase')
+    stage = stage_raw.strip().casefold() if isinstance(stage_raw, str) and stage_raw.strip() else ''
+    return (home, away, sk, ko_norm, stage)
+
+
+def _find_odds_api_events(response, event_id):
+    events = response if isinstance(response, list) else ([response] if isinstance(response, dict) else [])
+    return [e for e in events if isinstance(e, dict) and e.get('id') == event_id]
+
+
+def _odds_api_event_quote_rows(event):
+    if not isinstance(event, dict):
+        return
+    for book in event.get('bookmakers', []):
+        for row in book.get('markets', []):
+            market = row.get('key')
+            sides = {
+                'h2h': {event.get('home_team'): 'home', 'Draw': 'draw', event.get('away_team'): 'away'},
+                'totals': {'Over': 'over', 'Under': 'under'},
+                'spreads': {event.get('home_team'): 'home', event.get('away_team'): 'away'},
+            }.get(market)
+            outcomes = row.get('outcomes', [])
+            if not sides or None in sides or len(outcomes) != len(sides) or {o.get('name') for o in outcomes} != set(sides):
+                continue
+            prices = {sides[o['name']]: o.get('price') for o in outcomes}
+            market = {'h2h': '1x2', 'spreads': 'asian_handicap'}.get(market, market)
+            points = {o.get('point') for o in outcomes}
+            line = next(iter(points)) if market == 'totals' and len(points) == 1 else None
+            if market == 'asian_handicap':
+                by_side = {sides[o['name']]: o.get('point') for o in outcomes}
+                if type(by_side['home']) in (int, float) and by_side['away'] == -by_side['home']:
+                    line = by_side['home']
+            yield row, book.get('key'), market, line, prices, row.get('last_update')
+
+
 def _odds_api_quote_rows(response, event_id):
-    events = response if isinstance(response, list) else [response]
-    for event in events:
-        if not isinstance(event, dict) or event.get('id') != event_id:
+    matched = _find_odds_api_events(response, event_id)
+    if not matched:
+        return
+    # Refuse duplicate objects with the same event ID; identity and prices must come from one unambiguous event.
+    if len(matched) > 1:
+        if len({_odds_api_event_identity_key(e) for e in matched}) > 1:
+            return
+        # Even if identities match, require a single unambiguous event object rather than splitting across copies.
+        return
+    yield from _odds_api_event_quote_rows(matched[0])
+
+
+def _find_odds_api_event(response, event_id):
+    matched = _find_odds_api_events(response, event_id)
+    if len(matched) == 1:
+        return matched[0]
+    return None
+
+
+def _find_infer_events(response, event_id, extra_responses=()):
+    candidates = []
+    if isinstance(response, dict):
+        if isinstance(response.get('event'), dict) and response['event'].get('id', event_id) == event_id:
+            candidates.append(response['event'])
+        if response.get('id') == event_id or (response.get('event_id') == event_id and ('home_team' in response or 'away_team' in response)):
+            candidates.append(response)
+        if isinstance(response.get('data'), list):
+            for entry in response['data']:
+                if isinstance(entry, dict) and (entry.get('id') == event_id or entry.get('event_id') == event_id):
+                    candidates.append(entry)
+    for extra in extra_responses:
+        if not isinstance(extra, dict):
             continue
-        for book in event.get('bookmakers', []):
-            for row in book.get('markets', []):
-                market = row.get('key')
-                sides = {
-                    'h2h': {event.get('home_team'): 'home', 'Draw': 'draw', event.get('away_team'): 'away'},
-                    'totals': {'Over': 'over', 'Under': 'under'},
-                    'spreads': {event.get('home_team'): 'home', event.get('away_team'): 'away'},
-                }.get(market)
-                outcomes = row.get('outcomes', [])
-                if not sides or None in sides or len(outcomes) != len(sides) or {o.get('name') for o in outcomes} != set(sides):
+        if isinstance(extra.get('data'), list):
+            for entry in extra['data']:
+                if isinstance(entry, dict) and (entry.get('id') == event_id or entry.get('event_id') == event_id):
+                    candidates.append(entry)
+        elif extra.get('id') == event_id or extra.get('event_id') == event_id:
+            candidates.append(extra)
+    return candidates
+
+
+def _find_infer_event(response, event_id, extra_responses=()):
+    candidates = _find_infer_events(response, event_id, extra_responses=extra_responses)
+    identity_cands = [
+        cand for cand in candidates
+        if 'home_team' in cand or 'away_team' in cand or 'scheduled_at' in cand or 'league' in cand
+    ]
+    if identity_cands:
+        if len({_infer_event_identity_key(c) for c in identity_cands}) > 1:
+            return None
+        return identity_cands[0]
+    return candidates[0] if candidates else None
+
+
+def _extract_team_name(raw_team):
+    if isinstance(raw_team, str) and raw_team.strip():
+        return raw_team.strip()
+    if isinstance(raw_team, dict):
+        for k in ('name', 'displayName', 'shortName'):
+            if isinstance(raw_team.get(k), str) and raw_team[k].strip():
+                return raw_team[k].strip()
+    return None
+
+
+def _collect_auxiliary_evidence(fixture, item, retained, *, evidence_root=None):
+    """Load only checksum-bound and pre-cutoff identity captures from the collection endpoints."""
+    identity_board = None
+    extra_events = []
+    seen_ids = set()
+    try:
+        cutoff = aware(fixture.get('cutoff_at'))
+    except (TypeError, ValueError):
+        return None, []
+
+    candidate_sources = []
+    for container in (item, fixture):
+        if not isinstance(container, dict):
+            continue
+        for key in ('identity_evidence', 'provider_event_evidence', 'event_evidence'):
+            val = container.get(key)
+            if isinstance(val, dict):
+                candidate_sources.append((val.get('sha256'), val))
+    for sha, val in (retained or {}).items():
+        if isinstance(val, dict):
+            candidate_sources.append((sha, val))
+
+    for sha, entry in candidate_sources:
+        if not isinstance(sha, str) or not re.fullmatch(r'[0-9a-f]{64}', sha):
+            continue
+        marker = id(entry)
+        if marker in seen_ids:
+            continue
+        seen_ids.add(marker)
+        try:
+            url = entry['url']
+            public_url(url)
+            endpoint = urlparse(url)
+            host = normalize_host(url)
+            capture = aware(entry.get('captured_at') or entry.get('query_time'))
+            if capture > cutoff or ('query_time' in entry and aware(entry['query_time']) != capture):
+                continue
+            comp = _base_competition_code(fixture)
+            is_board = (host == 'site.api.espn.com' and comp is not None
+                        and endpoint.path.rstrip('/') == f'/apis/site/v2/sports/soccer/{comp}/scoreboard')
+            is_infer_event = (host == 'api.infersports.dev'
+                              and bool(re.fullmatch(r'/v1/events(?:/evt_[A-Za-z0-9]+)?/?', endpoint.path)))
+            if not (is_board or is_infer_event):
+                continue
+            proof = entry
+            if 'payload' not in proof:
+                if evidence_root is None:
                     continue
-                prices = {sides[o['name']]: o.get('price') for o in outcomes}
-                market = {'h2h': '1x2', 'spreads': 'asian_handicap'}.get(market, market)
-                points = {o.get('point') for o in outcomes}
-                line = next(iter(points)) if market == 'totals' and len(points) == 1 else None
-                if market == 'asian_handicap':
-                    by_side = {sides[o['name']]: o.get('point') for o in outcomes}
-                    if type(by_side['home']) in (int, float) and by_side['away'] == -by_side['home']:
-                        line = by_side['home']
-                yield row, book.get('key'), market, line, prices, row.get('last_update')
+                root = Path(evidence_root).resolve()
+                rel = Path(proof['file'])
+                path = (root / rel).resolve()
+                if rel.is_absolute() or not path.is_relative_to(root):
+                    continue
+                proof = dict(proof, file=str(path))
+            parsed = _retained_quote_response(proof, sha)
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+        if not isinstance(parsed, dict):
+            continue
+        if is_board and _resolve_espn_board_sides(parsed, fixture) and identity_board is None:
+            identity_board = parsed
+        if is_infer_event:
+            extra_events.append(parsed)
+    return identity_board, extra_events
 
 
-def _source_confirms_quote(response, host, item, quoted):
+def verify_raw_event_binding(
+    fixture,
+    item,
+    response,
+    host,
+    *,
+    identity_board=None,
+    extra_events=(),
+    kickoff_tolerance=KICKOFF_TIME_TOLERANCE,
+):
+    """Strongly bind a retained raw provider event to the target fixture.
+
+    Distinguishes:
+      - MISMATCH: raw event positively contradicts target fixture (swapped teams, wrong
+        teams/match, wrong competition/stage, kickoff outside tolerance, wrong event_id,
+        or non-regulation-90 scope). Quotes with MISMATCH must be rejected from BOTH
+        prediction use and formal KPI eligibility.
+      - INCOMPLETE: raw event lacks positive identity fields (teams, competition, kickoff)
+        or target fixture lacks identity/crosswalk. Cannot auto-certify formal KPI even
+        when verified=True / identity_verified=True.
+      - CONFIRMED: all positive event identity checks pass.
+    """
+    mismatch = []
+    incomplete = []
+    if not isinstance(fixture, dict) or not isinstance(item, dict):
+        return {
+            'status': 'MISMATCH',
+            'reasons': ['INVALID_FIXTURE_OR_QUOTE'],
+            'mismatch_reasons': ['INVALID_FIXTURE_OR_QUOTE'],
+            'incomplete_reasons': [],
+        }
+
+    # 1. Regulation-90 scope check
+    if fixture.get('score_basis') not in (None, 'regulation_90') or item.get('period', 'regulation_90') != 'regulation_90':
+        mismatch.append('NON_REGULATION_90_SCOPE')
+
+    event_id = item.get('provider_match_id')
+    if not isinstance(event_id, str) or not event_id.strip():
+        mismatch.append('MISSING_PROVIDER_EVENT_ID')
+        return {
+            'status': 'MISMATCH',
+            'reasons': mismatch,
+            'mismatch_reasons': mismatch,
+            'incomplete_reasons': incomplete,
+        }
+
+    is_infer = host == 'api.infersports.dev'
+    provider_name = 'infersports' if is_infer else 'the-odds-api'
+    raw_event = None
+    if is_infer:
+        # Check odds response event_id matches
+        if isinstance(response, dict):
+            if isinstance(response.get('data'), list):
+                matched_odds = [
+                    e for e in response['data']
+                    if isinstance(e, dict) and e.get('event_id') == event_id
+                ]
+                if not matched_odds:
+                    mismatch.append('RAW_EVENT_ID_NOT_FOUND')
+                elif len(matched_odds) > 1:
+                    id_keys = {
+                        _infer_event_identity_key(e)
+                        for e in matched_odds
+                        if any(k in e for k in ('home_team', 'away_team', 'scheduled_at', 'league'))
+                    }
+                    if len(id_keys) > 1:
+                        mismatch.append('DUPLICATE_CONFLICTING_RAW_EVENT_ID')
+            elif response.get('event_id') != event_id:
+                mismatch.append('RAW_EVENT_ID_NOT_FOUND')
+        infer_cands = _find_infer_events(response, event_id, extra_responses=extra_events)
+        infer_id_cands = [
+            cand for cand in infer_cands
+            if 'home_team' in cand or 'away_team' in cand or 'scheduled_at' in cand or 'league' in cand
+        ]
+        if len(infer_id_cands) > 1 and len({_infer_event_identity_key(c) for c in infer_id_cands}) > 1:
+            mismatch.append('DUPLICATE_CONFLICTING_RAW_EVENT_ID')
+        elif infer_id_cands:
+            raw_event = infer_id_cands[0]
+        elif infer_cands:
+            raw_event = infer_cands[0]
+    else:
+        matched_events = _find_odds_api_events(response, event_id)
+        if not matched_events:
+            mismatch.append('RAW_EVENT_ID_NOT_FOUND')
+        elif len(matched_events) > 1:
+            mismatch.append('DUPLICATE_CONFLICTING_RAW_EVENT_ID')
+        else:
+            raw_event = matched_events[0]
+
+    if raw_event is None:
+        if not mismatch:
+            incomplete.append('MISSING_POSITIVE_EVENT_IDENTITY_EVIDENCE')
+        all_reasons = list(dict.fromkeys([*mismatch, *incomplete]))
+        return {
+            'status': 'MISMATCH' if mismatch else 'INCOMPLETE',
+            'reasons': all_reasons,
+            'mismatch_reasons': list(dict.fromkeys(mismatch)),
+            'incomplete_reasons': list(dict.fromkeys(incomplete)),
+            'raw_event': None,
+        }
+
+    # 2. Directional home/away team identity (exact or trusted repository reviewed alias ONLY)
+    comp_code = _base_competition_code(fixture)
+    cutoff = fixture.get('cutoff_at')
+    # Inline alias metadata can NEVER expand the trusted alias set, but late reviewed_at still vetoes.
+    if cutoff is not None:
+        try:
+            cutoff_dt = aware(cutoff) if isinstance(cutoff, str) else cutoff
+        except (TypeError, ValueError):
+            cutoff_dt = None
+        if cutoff_dt is not None:
+            for stamp in (*_inline_alias_review_timestamps(fixture), *_inline_alias_review_timestamps(item)):
+                if stamp is None:
+                    continue
+                try:
+                    if aware(stamp) > cutoff_dt:
+                        mismatch.append('ALIAS_REVIEW_AFTER_CUTOFF')
+                except (TypeError, ValueError):
+                    mismatch.append('ALIAS_REVIEW_AFTER_CUTOFF')
+
+    target_teams = resolve_fixture_team_identities(fixture, identity_board=identity_board, provider=provider_name)
+    if target_teams['home'].get('board_id_conflict') or target_teams['away'].get('board_id_conflict'):
+        mismatch.append('FIXTURE_IDENTITY_BOARD_CONFLICT')
+    if any(team['identity_conflict'] for team in target_teams.values()):
+        mismatch.append('FIXTURE_TEAM_IDENTITY_CONFLICT')
+
+    raw_home = _extract_team_name(raw_event.get('home_team'))
+    raw_away = _extract_team_name(raw_event.get('away_team'))
+    has_target_names = bool(
+        (target_teams['home'].get('name') or target_teams['home'].get('id'))
+        and (target_teams['away'].get('name') or target_teams['away'].get('id'))
+    )
+    if raw_home and raw_away:
+        if not has_target_names:
+            incomplete.append('MISSING_TARGET_TEAM_IDENTITY')
+        else:
+            h_ok = team_identity_matches(
+                target_teams['home'], raw_home, competition=comp_code, provider=provider_name, cutoff=cutoff,
+            )
+            a_ok = team_identity_matches(
+                target_teams['away'], raw_away, competition=comp_code, provider=provider_name, cutoff=cutoff,
+            )
+            if not (h_ok and a_ok):
+                h_swap = team_identity_matches(
+                    target_teams['home'], raw_away, competition=comp_code, provider=provider_name, cutoff=cutoff,
+                )
+                a_swap = team_identity_matches(
+                    target_teams['away'], raw_home, competition=comp_code, provider=provider_name, cutoff=cutoff,
+                )
+                if h_swap and a_swap:
+                    mismatch.append('RAW_EVENT_TEAMS_SWAPPED')
+                elif target_teams['home'].get('name') and target_teams['away'].get('name'):
+                    mismatch.append('RAW_EVENT_TEAM_MISMATCH')
+                else:
+                    # Fixture only had bare espn:<id> without identity_board or trusted alias match
+                    incomplete.append('MISSING_POSITIVE_TEAM_IDENTITY_EVIDENCE')
+    else:
+        incomplete.append('MISSING_RAW_EVENT_TEAMS')
+
+    # 3. Competition and applicable stage check
+    if is_infer:
+        sport = raw_event.get('sport')
+        if sport is not None and str(sport).strip().casefold() != 'football':
+            mismatch.append('RAW_EVENT_SPORT_MISMATCH')
+        league = raw_event.get('league')
+        if isinstance(league, dict) and (league.get('id') or league.get('name')):
+            lid = league.get('id')
+            lname = league.get('name')
+            mapped = INFER_LEAGUE_MAP.get(lid) if lid in INFER_LEAGUE_MAP else None
+            if mapped is None and lname in INFER_LEAGUE_NAME_MAP:
+                c, _, g = INFER_LEAGUE_NAME_MAP[lname]
+                mapped = (c, lname, g)
+            if mapped is not None:
+                raw_comp, expected_lname, raw_grade = mapped
+                if lname and lname != expected_lname:
+                    mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
+                if comp_code and comp_code != raw_comp:
+                    mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
+                exp_grade = _extract_nations_grade(fixture)
+                if exp_grade and exp_grade != raw_grade:
+                    mismatch.append('RAW_EVENT_STAGE_MISMATCH')
+            elif comp_code:
+                incomplete.append('UNMAPPED_RAW_COMPETITION')
+        else:
+            incomplete.append('MISSING_RAW_EVENT_COMPETITION')
+    else:
+        raw_sport_key = raw_event.get('sport_key')
+        if isinstance(raw_sport_key, str) and raw_sport_key.strip():
+            raw_sk = raw_sport_key.strip().casefold()
+            if comp_code:
+                expected_sk = COMPETITION_TO_ODDS_SPORT_KEY.get(comp_code)
+                mapped_comp = ODDS_SPORT_KEY_TO_COMPETITION.get(raw_sk)
+                if expected_sk is not None and raw_sk != expected_sk:
+                    mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
+                elif mapped_comp is not None and mapped_comp != comp_code:
+                    mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
+            else:
+                incomplete.append('MISSING_TARGET_COMPETITION')
+        else:
+            incomplete.append('MISSING_RAW_EVENT_COMPETITION')
+
+    raw_stage = raw_event.get('stage') or raw_event.get('phase')
+    if _stage_conflict(fixture.get('stage'), raw_stage):
+        mismatch.append('RAW_EVENT_STAGE_MISMATCH')
+
+    # 4. Kickoff time check (timezone-normalized with predefined tolerance)
+    raw_kickoff = raw_event.get('scheduled_at') if is_infer else raw_event.get('commence_time')
+    fix_kickoff = fixture.get('kickoff_at')
+    if raw_kickoff is not None:
+        if fix_kickoff is None:
+            incomplete.append('MISSING_TARGET_KICKOFF')
+        else:
+            try:
+                if abs(aware(raw_kickoff) - aware(fix_kickoff)) > kickoff_tolerance:
+                    mismatch.append('RAW_EVENT_KICKOFF_MISMATCH')
+            except (TypeError, ValueError):
+                mismatch.append('RAW_EVENT_KICKOFF_INVALID')
+    else:
+        incomplete.append('MISSING_RAW_EVENT_KICKOFF')
+
+    mismatch_dedup = list(dict.fromkeys(mismatch))
+    incomplete_dedup = list(dict.fromkeys(incomplete))
+    all_reasons = list(dict.fromkeys([*mismatch_dedup, *incomplete_dedup]))
+    status = 'MISMATCH' if mismatch_dedup else ('INCOMPLETE' if incomplete_dedup else 'CONFIRMED')
+    return {
+        'status': status,
+        'reasons': all_reasons,
+        'mismatch_reasons': mismatch_dedup,
+        'incomplete_reasons': incomplete_dedup,
+        'raw_event': raw_event if not mismatch_dedup else None,
+    }
+
+
+def check_quote_row_event_binding(fixture, item, *, evidence_root=None):
+    """Check retained raw event binding for a single quote row; returns None if no raw evidence attached."""
+    if not isinstance(fixture, dict) or not isinstance(item, dict):
+        return None
+    retained = fixture.get('quote_source_evidence')
+    retained = retained if isinstance(retained, dict) else {}
+    proof = item.get('source_evidence', item.get('evidence'))
+    checksum = item.get('source_sha256')
+    if checksum is None and isinstance(proof, dict):
+        checksum = proof.get('sha256')
+    if proof is None and isinstance(checksum, str):
+        proof = retained.get(checksum)
+    if not isinstance(proof, dict):
+        return None
+    if evidence_root and 'file' in proof and 'payload' not in proof:
+        rel = Path(proof['file'])
+        if not rel.is_absolute():
+            proof = dict(proof, file=str((Path(evidence_root) / rel).resolve()))
+    try:
+        response = _retained_quote_response(proof, checksum)
+    except (OSError, KeyError, TypeError, ValueError, AttributeError):
+        return {
+            'status': 'INCOMPLETE',
+            'reasons': ['INVALID_RETAINED_QUOTE_SOURCE'],
+            'mismatch_reasons': [],
+            'incomplete_reasons': ['INVALID_RETAINED_QUOTE_SOURCE'],
+            'raw_event': None,
+        }
+    host = normalize_host(item.get('source_url') or proof.get('url') or '')
+    identity_board, extra_events = _collect_auxiliary_evidence(
+        fixture, item, retained, evidence_root=evidence_root,
+    )
+    return verify_raw_event_binding(
+        fixture, item, response, host,
+        identity_board=identity_board,
+        extra_events=extra_events,
+    )
+
+
+def _source_confirms_quote(response, host, item, quoted, *, confirmed_event=None):
     event_id = item.get('provider_match_id')
     book = canonical_bookmaker(item.get('bookmaker'))
     if not isinstance(event_id, str) or not event_id or not isinstance(book, str) or not book.strip():
@@ -250,8 +1150,14 @@ def _source_confirms_quote(response, host, item, quoted):
     prices = item.get('decimal_odds')
     if prices is None and market == 'totals':
         prices = {'over': item.get('over_odds'), 'under': item.get('under_odds')}
-    source_rows = _infer_quote_rows if host == 'api.infersports.dev' else _odds_api_quote_rows
-    for raw, source_book, source_market, line, source_prices, stamp in source_rows(response, event_id):
+    if host == 'api.infersports.dev':
+        rows_iter = _infer_quote_rows(response, event_id)
+    elif confirmed_event is not None:
+        # Enforce identity and prices come from the exact same confirmed raw event object.
+        rows_iter = _odds_api_event_quote_rows(confirmed_event)
+    else:
+        rows_iter = _odds_api_quote_rows(response, event_id)
+    for raw, source_book, source_market, line, source_prices, stamp in rows_iter:
         name = canonical_bookmaker(source_book)
         if (not isinstance(name, str) or name.strip().casefold() != book.strip().casefold() or source_market != market
                 or line != item.get('line') or prices != source_prices or has_proxy_time_metadata(raw)):
@@ -265,11 +1171,17 @@ def _source_confirms_quote(response, host, item, quoted):
 
 
 def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True):
-    """Verify positive certified quote host allowlist and genuine upstream bookmaker quote_at."""
+    """Verify positive certified quote host allowlist, genuine upstream quote_at, and strong event binding."""
     reasons = []
+    hard_mismatches = []
     certified_hosts = set()
     if not isinstance(fixture, dict):
-        return {'authentic': False, 'reasons': ['INVALID_FIXTURE_OBJECT'], 'certified_hosts': []}
+        return {
+            'authentic': False,
+            'reasons': ['INVALID_FIXTURE_OBJECT'],
+            'hard_mismatch_reasons': ['INVALID_FIXTURE_OBJECT'],
+            'certified_hosts': [],
+        }
 
     ignored = ('quote_source_evidence', 'source_evidence', 'evidence')
     _scan_time_metadata(fixture, reasons, skip_keys=ignored)
@@ -298,6 +1210,7 @@ def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True)
         for item in quote_items:
             if item.get('match_id') != fixture.get('match_id'):
                 reasons.append('QUOTE_FIXTURE_ID_MISMATCH')
+                hard_mismatches.append('QUOTE_FIXTURE_ID_MISMATCH')
             url_val = item.get('source_url')
             host = None
             if not isinstance(url_val, str) or not url_val.strip():
@@ -352,17 +1265,36 @@ def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True)
                         raise ValueError('quote capture time disagrees with evidence')
                     if key not in responses:
                         responses[key] = _retained_quote_response(proof, checksum)
-                    if not _source_confirms_quote(responses[key], host, item, q_dt):
+                    identity_board, extra_events = _collect_auxiliary_evidence(fixture, item, retained)
+                    binding = verify_raw_event_binding(
+                        fixture, item, responses[key], host,
+                        identity_board=identity_board,
+                        extra_events=extra_events,
+                    )
+                    if binding['reasons']:
+                        reasons.extend(binding['reasons'])
+                    if binding['mismatch_reasons']:
+                        hard_mismatches.extend(binding['mismatch_reasons'])
+                    confirmed_event = binding.get('raw_event')
+                    if confirmed_event is None or not _source_confirms_quote(
+                        responses[key], host, item, q_dt, confirmed_event=confirmed_event,
+                    ):
                         reasons.append('QUOTE_TIME_NOT_IN_MATCHING_SOURCE_ROW')
                 except (OSError, KeyError, TypeError, ValueError, AttributeError):
                     reasons.append('INVALID_RETAINED_QUOTE_SOURCE')
 
     dedup = list(dict.fromkeys(reasons))
-    return {'authentic': not dedup, 'reasons': dedup, 'certified_hosts': sorted(certified_hosts)}
+    dedup_hard = list(dict.fromkeys(hard_mismatches))
+    return {
+        'authentic': not dedup,
+        'reasons': dedup,
+        'hard_mismatch_reasons': dedup_hard,
+        'certified_hosts': sorted(certified_hosts),
+    }
 
 
 def quote_audit(fixture, max_age_seconds=3600):
-    """Audit pre-match real two-sided total quote identity, line, prices, and freshness."""
+    """Audit pre-match real two-sided total quote identity, line, prices, freshness, and event binding."""
     q = fixture.get('total_quote')
     reasons = []
     if not q:
@@ -371,6 +1303,8 @@ def quote_audit(fixture, max_age_seconds=3600):
         line = q['line']
         if (q.get('verified') is not True or q.get('match_id') != fixture['match_id']
                 or not q.get('bookmaker') or q.get('market') not in ('asian_total', 'standard_total')
+                or q.get('period', 'regulation_90') != 'regulation_90'
+                or fixture.get('score_basis') not in (None, 'regulation_90')
                 or type(line) not in (int, float) or not math.isfinite(line) or not 0 <= line <= 20
                 or not float(line * 4).is_integer()
                 or any(
@@ -383,9 +1317,14 @@ def quote_audit(fixture, max_age_seconds=3600):
             reasons.append('QUOTE_CAPTURE_CUTOFF_CONFLICT')
         if not 0 <= (aware(fixture['cutoff_at']) - aware(q['quoted_at'])).total_seconds() <= max_age_seconds:
             reasons.append('QUOTE_TOO_OLD_FOR_LOCKED_3600_SECOND_WINDOW')
+        binding = check_quote_row_event_binding(fixture, q)
+        if binding is not None and binding['status'] == 'MISMATCH':
+            reasons.append('QUOTE_EVENT_IDENTITY_MISMATCH')
+            reasons.extend(binding['mismatch_reasons'])
     except (KeyError, TypeError, ValueError, AttributeError):
         reasons.append('MISSING_OR_INVALID_REAL_QUOTE_TIME')
-    return {'eligible': not reasons, 'reasons': reasons, 'quote': q}
+    dedup = list(dict.fromkeys(reasons))
+    return {'eligible': not dedup, 'reasons': dedup, 'quote': q}
 
 
 def validate(row, evidence_root, *, now=None):
@@ -502,6 +1441,51 @@ def snapshot(rows, target, evidence_root, *, provider, last_n=3, lookback_days=9
             if row['match_id'] not in target_ids or event != kickoff:
                 excluded['different_target_match'] += 1
                 continue
+            if row['field'] == 'market_quote' and row.get('provider_match_id'):
+                ev_meta = row.get('evidence') or {}
+                ev_file = (Path(evidence_root) / Path(ev_meta['file'])).resolve() if ev_meta.get('file') else None
+                if ev_file is not None and ev_file.is_file():
+                    try:
+                        parsed_ev = json.loads(ev_file.read_bytes())
+                    except (OSError, ValueError):
+                        parsed_ev = None
+                    looks_like_provider_payload = (
+                        (isinstance(parsed_ev, list) and any(isinstance(e, dict) and 'id' in e for e in parsed_ev))
+                        or (isinstance(parsed_ev, dict) and ('event_id' in parsed_ev or 'bookmakers' in parsed_ev))
+                    )
+                    if looks_like_provider_payload:
+                        val = row['value']
+                        item_view = {
+                            'match_id': row['match_id'],
+                            'provider_match_id': row['provider_match_id'],
+                            'bookmaker': val.get('bookmaker'),
+                            'market': val.get('market'),
+                            'period': row.get('period', 'regulation_90'),
+                            'line': val.get('line'),
+                            'decimal_odds': val.get('odds'),
+                            'quoted_at': val.get('quoted_at'),
+                            'query_time': row.get('observed_at'),
+                            'source_url': ev_meta.get('url'),
+                            'source_sha256': ev_meta.get('sha256'),
+                            'identity_evidence': row.get('identity_evidence'),
+                            'provider_event_evidence': row.get('provider_event_evidence'),
+                            'identity_alias_review': row.get('identity_alias_review'),
+                            'identity_alias_reviews': row.get('identity_alias_reviews'),
+                        }
+                        target_fix = dict(target)
+                        target_fix.setdefault('home', target.get('home_id'))
+                        target_fix.setdefault('away', target.get('away_id'))
+                        host = normalize_host(ev_meta.get('url') or '')
+                        id_board, extra_ev = _collect_auxiliary_evidence(
+                            target_fix, item_view, {}, evidence_root=evidence_root,
+                        )
+                        binding = verify_raw_event_binding(
+                            target_fix, item_view, parsed_ev, host,
+                            identity_board=id_board, extra_events=extra_ev,
+                        )
+                        if binding['status'] == 'MISMATCH':
+                            excluded['raw_event_identity_mismatch'] += 1
+                            continue
             age = (cutoff - (aware(row['value']['quoted_at']) if row['field'] == 'market_quote' else observed)).total_seconds()
             limit = market_max_age_seconds if row['field'] == 'market_quote' else availability_max_age_seconds
             if age > limit:

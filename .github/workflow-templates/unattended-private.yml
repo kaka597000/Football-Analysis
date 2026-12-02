@@ -1,22 +1,24 @@
-# Installed only in the private data repository. No secrets or cross-repo token.
-name: WCPP private unattended research
+# Collection-only template aligned with Football-Analysis main (`runtime/automation/run.py` supports `collect` only).
+# Legacy pinned `train` jobs in kaka597000-Football-Analysis-Data remain pinned to historical commit
+# 6639867d502a2dfe53a9a235c8761f8ee6b91533 and are documented separately in docs/unattended-operation.md.
+name: WCPP private unattended collection
 on:
   workflow_dispatch:
     inputs:
       mode:
+        description: Supported automation mode on main (collect only)
         type: choice
-        options: [collect, train]
+        options: [collect]
         default: collect
   schedule:
     - cron: '17 */6 * * *'
-    - cron: '37 2 * * *'
 permissions:
   contents: write
 concurrency:
   group: wcpp-private-research-state
   cancel-in-progress: false
 jobs:
-  research:
+  collect:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     env:
@@ -38,23 +40,18 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
-      - name: Select bounded job
-        id: mode
-        env:
-          REQUESTED_MODE: ${{ inputs.mode }}
-          SCHEDULE_SPEC: ${{ github.event.schedule }}
-        run: |
-          mode=collect
-          if [ "$REQUESTED_MODE" = train ] || [ "$SCHEDULE_SPEC" = '37 2 * * *' ]; then mode=train; fi
-          echo "value=$mode" >> "$GITHUB_OUTPUT"
-      - name: Install CPU training dependencies
-        if: steps.mode.outputs.value == 'train'
-        run: python -m pip install -r code/requirements.txt lightgbm==4.6.0
-      - name: Collect or train candidate only
+      - name: Install runtime dependencies
+        run: python -m pip install -r code/requirements.txt
+      - name: Run bounded public collection
         working-directory: code
         env:
-          JOB_MODE: ${{ steps.mode.outputs.value }}
-        run: python -m runtime.automation.run "$JOB_MODE" --state-dir ../private-state --max-collection-seconds 150
+          REQUESTED_MODE: ${{ inputs.mode }}
+        run: |
+          if [ "${REQUESTED_MODE:-collect}" != "collect" ]; then
+            echo "Unsupported mode on main: ${REQUESTED_MODE} (only 'collect' is valid)" >&2
+            exit 2
+          fi
+          python -m runtime.automation.run collect --state-dir ../private-state --max-collection-seconds 150
       - name: Save private audit and data
         if: always()
         working-directory: private-state
@@ -63,6 +60,6 @@ jobs:
           git config user.email 'wcpp-automation@users.noreply.github.com'
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m 'Update private research state'
+            git commit -m 'Update private collection state'
             git push origin HEAD:main
           fi
