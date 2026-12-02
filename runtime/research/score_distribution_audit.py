@@ -264,11 +264,67 @@ def _aware(value):
     return result
 
 
+_TOP3_ABSTAIN_MARKERS = frozenset({
+    '观望', '弃权', '不推', '不推荐', '放弃', '跳过', '无', '空', '暂不推荐',
+    'abstain', 'observe', 'pass', 'none', 'null', 'skip', 'no_bet', 'nobet',
+    'no_pick', 'nopick', 'hold', 'wait', 'watch', 'n/a', 'na', '-', '',
+})
+
+
+def _is_top3_abstain(value):
+    if value is None:
+        return True
+    return isinstance(value, str) and value.strip().casefold() in _TOP3_ABSTAIN_MARKERS
+
+
 def validate_displayed_top3(payload):
+    if not isinstance(payload, dict):
+        return
     for key in ('top3', 'displayed_top3', 'decoupled_top3', 'consensus_top3', 'kernel_top3'):
         values = payload.get(key)
         if isinstance(values, (list, tuple)) and len(values) > 3:
             raise ValueError(f'{key} must contain at most three entries')
+    # Check score-list invariants when payload holds match-level score picks (not top3-selection match dicts).
+    top3_val = payload.get('top3')
+    disp_val = payload.get('displayed_top3')
+    is_slate_items = isinstance(top3_val, (list, tuple)) and any(isinstance(x, dict) for x in top3_val)
+    if not is_slate_items and 'top3' in payload and 'displayed_top3' in payload:
+        def _norm_raw(v):
+            if _is_top3_abstain(v):
+                return None
+            if isinstance(v, (list, tuple)):
+                return [None if _is_top3_abstain(x) else str(x).strip() for x in v]
+            return v
+        if _norm_raw(top3_val) != _norm_raw(disp_val):
+            raise ValueError('conflicting top3 and displayed_top3 in payload')
+    raw_primary = payload.get('primary')
+    primary_score = None
+    if not _is_top3_abstain(raw_primary):
+        try:
+            ph, pa = parse_score(str(raw_primary).strip() if isinstance(raw_primary, str) else raw_primary)
+            primary_score = f'{ph}-{pa}'
+        except ValueError:
+            primary_score = None
+    for key in ('top3', 'displayed_top3'):
+        if key not in payload:
+            continue
+        values = payload.get(key)
+        if _is_top3_abstain(values) or values == []:
+            continue
+        if isinstance(values, (list, tuple)):
+            if any(isinstance(x, dict) for x in values):
+                continue
+            if all(_is_top3_abstain(x) for x in values):
+                continue
+            if any(_is_top3_abstain(x) for x in values):
+                raise ValueError(f'{key} cannot mix scores with abstain/null entries')
+            scores = [f'{h}-{a}' for h, a in (parse_score(str(x).strip() if isinstance(x, str) else x) for x in values)]
+            if len(scores) != 3:
+                raise ValueError(f'{key} must contain exactly three distinct scores')
+            if len(set(scores)) != 3:
+                raise ValueError(f'{key} scores must be mutually distinct')
+            if primary_score is not None and primary_score not in scores:
+                raise ValueError(f'{key} must include primary score {primary_score}')
 
 
 def _reference(reference, *, expected_track, match_id, cutoff, verify_record,

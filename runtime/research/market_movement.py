@@ -1,7 +1,17 @@
 """Evidence-only, same-bookmaker/market/line price movement. No forecast override."""
 from datetime import datetime
 import math
+from pathlib import Path
+import sys
 from urllib.parse import urlsplit,parse_qsl
+
+RUNTIME_DIR = Path(__file__).resolve().parents[1]
+if str(RUNTIME_DIR) not in sys.path:
+    sys.path.insert(0, str(RUNTIME_DIR))
+try:
+    from runtime.quote_contract import check_quote_row_event_binding
+except ModuleNotFoundError:
+    from quote_contract import check_quote_row_event_binding
 
 
 def aware(value):
@@ -21,7 +31,10 @@ def analyze(fixture):
             if (source.scheme!='https' or not source.hostname or source.username or source.password
                     or any(k.lower() in {'apikey','api_key','token','access_token'} for k,_ in parse_qsl(source.query))):raise ValueError('source')
             if row['match_id']!=fixture['match_id']:raise ValueError('identity')
+            if row.get('period','regulation_90')!='regulation_90':raise ValueError('period')
             if not aware(row['quoted_at'])<=aware(row['query_time'])<=aware(fixture['cutoff_at'])<aware(fixture['kickoff_at']):raise ValueError('time')
+            binding=check_quote_row_event_binding(fixture,row)
+            if binding is not None and binding['status']=='MISMATCH':raise ValueError('event_binding')
             market=row['market'];line=row.get('line')
             expected={'1x2':{'home','draw','away'},'totals':{'over','under'},'asian_handicap':{'home','away'}}[market]
             if market!='1x2' and (type(line) not in (int,float) or not math.isfinite(line)):raise ValueError('line')

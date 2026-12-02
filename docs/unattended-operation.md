@@ -1,6 +1,21 @@
-# 无人值守采集与候选训练
+# 无人值守采集与任务入口映射
 
 用户授权：2026-10-30，北京时间。此授权允许本方案的有界自动任务，覆盖旧“不新增定时任务”的约束。
+
+## 任务用途—调用入口—固定源码版本—产物位置映射（2026-12-02 对齐）
+
+主仓 `Football-Analysis`（`main`）已收敛为单一活动预测内核 **`WCPP-SHARP-KERNEL-1`**，`runtime/automation/run.py` 仅保留 `collect` 入口；数据仓 `kaka597000/kaka597000-Football-Analysis-Data` 中既有的历史锁定研究工作流继续固定在各自历史提交上运行，不混同于当前内核主线，也不做一刀切覆盖。
+
+| 类别 | 任务用途 | 调用入口 | 固定源码版本（`Football-Analysis`） | 产物位置（`Football-Analysis-Data`） |
+| --- | --- | --- | --- | --- |
+| 当前内核主线 | 主仓手动备用公开采集（默认关闭，需仓库变量 `WCPP_UNATTENDED_ENABLED == 'true'`） | `.github/workflows/unattended.yml` → `python -m runtime.automation.run collect --state-dir ../private-state` | 主仓 `main` 当前提交 | `raw/`、`runs/*-collect.json`、`normalized-results.jsonl` |
+| 当前内核主线 | 单模型赛前预测与追加冻结 | `python runtime/predict_active.py` / `runtime/prediction_service.py`（配合 `runtime/automation/market_snapshot.py`、`market_bridge.py`） | 主仓 `main` 当前提交 | `forecasts/issued-analyses/`、`forecasts/slates/` |
+| 当前内核主线 | 追加归档与 90 分钟赛后分桶复盘 | `python runtime/single_model_review.py` / `python scripts/archive_and_review.py` | 主仓 `main` 当前提交 | `forecasts/issued-analyses/`、`forecasts/slates/`、`forecasts/reviews/` |
+| 历史锁定研究（不改动） | 数据仓定时公开赛果采集 | 数据仓 `.github/workflows/unattended.yml`（`mode=collect`）→ `python -m runtime.automation.run collect --state-dir ../private-state --max-collection-seconds 90` | 固定提交 `fbed25e9648e4ba4061042b7f97b6a2f23f1213c` | `raw/`、`runs/*-collect.json`、`normalized-results.jsonl` |
+| 历史锁定研究（不改动） | 数据仓定时旧版候选训练 | 数据仓 `.github/workflows/unattended.yml`（`mode=train` / `37 2 * * *`）→ `python -m runtime.automation.run train --state-dir ../private-state --max-collection-seconds 90` | 固定提交 `6639867d502a2dfe53a9a235c8761f8ee6b91533` | `candidates/`、`runs/*-train.json`、`latest-training.json`、`candidate-index.json` |
+| 历史锁定研究（不改动） | 数据仓前向研究叠加（Transformer / 市场信号等） | 数据仓 `.github/workflows/unattended.yml` 各叠加步骤 | 各自锁定提交（如 `0751528579d97587fb649ebea6ad51d148de804b`、`7c4b833c94426347941667cff540e6d78405485e`） | `workspace-updates/20261118-*` |
+
+> **治理边界**：主仓 `.github/workflows/unattended.yml` 与 `.github/workflow-templates/unattended-private.yml` 仅暴露 `main` 上合法的 `collect` 模式；历史双模型/旧训练代码与参数仍保留在各自历史提交及 Git 标签 `archive/pre-single-model-cleanup` 中。
 
 ## 2026-11-10 状态复核
 

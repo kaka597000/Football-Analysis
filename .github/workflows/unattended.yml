@@ -1,10 +1,14 @@
-name: WCPP unattended research
+# Manual standby collection-only workflow on Football-Analysis main.
+# runtime/automation/run.py on main supports only `collect` (legacy pinned `train`
+# research remains isolated in kaka597000-Football-Analysis-Data; see docs/unattended-operation.md).
+name: WCPP unattended collection (standby)
 on:
   workflow_dispatch:
     inputs:
       mode:
+        description: Supported automation mode on main (collect only)
         type: choice
-        options: [collect, train]
+        options: [collect]
         default: collect
 permissions:
   contents: read
@@ -12,7 +16,7 @@ concurrency:
   group: wcpp-private-research-state
   cancel-in-progress: false
 jobs:
-  research:
+  collect:
     if: vars.WCPP_UNATTENDED_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -34,26 +38,27 @@ jobs:
           ssh-key: ${{ secrets.WCPP_DATA_DEPLOY_KEY }}
           path: private-state
           persist-credentials: true
-      - name: Install bounded CPU dependencies
-        run: python -m pip install -r code/requirements.txt lightgbm==4.6.0
-      - name: Run job
+      - name: Install runtime dependencies
+        run: python -m pip install -r code/requirements.txt
+      - name: Run bounded public collection
         id: job
         working-directory: code
         env:
           REQUESTED_MODE: ${{ inputs.mode }}
-          SCHEDULE_SPEC: ${{ github.event.schedule }}
         run: |
-          mode=collect
-          if [ "$REQUESTED_MODE" = train ] || [ "$SCHEDULE_SPEC" = '37 2 * * *' ]; then mode=train; fi
-          python -m runtime.automation.run "$mode" --state-dir ../private-state
+          if [ "${REQUESTED_MODE:-collect}" != "collect" ]; then
+            echo "Unsupported mode on main: ${REQUESTED_MODE} (only 'collect' is valid)" >&2
+            exit 2
+          fi
+          python -m runtime.automation.run collect --state-dir ../private-state
       - name: Persist private state even after a failed job
         if: always()
         working-directory: private-state
         run: |
           git config user.name 'WCPP automation'
           git config user.email 'wcpp-automation@users.noreply.github.com'
-          git add seed config runs raw snapshots candidates normalized-results.jsonl quarantine* 2>/dev/null || git add -A
+          git add seed config runs raw snapshots normalized-results.jsonl quarantine* 2>/dev/null || git add -A
           if ! git diff --cached --quiet; then
-            git commit -m 'Update private research state'
+            git commit -m 'Update private collection state'
             git push origin HEAD:main
           fi

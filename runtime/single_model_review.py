@@ -33,15 +33,22 @@ try:
     from runtime.research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, aware, verify
     from runtime.research.freeze_archive_review import (
         ABSTAIN_MARKERS,
+        CertifiedResultMap,
+        _canonical_score,
         _select_records,
         archive_review_report,
+        certify_result,
+        collect_certified_results,
         evaluate_freezes,
         evaluate_records,
+        extract_explicit_top3,
         fetch_espn_results,
         iter_freeze_records,
         load_results,
+        normalize_and_validate_top3,
         normalize_result,
         render_markdown,
+        resolve_authoritative_score_picks,
         settle_asian_total,
     )
     from runtime.research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
@@ -49,15 +56,22 @@ except ModuleNotFoundError:
     from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, aware, verify
     from research.freeze_archive_review import (
         ABSTAIN_MARKERS,
+        CertifiedResultMap,
+        _canonical_score,
         _select_records,
         archive_review_report,
+        certify_result,
+        collect_certified_results,
         evaluate_freezes,
         evaluate_records,
+        extract_explicit_top3,
         fetch_espn_results,
         iter_freeze_records,
         load_results,
+        normalize_and_validate_top3,
         normalize_result,
         render_markdown,
+        resolve_authoritative_score_picks,
         settle_asian_total,
     )
     from research.score_distribution_audit import resolve_top3_item_references, validate_displayed_top3
@@ -92,25 +106,20 @@ def _normalize_total_dir(value):
 
 
 def _normalize_results_input(results):
+    if isinstance(results, CertifiedResultMap):
+        return CertifiedResultMap(results, non_settleable=results.non_settleable)
     if isinstance(results, (str, Path)):
         return load_results(results)
     if isinstance(results, list):
-        out = {}
-        for entry in results:
-            norm = normalize_result(entry)
-            if norm is not None:
-                out[norm['match_id']] = norm
-        return out
+        return collect_certified_results(results)
     if isinstance(results, dict):
-        out = {}
+        entries = []
         for key, val in results.items():
             if isinstance(val, dict):
                 item = dict(val)
                 item.setdefault('match_id', key)
-                norm = normalize_result(item)
-                if norm is not None:
-                    out[norm['match_id']] = norm
-        return out
+                entries.append(item)
+        return collect_certified_results(entries)
     raise ValueError('results must be a path, list, or match_id mapping')
 
 
@@ -138,55 +147,82 @@ def _has_explicit_formal_veto(obj):
 def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     """Build an in-memory evaluation record honoring the actual displayed TOP3 pick.
 
-    Explicit non-recommendation markers (观望 / 弃权 / abstain / observe / pass / null)
-    strictly clear that market and NEVER fall back to the underlying model recommendation.
-    Batch/selection-level formal_kpi_eligible != True cascades down to veto all child items.
+    Strictly separates underlying model output from actual displayed output:
+    - Reuses centralized displayed-top3 extraction (including comprehensive ``displayed_top3`` alias).
+    - Never lets a stale ``displayed_top3`` copied from the underlying model shadow new picks.
+    - Explicit non-recommendation markers (观望 / 弃权 / abstain / observe / pass / null)
+      strictly clear that market and NEVER fall back to the underlying model.
+    - When only ``primary`` is displayed without two-backup display evidence, scores ``primary``
+      independently without fabricating backups from the model and preserves independent WDL / totals.
+    - Enforces valid-top3 invariants (3 mutually distinct valid scores containing primary).
+    - Batch/selection-level ``formal_kpi_eligible != True`` cascades down to veto all child items.
     """
     eval_rec = copy.deepcopy(model_rec)
+    model_payload = copy.deepcopy(model_rec.get('payload') or {})
     payload = eval_rec.setdefault('payload', {})
-    underlying_primary = payload.get('primary')
+    model_picks = resolve_authoritative_score_picks(model_payload)
+    underlying_primary = model_picks['primary']
     payload['underlying_model_primary'] = underlying_primary
+    payload['model_output'] = {
+        'primary': underlying_primary,
+        'top3': list(model_picks['top3']),
+        'consensus_top3': list(model_picks['consensus_top3']),
+        'wdl': model_payload.get('wdl'),
+        'full_win_total': copy.deepcopy(model_payload.get('full_win_total')),
+    }
 
     comp_payload = (comp_rec or {}).get('payload') or {}
-    for submitted in (pick, comp_payload, payload):
+    for submitted in (pick, comp_payload, model_payload):
         validate_displayed_top3(submitted)
 
-    # 1. Exact score (primary) and TOP3 list — never inherit underlying model when explicitly abstained/observed
+    # Clear stale copied score fields so legacy model fields can NEVER shadow displayed picks.
+    for stale_key in ('displayed_output', 'displayed_top3', 'top3', 'decoupled_top3', 'consensus_top3'):
+        payload.pop(stale_key, None)
+
+    # 1. Resolve displayed primary and displayed top3 centrally
     primary_present, raw_primary = _resolve_displayed_field(pick, comp_payload, 'primary')
-    top3_present = any(k in pick for k in ('top3', 'displayed_top3')) or ('top3' in comp_payload)
-    raw_top3 = (
-        pick['top3'] if 'top3' in pick
-        else (pick['displayed_top3'] if 'displayed_top3' in pick else comp_payload.get('top3'))
-    )
-
     if primary_present:
-        if _is_non_recommendation(raw_primary):
-            payload['primary'] = None
-        else:
-            payload['primary'] = str(raw_primary).strip()
+        displayed_primary = None if _is_non_recommendation(raw_primary) else _canonical_score(raw_primary, context='displayed.primary')
+    elif comp_rec is None:
+        displayed_primary = underlying_primary
+    else:
+        displayed_primary = None
 
-    if top3_present:
-        if isinstance(raw_top3, list):
-            cleaned_top3 = [str(s).strip() for s in raw_top3 if not _is_non_recommendation(s)]
-            payload['top3'] = cleaned_top3
-            payload['decoupled_top3'] = list(cleaned_top3)
-            if not cleaned_top3:
-                payload['consensus_top3'] = []
-        else:
-            payload['top3'] = []
-            payload['decoupled_top3'] = []
-            payload['consensus_top3'] = []
-    elif primary_present:
-        if payload.get('primary') is None:
-            payload['top3'] = []
-            payload['decoupled_top3'] = []
-            payload['consensus_top3'] = []
-        elif payload.get('primary') != underlying_primary:
-            displayed_primary = payload['primary']
-            existing_top3 = list(payload.get('decoupled_top3') or payload.get('top3') or [])
-            rebuilt = [displayed_primary, *[s for s in existing_top3 if s != displayed_primary][:2]]
-            payload['top3'] = rebuilt
-            payload['decoupled_top3'] = rebuilt
+    pick_top3_present, pick_raw_top3 = extract_explicit_top3(pick, context='TOP3 pick')
+    comp_top3_present, comp_raw_top3 = extract_explicit_top3(comp_payload, context='comprehensive payload')
+
+    if pick_top3_present:
+        displayed_top3 = normalize_and_validate_top3(
+            pick_raw_top3, primary=displayed_primary, context='TOP3 pick',
+        )
+        displayed_cons_top3 = list(displayed_top3)
+    elif comp_top3_present:
+        displayed_top3 = normalize_and_validate_top3(
+            comp_raw_top3, primary=displayed_primary, context='comprehensive payload',
+        )
+        displayed_cons_top3 = list(displayed_top3)
+    elif displayed_primary is None:
+        displayed_top3 = []
+        displayed_cons_top3 = []
+    elif comp_rec is not None or (primary_present and displayed_primary != underlying_primary):
+        # Primary-only display without explicit two-backup evidence:
+        # score primary independently, do NOT fabricate backups from the underlying model.
+        displayed_top3 = []
+        displayed_cons_top3 = []
+    else:
+        # Direct unmodified single-model selection: displayed output IS the model output.
+        displayed_top3 = list(model_picks['top3'])
+        displayed_cons_top3 = list(model_picks['consensus_top3'])
+
+    payload['displayed_output'] = {
+        'primary': displayed_primary,
+        'top3': list(displayed_top3),
+        'consensus_top3': list(displayed_cons_top3),
+    }
+    payload['primary'] = displayed_primary
+    payload['top3'] = list(displayed_top3)
+    payload['decoupled_top3'] = list(displayed_top3)
+    payload['consensus_top3'] = list(displayed_cons_top3)
 
     # 2. WDL — explicit 观望/abstain/null strictly clears WDL (never falls back to underlying model)
     wdl_present, raw_wdl = _resolve_displayed_field(pick, comp_payload, 'wdl')
@@ -360,16 +396,16 @@ def main(argv=None):
     parser.add_argument('--no-push', action='store_true', help='Commit archived review locally without git push')
     args = parser.parse_args(argv)
 
-    results = {}
+    results = CertifiedResultMap()
     if args.mode == 'top3':
         if args.fetch_espn:
             resolved, _ = resolve_top3_eval_records(
                 args.freeze_root,
                 revision_policy=args.revision_policy,
             )
-            results.update(fetch_espn_results(resolved))
+            results.merge(fetch_espn_results(resolved))
         if args.results:
-            results.update(load_results(args.results))
+            results.merge(load_results(args.results))
         report = review_top3_selections(
             args.freeze_root,
             results,
@@ -379,9 +415,9 @@ def main(argv=None):
         if args.fetch_espn:
             verified = iter_freeze_records(args.freeze_root, stage=args.stage, track=args.track)
             selected = _select_records(verified, revision_policy=args.revision_policy)
-            results.update(fetch_espn_results(selected))
+            results.merge(fetch_espn_results(selected))
         if args.results:
-            results.update(load_results(args.results))
+            results.merge(load_results(args.results))
         report = review_batch(
             args.freeze_root,
             results,

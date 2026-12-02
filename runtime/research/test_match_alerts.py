@@ -1,6 +1,7 @@
 """Unit tests for read-only high-scoring/blowout and upset alerts (WCPP-MATCH-ALERTS-1)."""
 import copy
 import hashlib
+import json
 from pathlib import Path
 import sys
 import unittest
@@ -169,6 +170,8 @@ class MatchAlertsTests(unittest.TestCase):
         # Soft book prices home at 1.48 (~65%), sharp books price home at 1.72 (~56%) -> diff ~ -0.09 (<= -0.05 -> high)
         fixture_high = {
             'match_id': 'espn:777001',
+            'cutoff_at': '2026-11-30T12:45:00Z',
+            'kickoff_at': '2026-11-30T14:00:00Z',
             'market_snapshots': [
                 _snapshot('Pinnacle', '1x2', {'home': 1.72, 'draw': 3.90, 'away': 5.00}),
                 _snapshot('Betfair Exchange', '1x2', {'home': 1.74, 'draw': 3.95, 'away': 5.10}),
@@ -182,6 +185,10 @@ class MatchAlertsTests(unittest.TestCase):
         self.assertIn('SHARP_SOFT_DIVERGENCE', up['triggered_signals'])
         self.assertEqual(up['level'], 'high')
         self.assertLessEqual(up['signals_detail']['sharp_soft_divergence'], -0.05)
+        self.assertEqual(up['signals_detail']['divergence_basis'], 'cross_book_effective_1x2_quotes')
+        self.assertEqual(up['signals_detail']['movement_basis'], 'same_book_same_market_time_series')
+        self.assertEqual(up['signals_detail']['effective_sharp_books'], ['betfair exchange', 'pinnacle'])
+        self.assertEqual(up['signals_detail']['effective_soft_books'], ['draftkings'])
         self.assertEqual(len(up['top_upset_scores']), 2)
         for score in up['top_upset_scores']:
             h, a = map(int, score.split('-'))
@@ -190,6 +197,8 @@ class MatchAlertsTests(unittest.TestCase):
         # Missing soft books -> sharp_soft_divergence stays None (never invented)
         fixture_sharp_only = {
             'match_id': 'espn:777001',
+            'cutoff_at': '2026-11-30T12:45:00Z',
+            'kickoff_at': '2026-11-30T14:00:00Z',
             'market_snapshots': [
                 _snapshot('Pinnacle', '1x2', {'home': 1.72, 'draw': 3.90, 'away': 5.00}),
             ],
@@ -293,6 +302,107 @@ class MatchAlertsTests(unittest.TestCase):
         self.assertEqual(out['top3'], out['model']['top3'])
         self.assertEqual(out['matrix'], out['model']['matrix'])
         self.assertIn('SHARP_SOFT_DIVERGENCE', out['match_alerts']['upset_alert']['triggered_signals'])
+
+    def test_rejected_invalid_stale_postmatch_unknown_mismatched_and_conflicting_quotes_cannot_alter_prediction_or_upset_alert(self):
+        sha = hashlib.sha256(b'clean-base-capture').hexdigest()
+        clean_fixture = {
+            'match_id': 'espn:777001',
+            'cohort': 'eng.1',
+            'competition': 'eng.1',
+            'stage': 'regular',
+            'home': 'Arsenal',
+            'away': 'Brentford',
+            'score_basis': 'regulation_90',
+            'cutoff_at': '2026-11-30T12:45:00Z',
+            'kickoff_at': '2026-11-30T14:00:00Z',
+            'total_quote': {
+                'verified': True,
+                'match_id': 'espn:777001',
+                'provider_match_id': 'evt-777001',
+                'bookmaker': 'Pinnacle',
+                'market': 'asian_total',
+                'line': 2.5,
+                'over_odds': 1.92,
+                'under_odds': 1.96,
+                'quoted_at': '2026-11-30T12:30:00Z',
+                'query_time': '2026-11-30T12:35:00Z',
+                'source_url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+                'source_sha256': sha,
+            },
+            'market_snapshots': [
+                _snapshot('Pinnacle', '1x2', {'home': 1.72, 'draw': 4.00, 'away': 4.80}, quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha),
+                _snapshot('Pinnacle', 'totals', {'over': 1.92, 'under': 1.96}, line=2.5, quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha),
+            ],
+        }
+        baseline = run_prediction(clean_fixture)
+        self.assertEqual(baseline['status'], 'AVAILABLE')
+        self.assertEqual(baseline['match_alerts']['upset_alert']['level'], 'none')
+        self.assertEqual(baseline['match_alerts']['upset_alert']['triggered_signals'], [])
+
+        # Inject every class of invalid/rejected extreme soft-book quote (home=1.15 would trigger high divergence if admitted!)
+        extreme = {'home': 1.15, 'draw': 8.50, 'away': 18.00}
+        other_raw = json.dumps([{
+            'id': 'evt-other-999',
+            'sport_key': 'soccer_epl',
+            'home_team': 'Chelsea',
+            'away_team': 'Fulham',
+            'commence_time': '2026-11-30T14:00:00Z',
+            'bookmakers': [{'key': 'fanduel', 'markets': [
+                {'key': 'h2h', 'last_update': '2026-11-30T12:30:00Z', 'outcomes': [
+                    {'name': 'Chelsea', 'price': 1.15}, {'name': 'Draw', 'price': 8.50}, {'name': 'Fulham', 'price': 18.00},
+                ]},
+            ]}],
+        }])
+        other_sha = hashlib.sha256(other_raw.encode()).hexdigest()
+
+        adversarial_cases = {
+            'stale_over_1_day_soft_and_same_book': [
+                _snapshot('DraftKings', '1x2', extreme, quoted_at='2026-11-28T10:00:00Z', query_time='2026-11-28T10:05:00Z', sha=sha),
+                _snapshot('Pinnacle', '1x2', extreme, quoted_at='2026-11-28T10:00:00Z', query_time='2026-11-28T10:05:00Z', sha=sha),
+            ],
+            'post_match_quote': [
+                _snapshot('DraftKings', '1x2', extreme, quoted_at='2026-11-30T16:30:00Z', query_time='2026-11-30T16:35:00Z', sha=sha),
+            ],
+            'unknown_or_insecure_source': [
+                dict(_snapshot('DraftKings', '1x2', extreme, quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha), source_url='http://insecure.local/odds'),
+                dict(_snapshot('WilliamHill', '1x2', extreme, quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha), source_sha256='not-a-sha'),
+            ],
+            'mismatched_match_id_and_raw_event': [
+                dict(_snapshot('DraftKings', '1x2', extreme, quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha), match_id='espn:999999'),
+                dict(_snapshot('FanDuel', '1x2', extreme, quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=other_sha), provider_match_id='evt-other-999'),
+            ],
+            'same_instant_conflicting_quotes': [
+                _snapshot('DraftKings', '1x2', extreme, quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha),
+                _snapshot('DraftKings', '1x2', {'home': 1.72, 'draw': 4.00, 'away': 4.80}, quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:36:00Z', sha=sha),
+            ],
+        }
+
+        for label, extra_snaps in adversarial_cases.items():
+            with self.subTest(case=label):
+                fx = copy.deepcopy(clean_fixture)
+                fx['market_snapshots'].extend(extra_snaps)
+                if label == 'mismatched_match_id_and_raw_event':
+                    fx['quote_source_evidence'] = {other_sha: {'payload': other_raw}}
+                out = run_prediction(fx)
+                self.assertEqual(out['primary'], baseline['primary'])
+                self.assertEqual(out['top3'], baseline['top3'])
+                self.assertEqual(out['matrix_hash'], baseline['matrix_hash'])
+                self.assertEqual(out['pooled_h2h_books'], ['pinnacle'])
+                up = out['match_alerts']['upset_alert']
+                self.assertEqual(up['level'], 'none')
+                self.assertEqual(up['triggered_signals'], [])
+                self.assertIsNone(up['signals_detail']['sharp_soft_divergence'])
+                self.assertEqual(up['signals_detail']['effective_soft_books'], [])
+
+        # Confirm a legitimate valid soft book divergence STILL triggers cleanly!
+        valid_fx = copy.deepcopy(clean_fixture)
+        valid_fx['market_snapshots'].append(
+            _snapshot('DraftKings', '1x2', {'home': 1.48, 'draw': 4.50, 'away': 6.80},
+                      quoted_at='2026-11-30T12:30:00Z', query_time='2026-11-30T12:35:00Z', sha=sha)
+        )
+        valid_out = run_prediction(valid_fx)
+        self.assertIn('SHARP_SOFT_DIVERGENCE', valid_out['match_alerts']['upset_alert']['triggered_signals'])
+        self.assertEqual(valid_out['match_alerts']['upset_alert']['signals_detail']['effective_soft_books'], ['draftkings'])
 
 
 if __name__ == '__main__':

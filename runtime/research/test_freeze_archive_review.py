@@ -16,8 +16,24 @@ for p in (str(ROOT), str(RUNTIME)):
     if p not in sys.path:
         sys.path.insert(0, p)
 
+from unittest.mock import patch
+
+from runtime.quote_contract import COMPETITION_TO_ODDS_SPORT_KEY
 from runtime.research import analysis_freeze as af
 from runtime.research import freeze_archive_review as far
+
+
+def _ft(match_id, hg, ag, **extra):
+    res = {
+        'match_id': match_id,
+        'home_goals': hg,
+        'away_goals': ag,
+        'score_basis': 'regulation_90',
+        'status': 'STATUS_FULL_TIME',
+        'source': 'https://site.api.espn.com/apis/site/v2/sports/soccer/test/scoreboard',
+    }
+    res.update(extra)
+    return res
 
 
 def _rejecting_hook(hook_dir, name, marker):
@@ -44,22 +60,31 @@ def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certifie
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(minutes=2)).isoformat()
     quoted = (now - timedelta(minutes=10)).isoformat()
+    kickoff = (now + timedelta(hours=hours_ahead)).isoformat()
     fix = {
         'match_id': match_id,
         'competition': comp,
         'home': home,
         'away': away,
-        'kickoff_at': (now + timedelta(hours=hours_ahead)).isoformat(),
+        'kickoff_at': kickoff,
         'cutoff_at': cutoff,
         'score_basis': 'regulation_90',
     }
     if include_certified_quote:
         event_id = f'test-{match_id}'
-        raw = json.dumps([{'id': event_id, 'bookmakers': [{'key': 'pinnacle', 'markets': [
-            {'key': 'totals', 'last_update': quoted, 'outcomes': [
-                {'name': 'Over', 'price': 1.92, 'point': 2.5}, {'name': 'Under', 'price': 1.96, 'point': 2.5},
-            ]},
-        ]}]}])
+        sport_key = COMPETITION_TO_ODDS_SPORT_KEY.get(comp, 'soccer_epl')
+        raw = json.dumps([{
+            'id': event_id,
+            'sport_key': sport_key,
+            'commence_time': kickoff,
+            'home_team': home,
+            'away_team': away,
+            'bookmakers': [{'key': 'pinnacle', 'markets': [
+                {'key': 'totals', 'last_update': quoted, 'outcomes': [
+                    {'name': 'Over', 'price': 1.92, 'point': 2.5}, {'name': 'Under', 'price': 1.96, 'point': 2.5},
+                ]},
+            ]}],
+        }])
         checksum = hashlib.sha256(raw.encode()).hexdigest()
         fix['total_quote'] = {
             'verified': True,
@@ -90,7 +115,7 @@ def _make_payload(
     tier='tier1_sharp_consensus',
     primary='2-1',
     top3=('2-1', '1-1', '2-0'),
-    consensus_top3=('2-1', '1-1', '2-0'),
+    consensus_top3=None,
     wdl='home',
     wdl_probs=None,
     total_line=2.5,
@@ -99,6 +124,8 @@ def _make_payload(
     up_level='none',
     fav_side='home',
 ):
+    if consensus_top3 is None:
+        consensus_top3 = top3
     if status != 'AVAILABLE':
         return {
             'status': status,
@@ -305,11 +332,11 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
 
             results_file = Path(tmp) / 'results.json'
             results_file.write_text(json.dumps([
-                {'match_id': 'espn:2001', 'home_goals': 3, 'away_goals': 1, 'score_basis': 'regulation_90'},
-                {'match_id': 'espn:2002', 'home_goals': 1, 'away_goals': 2, 'score_basis': 'regulation_90'},
-                {'match_id': 'espn:2003', 'home_goals': 0, 'away_goals': 0, 'score_basis': 'regulation_90'},
+                _ft('espn:2001', 3, 1),
+                _ft('espn:2002', 1, 2),
+                _ft('espn:2003', 0, 0),
                 # Extra-time result must be ignored by normalize_result
-                {'match_id': 'espn:2004', 'home_goals': 2, 'away_goals': 1, 'score_basis': 'extra_time_120'},
+                _ft('espn:2004', 2, 1, score_basis='extra_time_120'),
             ]), encoding='utf-8')
 
             results = far.load_results(results_file)
@@ -387,10 +414,10 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
                 f4, stage='prematch', track='sharp-consensus-kernel', root=root,
             )
             results = {
-                'espn:3001': far.normalize_result({'match_id': 'espn:3001', 'home_goals': 2, 'away_goals': 1}),
-                'espn:3002': far.normalize_result({'match_id': 'espn:3002', 'home_goals': 1, 'away_goals': 0}),
-                'espn:3003': far.normalize_result({'match_id': 'espn:3003', 'home_goals': 2, 'away_goals': 0}),
-                'espn:3004': far.normalize_result({'match_id': 'espn:3004', 'home_goals': 0, 'away_goals': 0}),
+                'espn:3001': far.normalize_result(_ft('espn:3001', 2, 1)),
+                'espn:3002': far.normalize_result(_ft('espn:3002', 1, 0)),
+                'espn:3003': far.normalize_result(_ft('espn:3003', 2, 0)),
+                'espn:3004': far.normalize_result(_ft('espn:3004', 0, 0)),
             }
             report = far.evaluate_freezes(root, results)
             ov = report['overall']
@@ -426,8 +453,8 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             repo.mkdir()
             fix = _make_fixture('espn:4001', 'ita.1', 'Roma', 'Lazio')
             # Same match_id/stage/track -> identical freeze_id (v000001), DIFFERENT payload hashes!
-            rec_a = af.save(_make_payload(primary='2-1'), fix, stage='prematch', track='sharp-consensus-kernel', root=src_a)
-            rec_b = af.save(_make_payload(primary='0-0'), fix, stage='prematch', track='sharp-consensus-kernel', root=src_b)
+            rec_a = af.save(_make_payload(primary='2-1', top3=('2-1', '1-1', '2-0')), fix, stage='prematch', track='sharp-consensus-kernel', root=src_a)
+            rec_b = af.save(_make_payload(primary='0-0', top3=('0-0', '1-0', '1-1')), fix, stage='prematch', track='sharp-consensus-kernel', root=src_b)
             self.assertEqual(rec_a['freeze_id'], rec_b['freeze_id'])
             self.assertNotEqual(rec_a['sha256'], rec_b['sha256'])
 
@@ -517,7 +544,7 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
 
             fix = _make_fixture('espn:6001', 'ita.1', 'Milan', 'Roma')
             af.save(_make_payload(primary='2-1'), fix, stage='prematch', track='sharp-consensus-kernel', root=freezes)
-            res = {'espn:6001': far.normalize_result({'match_id': 'espn:6001', 'home_goals': 2, 'away_goals': 1})}
+            res = {'espn:6001': far.normalize_result(_ft('espn:6001', 2, 1))}
             report = far.evaluate_freezes(freezes, res)
 
             receipt = far.archive_review_report(report, repo, review_id='2026-12-01-test', commit=True, push=True)
@@ -551,7 +578,7 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             archived_md_text = (repo / receipt['markdown_file']).read_text(encoding='utf-8')
             self.assertEqual(json.loads(archived_json_text)['generated_at'], report['generated_at'])
             for text in (archived_json_text, archived_md_text):
-                self.assertNotRegex(text, r'[A-Za-z]:[\\/]')
+                self.assertNotRegex(text, r'(?<![A-Za-z])[A-Za-z]:[\\/]')
                 self.assertNotIn('/Users/', text)
                 self.assertNotIn('C:\\Users\\', text)
             self.assertIn('正式命中 / 全批完场分母 (`settled_batch / total_batch`)', archived_md_text)
@@ -576,8 +603,8 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             subprocess.run(['git', 'add', 'staged-unrelated.txt'], cwd=repo, check=True)
 
             fix = _make_fixture('espn:6002', 'esp.1', 'Espanyol', 'Getafe')
-            af.save(_make_payload(comp='esp.1', primary='1-1'), fix, stage='prematch', track='sharp-consensus-kernel', root=freezes)
-            res = {'espn:6002': far.normalize_result({'match_id': 'espn:6002', 'home_goals': 1, 'away_goals': 1})}
+            af.save(_make_payload(comp='esp.1', primary='1-1', top3=('1-1', '1-0', '2-1')), fix, stage='prematch', track='sharp-consensus-kernel', root=freezes)
+            res = {'espn:6002': far.normalize_result(_ft('espn:6002', 1, 1))}
             report = far.evaluate_freezes(freezes, res)
 
             # Step 1: Write files only (simulate earlier run that wrote files before failing commit)
@@ -592,7 +619,7 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             self.assertEqual(archived_json['freeze_root'], 'forecasts/issued-analyses')
             self.assertIn('`forecasts/issued-analyses`', archived_md)
             for text in ((repo / r_write['json_file']).read_text(encoding='utf-8'), archived_md):
-                self.assertNotRegex(text, r'[A-Za-z]:[\\/]')
+                self.assertNotRegex(text, r'(?<![A-Za-z])[A-Za-z]:[\\/]')
                 self.assertNotIn('/Users/', text)
                 self.assertNotIn('C:\\Users\\', text)
 
@@ -615,7 +642,7 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
 
             # The same CLI report stays retryable while origin is unreachable.
             result_file = tmp_path / 'results.json'
-            result_file.write_text(json.dumps([{'match_id': 'espn:6002', 'home_goals': 1, 'away_goals': 1}]), encoding='utf-8')
+            result_file.write_text(json.dumps([_ft('espn:6002', 1, 1)]), encoding='utf-8')
             cli_proc = subprocess.run(
                 [
                     sys.executable,
@@ -684,7 +711,7 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             far.archive_freezes(source, repo, slate_summary_path=slate)
             freezes = repo / far.DEFAULT_ISSUED_SUBDIR
             results = root / 'results.json'
-            results.write_text(json.dumps([{'match_id': mid, 'score': '2-1'} for mid in ids]), encoding='utf-8')
+            results.write_text(json.dumps([_ft(mid, 2, 1) for mid in ids]), encoding='utf-8')
             processed = root / 'processed.json'
             for script in ([ROOT / 'scripts/archive_and_review.py', 'review'], [RUNTIME / 'single_model_review.py']):
                 with self.subTest(script=script):
@@ -860,6 +887,218 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             self.assertNotIn('unrelated-pre-staged.txt', committed)
             status_after = subprocess.check_output(['git', '-C', str(repo), 'status', '--short'], text=True)
             self.assertIn('A  unrelated-pre-staged.txt', status_after)
+
+    def test_unified_90_minute_result_certification_all_five_classes_and_idempotency(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            freezes = root / 'freezes'
+            # Save 8 frozen fixtures to test every result certification class in one unified batch
+            fixtures = [
+                ('espn:8501', 'ita.1', 'Inter', 'Roma', '2-1', ('2-1', '1-1', '2-0'), 'home'),        # 1. Certified FT
+                ('espn:8502', 'ger.dfb_pokal', 'Bayern', 'Hertha', '1-1', ('1-1', '2-1', '1-0'), 'draw'),  # 2a. AET w/ period_scores -> 90m 1-1
+                ('espn:8503', 'ger.dfb_pokal', 'Kiel', 'Cologne', '2-2', ('2-2', '2-1', '1-1'), 'draw'),   # 2b. PEN w/ scoring_events -> 90m 2-2
+                ('espn:8504', 'eng.1', 'Arsenal', 'Chelsea', '2-0', ('2-0', '1-0', '2-1'), 'home'),  # 3. Generic final score only
+                ('espn:8505', 'esp.1', 'Sevilla', 'Betis', '1-0', ('1-0', '1-1', '2-0'), 'home'),    # 4a. Missing score_basis
+                ('espn:8506', 'fra.1', 'Lyon', 'Nice', '1-0', ('1-0', '1-1', '2-0'), 'home'),        # 4b. Missing status / missing source
+                ('espn:8507', 'ita.1', 'Milan', 'Lazio', '2-1', ('2-1', '1-1', '2-0'), 'home'),      # 5a. Postponed
+                ('espn:8508', 'esp.1', 'Getafe', 'Valencia', '1-0', ('1-0', '1-1', '2-0'), 'home'),  # 5b. Conflicting results
+            ]
+            for mid, comp, h, a, pri, t3, wdl in fixtures:
+                af.save(
+                    _make_payload(comp=comp, primary=pri, top3=t3, wdl=wdl),
+                    _make_fixture(mid, comp, h, a),
+                    stage='prematch',
+                    track='sharp-consensus-kernel',
+                    root=freezes,
+                )
+
+            raw_entries = [
+                # Class 1: Certified regular-time FT -> settles
+                _ft('espn:8501', 2, 1, competition='ita.1', home='Inter', away='Roma'),
+                # Class 2a: AET final 3-1, independent period_scores proves 90m = 1-1 -> settles on 1-1!
+                {
+                    'match_id': 'espn:8502',
+                    'home_goals': 3,
+                    'away_goals': 1,
+                    'status': 'STATUS_FINAL_AET',
+                    'source': 'https://site.api.espn.com/apis/site/v2/sports/soccer/ger.dfb_pokal/summary?event=8502',
+                    'period_scores': {
+                        'p1': {'home': 1, 'away': 0},
+                        'p2': {'home': 0, 'away': 1},
+                        'et': {'home': 2, 'away': 0},
+                    },
+                },
+                # Class 2b: Penalties final 2-2 (shootout 7-8), independent scoring_events proves 90m = 2-2 -> settles on 2-2!
+                {
+                    'match_id': 'espn:8503',
+                    'home_goals': 2,
+                    'away_goals': 2,
+                    'status': 'STATUS_FINAL_PEN',
+                    'shootout_score': '7-8',
+                    'source': 'https://site.api.espn.com/apis/site/v2/sports/soccer/ger.dfb_pokal/summary?event=8503',
+                    'scoring_events': [
+                        {'period': 1, 'side': 'home', 'scoringPlay': True},
+                        {'period': 2, 'side': 'away', 'scoringPlay': True},
+                        {'period': 2, 'side': 'home', 'scoringPlay': True},
+                        {'period': 2, 'side': 'away', 'scoringPlay': True},
+                    ],
+                },
+                # Class 3: Generic final score only -> MUST NOT enter settled denominator
+                {
+                    'match_id': 'espn:8504',
+                    'home_goals': 2,
+                    'away_goals': 0,
+                    'status': 'final',
+                    'source': 'https://example.org/generic-final',
+                },
+                # Class 4a: Missing/blank score_basis -> MUST NOT default to regulation_90!
+                {
+                    'match_id': 'espn:8505',
+                    'home_goals': 1,
+                    'away_goals': 0,
+                    'score_basis': '   ',
+                    'status': 'STATUS_FULL_TIME',
+                    'source': 'https://site.api.espn.com/test',
+                },
+                # Class 4b: Missing status and missing source -> stays unsettled / INSUFFICIENT_RESULT_EVIDENCE
+                {
+                    'match_id': 'espn:8506',
+                    'home_goals': 1,
+                    'away_goals': 0,
+                    'score_basis': 'regulation_90',
+                },
+                # Class 5a: Postponed -> explicitly classified, never scored as normal W/L
+                {
+                    'match_id': 'espn:8507',
+                    'status': 'STATUS_POSTPONED',
+                    'source': 'https://site.api.espn.com/test',
+                },
+                # Class 5b: Conflicting results for the exact same match_id -> CONFLICTING_RESULTS
+                _ft('espn:8508', 1, 0),
+                _ft('espn:8508', 2, 1),
+            ]
+
+            # Verify idempotency on certified FT and extracted AET/PEN results (must never lose regulation_90_evidence!)
+            for entry in raw_entries[:3]:
+                once = far.normalize_result(entry)
+                self.assertIsNotNone(once)
+                self.assertIsNotNone(once['regulation_90_evidence'])
+                twice = far.normalize_result(once)
+                self.assertEqual(twice, once)
+                thrice = far.certify_result(twice)
+                self.assertEqual(thrice, once)
+
+            # Verify JSON, JSONL, and direct evaluate_records() all enforce the exact same certification rules!
+            json_path = root / 'results.json'
+            jsonl_path = root / 'results.jsonl'
+            json_path.write_text(json.dumps(raw_entries), encoding='utf-8')
+            jsonl_path.write_text('\n'.join(json.dumps(e) for e in raw_entries) + '\n', encoding='utf-8')
+
+            for label, loaded in (
+                ('json', far.load_results(json_path)),
+                ('jsonl', far.load_results(jsonl_path)),
+            ):
+                with self.subTest(fmt=label):
+                    self.assertEqual(sorted(loaded.keys()), ['espn:8501', 'espn:8502', 'espn:8503'])
+                    report = far.evaluate_freezes(freezes, loaded)
+                    ov = report['overall']
+                    # ALL 8 matches remain in full-batch coverage!
+                    self.assertEqual(ov['total_batch_count'], 8)
+                    # ONLY the 3 certified 90-minute matches enter settled counts!
+                    self.assertEqual(ov['settled_batch_count'], 3)
+                    self.assertEqual(ov['eligible_settled_count'], 3)
+                    self.assertEqual(ov['unsettled_count'], 5)
+                    self.assertEqual(ov['top1_hits'], 3)
+                    by_id = {m['match_id']: m for m in report['matches']}
+                    self.assertEqual(by_id['espn:8501']['result_status'], 'CERTIFIED_REGULATION_90')
+                    self.assertEqual(by_id['espn:8502']['actual_score'], '1-1')
+                    self.assertEqual(by_id['espn:8502']['result_status'], 'CERTIFIED_REGULATION_90_EXTRACTED')
+                    self.assertEqual(by_id['espn:8502']['regulation_90_evidence']['method'], 'period_scores')
+                    self.assertEqual(by_id['espn:8503']['actual_score'], '2-2')
+                    self.assertEqual(by_id['espn:8503']['result_status'], 'CERTIFIED_REGULATION_90_EXTRACTED')
+                    self.assertEqual(by_id['espn:8503']['regulation_90_evidence']['method'], 'scoring_events')
+                    self.assertEqual(by_id['espn:8504']['result_status'], 'UNVERIFIED_GENERIC_FINAL_SCORE')
+                    self.assertFalse(by_id['espn:8504']['settled'])
+                    self.assertEqual(by_id['espn:8505']['result_status'], 'INSUFFICIENT_RESULT_EVIDENCE')
+                    self.assertIn('MISSING_SCORE_BASIS', by_id['espn:8505']['result_reasons'])
+                    self.assertEqual(by_id['espn:8506']['result_status'], 'INSUFFICIENT_RESULT_EVIDENCE')
+                    self.assertIn('MISSING_COMPLETION_STATUS', by_id['espn:8506']['result_reasons'])
+                    self.assertIn('MISSING_RESULT_SOURCE', by_id['espn:8506']['result_reasons'])
+                    self.assertEqual(by_id['espn:8507']['result_status'], 'POSTPONED')
+                    self.assertFalse(by_id['espn:8507']['settled'])
+                    self.assertEqual(by_id['espn:8508']['result_status'], 'CONFLICTING_RESULTS')
+                    self.assertFalse(by_id['espn:8508']['settled'])
+
+            # Direct evaluate_freezes() with raw un-normalized dict MUST reject missing score_basis & swapped identity!
+            direct_raw = {
+                'espn:8501': {'match_id': 'espn:8501', 'home_goals': 2, 'away_goals': 1, 'status': 'STATUS_FULL_TIME',
+                              'score_basis': 'regulation_90', 'source': 'https://site.api.espn.com/test',
+                              'home': 'Roma', 'away': 'Inter'},  # swapped home/away!
+                'espn:8505': {'match_id': 'espn:8505', 'home_goals': 1, 'away_goals': 0},  # missing basis/status/source
+                'espn:8507': {'match_id': 'espn:8507', 'status': 'abandoned', 'source': 'https://site.api.espn.com/test'},
+                'espn:8508': {'match_id': 'espn:8508', 'status': 'cancelled', 'source': 'https://site.api.espn.com/test'},
+            }
+            direct_rep = far.evaluate_freezes(freezes, direct_raw)
+            self.assertEqual(direct_rep['overall']['settled_batch_count'], 0)
+            self.assertEqual(direct_rep['overall']['total_batch_count'], 8)
+            direct_by_id = {m['match_id']: m for m in direct_rep['matches']}
+            self.assertEqual(direct_by_id['espn:8501']['result_status'], 'RESULT_FIXTURE_IDENTITY_MISMATCH')
+            self.assertIn('RESULT_TEAMS_SWAPPED', direct_by_id['espn:8501']['result_reasons'])
+            self.assertEqual(direct_by_id['espn:8505']['result_status'], 'INSUFFICIENT_RESULT_EVIDENCE')
+            self.assertEqual(direct_by_id['espn:8507']['result_status'], 'ABANDONED')
+            self.assertEqual(direct_by_id['espn:8508']['result_status'], 'CANCELLED')
+
+            # ESPN adapter fetch_espn_results() extracts 90-min score from summary keyEvents for STATUS_FINAL_PEN!
+            class _FakeResp:
+                def __init__(self, obj):
+                    self._body = json.dumps(obj).encode('utf-8')
+                def read(self):
+                    return self._body
+                def __enter__(self):
+                    return self
+                def __exit__(self, *a):
+                    return False
+
+            def fake_espn(req, timeout=15):
+                url = req.full_url
+                if '/summary?event=8503' in url:
+                    return _FakeResp({
+                        'header': {'competitions': [{
+                            'status': {'type': {'name': 'STATUS_FINAL_PEN'}},
+                            'competitors': [
+                                {'homeAway': 'home', 'score': '2', 'shootoutScore': '7', 'team': {'id': '101', 'displayName': 'Kiel'}},
+                                {'homeAway': 'away', 'score': '2', 'shootoutScore': '8', 'team': {'id': '202', 'displayName': 'Cologne'}},
+                            ],
+                        }]},
+                        'keyEvents': [
+                            {'scoringPlay': True, 'period': {'number': 1}, 'team': {'id': '101'}},
+                            {'scoringPlay': True, 'period': {'number': 2}, 'team': {'id': '202'}},
+                            {'scoringPlay': True, 'period': {'number': 2}, 'team': {'id': '101'}},
+                            {'scoringPlay': True, 'period': {'number': 2}, 'team': {'id': '202'}},
+                        ],
+                    })
+                return _FakeResp({
+                    'events': [{
+                        'id': '8503',
+                        'competitions': [{
+                            'status': {'type': {'name': 'STATUS_FINAL_PEN'}},
+                            'competitors': [
+                                {'homeAway': 'home', 'score': '2', 'team': {'id': '101', 'displayName': 'Kiel'}},
+                                {'homeAway': 'away', 'score': '2', 'team': {'id': '202', 'displayName': 'Cologne'}},
+                            ],
+                        }],
+                    }],
+                })
+
+            recs = [item['record'] for item in far.iter_freeze_records(freezes) if item['record']['match_id'] == 'espn:8503']
+            with patch('urllib.request.urlopen', side_effect=fake_espn):
+                fetched = far.fetch_espn_results(recs)
+            self.assertIn('espn:8503', fetched)
+            self.assertEqual(fetched['espn:8503']['score'], '2-2')
+            self.assertEqual(fetched['espn:8503']['certification_status'], 'CERTIFIED_REGULATION_90_EXTRACTED')
+            self.assertEqual(fetched['espn:8503']['regulation_90_evidence']['method'], 'espn_summary_events')
+            # Re-normalizing fetched result is strictly idempotent and retains evidence!
+            self.assertEqual(far.normalize_result(fetched['espn:8503']), fetched['espn:8503'])
 
 
 if __name__ == '__main__':

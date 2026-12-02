@@ -4,6 +4,7 @@ Strictly observational diagnostics derived from an unchanged score matrix,
 verified pre-match market snapshots, and same-line market movement. Never
 modifies primary, top3, wdl, full_win_total, or matrix values.
 """
+from datetime import timedelta
 import math
 import sys
 from pathlib import Path
@@ -17,22 +18,27 @@ if str(RUNTIME_DIR) not in sys.path:
 try:
     from runtime.quote_contract import aware
     from runtime.sharp_consensus_kernel import (
+        MAXIMUM_QUOTE_AGE,
         SHARP_BOOK_WEIGHTS,
         SIDES,
         power_devig,
         probabilities,
+        resolve_valid_1x2_book_quotes,
     )
 except ModuleNotFoundError:
     from quote_contract import aware
     from sharp_consensus_kernel import (
+        MAXIMUM_QUOTE_AGE,
         SHARP_BOOK_WEIGHTS,
         SIDES,
         power_devig,
         probabilities,
+        resolve_valid_1x2_book_quotes,
     )
 
 VERSION = 'WCPP-MATCH-ALERTS-1'
 NORMALIZATION_TOLERANCE = 1e-6
+MAX_MOVEMENT_LOOKBACK = timedelta(hours=24)
 
 
 def _validate_matrix(raw_matrix):
@@ -83,7 +89,27 @@ def _extract_wdl_probs(prediction, matrix):
     return {side: float(val) for side, val in zip(SIDES, arr)}
 
 
-def _over_odds_shortening_shift(market_movement, target_line):
+def _movement_within_window(row, fixture):
+    """Ensure same-bookmaker movement endpoints respect pre-match cutoff and lookback bounds."""
+    if not isinstance(fixture, dict) or not fixture.get('cutoff_at') or not fixture.get('kickoff_at'):
+        return True
+    try:
+        cutoff = aware(fixture['cutoff_at'])
+        kickoff = aware(fixture['kickoff_at'])
+        first_ts = aware(row['first_quoted_at'])
+        last_ts = aware(row['last_quoted_at'])
+    except (KeyError, TypeError, ValueError):
+        return False
+    if not (first_ts < last_ts <= cutoff < kickoff):
+        return False
+    if cutoff - last_ts > MAXIMUM_QUOTE_AGE:
+        return False
+    if cutoff - first_ts > MAX_MOVEMENT_LOOKBACK:
+        return False
+    return True
+
+
+def _over_odds_shortening_shift(market_movement, target_line, fixture=None):
     if not isinstance(market_movement, dict):
         return None
     comparisons = market_movement.get('comparisons')
@@ -92,6 +118,8 @@ def _over_odds_shortening_shift(market_movement, target_line):
     shifts = []
     for row in comparisons:
         if not isinstance(row, dict) or row.get('market') != 'totals':
+            continue
+        if not _movement_within_window(row, fixture):
             continue
         row_line = row.get('line')
         if target_line is not None:
@@ -112,62 +140,52 @@ def _over_odds_shortening_shift(market_movement, target_line):
     return max(shifts) if shifts else None
 
 
-def _sharp_soft_divergence(fixture, favorite_side):
-    snapshots = (fixture or {}).get('market_snapshots')
-    if not isinstance(snapshots, list):
-        return None, None, None
-    fav_idx = 0 if favorite_side == 'home' else 2
-    match_id = (fixture or {}).get('match_id')
-    by_book = {}
-    for row in snapshots:
-        if not isinstance(row, dict) or row.get('market') != '1x2':
-            continue
-        if match_id is not None and row.get('match_id') is not None and row.get('match_id') != match_id:
-            continue
-        if row.get('period') not in (None, 'regulation_90'):
-            continue
-        book = row.get('bookmaker')
-        if not isinstance(book, str) or not book.strip():
-            continue
-        odds = row.get('decimal_odds')
-        if not _valid_odds(odds, set(SIDES)):
-            continue
-        stamp = None
-        if row.get('quoted_at') is not None:
-            try:
-                stamp = aware(row['quoted_at'])
-            except ValueError:
+def _effective_1x2_quotes(prediction, fixture):
+    """Reuse core-engine validated 1X2 quotes; never scan unvalidated raw market_snapshots."""
+    prevalidated = prediction.get('effective_h2h_quotes') if isinstance(prediction, dict) else None
+    if isinstance(prevalidated, dict):
+        cleaned = {}
+        for bk, entry in sorted(prevalidated.items()):
+            if not isinstance(bk, str) or not bk.strip() or not isinstance(entry, dict):
                 continue
-        by_book.setdefault(book.strip().casefold(), []).append((stamp, odds))
+            odds = entry.get('decimal_odds')
+            if _valid_odds(odds, set(SIDES)):
+                cleaned[bk.strip().casefold()] = entry
+        return cleaned
+    return resolve_valid_1x2_book_quotes(fixture, max_age=MAXIMUM_QUOTE_AGE)
 
+
+def _sharp_soft_divergence(prediction, fixture, favorite_side):
+    valid_quotes = _effective_1x2_quotes(prediction, fixture)
+    if not valid_quotes:
+        return None, None, None, [], []
+    fav_idx = 0 if favorite_side == 'home' else 2
     sharp_probs = []
     soft_probs = []
-    for bk, entries in sorted(by_book.items()):
-        timed = [e for e in entries if e[0] is not None]
-        selected_group = entries
-        if timed:
-            latest_ts = max(e[0] for e in timed)
-            selected_group = [e for e in timed if e[0] == latest_ts]
-        unique_odds = {tuple(sorted(e[1].items())) for e in selected_group}
-        if len(unique_odds) != 1:
+    sharp_books = []
+    soft_books = []
+    for bk, entry in sorted(valid_quotes.items()):
+        chosen_odds = entry.get('decimal_odds')
+        if not _valid_odds(chosen_odds, set(SIDES)):
             continue
-        chosen_odds = selected_group[0][1]
         try:
             fav_prob = float(power_devig(chosen_odds, SIDES)[fav_idx])
         except ValueError:
             continue
         if bk in SHARP_BOOK_WEIGHTS:
             sharp_probs.append(fav_prob)
+            sharp_books.append(bk)
         else:
             soft_probs.append(fav_prob)
+            soft_books.append(bk)
 
     sharp_mean = float(np.mean(sharp_probs)) if sharp_probs else None
     soft_mean = float(np.mean(soft_probs)) if soft_probs else None
     divergence = (sharp_mean - soft_mean) if (sharp_mean is not None and soft_mean is not None) else None
-    return sharp_mean, soft_mean, divergence
+    return sharp_mean, soft_mean, divergence, sharp_books, soft_books
 
 
-def _favorite_drift_change(market_movement, favorite_side):
+def _favorite_drift_change(market_movement, favorite_side, fixture=None):
     if not isinstance(market_movement, dict):
         return None
     comparisons = market_movement.get('comparisons')
@@ -177,6 +195,8 @@ def _favorite_drift_change(market_movement, favorite_side):
     changes = []
     for row in comparisons:
         if not isinstance(row, dict) or row.get('market') != '1x2':
+            continue
+        if not _movement_within_window(row, fixture):
             continue
         first_odds = row.get('first_decimal_odds')
         last_odds = row.get('last_decimal_odds')
@@ -191,7 +211,7 @@ def _favorite_drift_change(market_movement, favorite_side):
     return min(changes) if changes else None
 
 
-def _build_high_scoring_alert(prediction, matrix, wdl_probs, market_movement):
+def _build_high_scoring_alert(prediction, matrix, wdl_probs, fixture, market_movement):
     home_idx, away_idx = np.indices(matrix.shape)
     totals = home_idx + away_idx
     margins = np.abs(home_idx - away_idx)
@@ -210,7 +230,7 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, market_movement):
     strict_dir = fw_total.get('strict_full_win_direction')
 
     favorite_win_prob = max(wdl_probs['home'], wdl_probs['away'])
-    over_prob_shift = _over_odds_shortening_shift(market_movement, line)
+    over_prob_shift = _over_odds_shortening_shift(market_movement, line, fixture=fixture)
 
     triggered = []
     triggered_dimensions = []
@@ -256,7 +276,7 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, market_movement):
     }
 
 
-def _build_upset_alert(matrix, wdl_probs, total_mean, fixture, market_movement):
+def _build_upset_alert(prediction, matrix, wdl_probs, total_mean, fixture, market_movement):
     h_p, d_p, a_p = wdl_probs['home'], wdl_probs['draw'], wdl_probs['away']
     max_side_p = max(h_p, a_p)
     if d_p >= max_side_p or max_side_p < 0.50 or abs(h_p - a_p) <= 1e-12:
@@ -272,7 +292,11 @@ def _build_upset_alert(matrix, wdl_probs, total_mean, fixture, market_movement):
                 'sharp_favorite_prob': None,
                 'soft_favorite_prob': None,
                 'sharp_soft_divergence': None,
+                'divergence_basis': 'cross_book_effective_1x2_quotes',
+                'effective_sharp_books': [],
+                'effective_soft_books': [],
                 'favorite_drift_change': None,
+                'movement_basis': 'same_book_same_market_time_series',
                 'total_mean': total_mean,
             },
         }
@@ -285,8 +309,10 @@ def _build_upset_alert(matrix, wdl_probs, total_mean, fixture, market_movement):
     upset_mask = (home_idx <= away_idx) if favorite_side == 'home' else (away_idx <= home_idx)
     top_upset_scores = _top_scores(matrix, upset_mask, limit=2)
 
-    sharp_prob, soft_prob, sharp_soft_diff = _sharp_soft_divergence(fixture, favorite_side)
-    fav_drift = _favorite_drift_change(market_movement, favorite_side)
+    sharp_prob, soft_prob, sharp_soft_diff, sharp_books, soft_books = _sharp_soft_divergence(
+        prediction, fixture, favorite_side,
+    )
+    fav_drift = _favorite_drift_change(market_movement, favorite_side, fixture=fixture)
 
     triggered = []
     if sharp_soft_diff is not None and sharp_soft_diff <= -0.03:
@@ -319,7 +345,11 @@ def _build_upset_alert(matrix, wdl_probs, total_mean, fixture, market_movement):
             'sharp_favorite_prob': sharp_prob,
             'soft_favorite_prob': soft_prob,
             'sharp_soft_divergence': sharp_soft_diff,
+            'divergence_basis': 'cross_book_effective_1x2_quotes',
+            'effective_sharp_books': sharp_books,
+            'effective_soft_books': soft_books,
             'favorite_drift_change': fav_drift,
+            'movement_basis': 'same_book_same_market_time_series',
             'total_mean': total_mean,
         },
     }
@@ -364,8 +394,8 @@ def analyze(prediction, fixture=None, market_movement=None):
         prediction.get('input') if isinstance(prediction.get('input'), dict) else {}
     )
     wdl_probs = _extract_wdl_probs(prediction, matrix)
-    high_scoring = _build_high_scoring_alert(prediction, matrix, wdl_probs, market_movement)
-    upset = _build_upset_alert(matrix, wdl_probs, high_scoring['total_mean'], source_fixture, market_movement)
+    high_scoring = _build_high_scoring_alert(prediction, matrix, wdl_probs, source_fixture, market_movement)
+    upset = _build_upset_alert(prediction, matrix, wdl_probs, high_scoring['total_mean'], source_fixture, market_movement)
 
     return {
         'version': VERSION,

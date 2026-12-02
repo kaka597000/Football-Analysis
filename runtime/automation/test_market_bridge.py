@@ -76,29 +76,54 @@ class MarketBridgeTests(unittest.TestCase):
             ))
             snap = channel['snapshots'][0]
             stamp = snap['observations'][0]['value']['quoted_at']
-            raw = json.dumps([{'id': 'fixture-1', 'home_team': 'Home', 'away_team': 'Away', 'bookmakers': [
-                {'key': 'pinnacle', 'markets': [
-                    {'key': 'totals', 'last_update': stamp, 'outcomes': [
-                        {'name': 'Over', 'point': 2.5, 'price': 1.9}, {'name': 'Under', 'point': 2.5, 'price': 2.0},
+            board_raw = json.dumps({
+                'leagues': [{'slug': 'eng.1'}],
+                'events': [{
+                    'id': '1',
+                    'date': self.fixture['kickoff_at'],
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '10', 'displayName': 'Home'}},
+                            {'homeAway': 'away', 'team': {'id': '20', 'displayName': 'Away'}},
+                        ],
+                    }],
+                }],
+            })
+            (root / 'identity.json').write_bytes(board_raw.encode())
+            board_sha = hashlib.sha256(board_raw.encode()).hexdigest()
+            raw = json.dumps([{
+                'id': 'fixture-1',
+                'sport_key': 'soccer_epl',
+                'commence_time': self.fixture['kickoff_at'],
+                'home_team': 'Home',
+                'away_team': 'Away',
+                'bookmakers': [
+                    {'key': 'pinnacle', 'markets': [
+                        {'key': 'totals', 'last_update': stamp, 'outcomes': [
+                            {'name': 'Over', 'point': 2.5, 'price': 1.9}, {'name': 'Under', 'point': 2.5, 'price': 2.0},
+                        ]},
+                        {'key': 'h2h', 'last_update': stamp, 'outcomes': [
+                            {'name': name, 'price': prices[side]}
+                            for side, name in (('home', 'Home'), ('draw', 'Draw'), ('away', 'Away'))
+                        ]},
                     ]},
-                    {'key': 'h2h', 'last_update': stamp, 'outcomes': [
-                        {'name': name, 'price': prices[side]}
-                        for side, name in (('home', 'Home'), ('draw', 'Draw'), ('away', 'Away'))
-                    ]},
-                ]},
-            ]}])
+                ],
+            }])
             (root / 'odds.json').write_bytes(raw.encode())
             checksum = hashlib.sha256(raw.encode()).hexdigest()
             for row in snap['observations']:
                 row['provider_match_id'] = 'fixture-1'
                 row['value']['quote_time_basis'] = 'provider_last_update'
+                row['identity_evidence']['sha256'] = board_sha
                 row['evidence'].update(url='https://api.the-odds-api.com/v4/sports/soccer_epl/odds', sha256=checksum)
             snap['snapshot_sha256'] = digest({k: v for k, v in snap.items() if k != 'snapshot_sha256'})
             path.write_text(json.dumps(channel), encoding='utf-8')
 
             attached, _ = attach_market_bundle(self.fixture, tmp, now=self.now)
-            self.assertEqual(attached['quote_source_evidence'], {checksum: {'payload': raw}})
+            self.assertEqual(attached['quote_source_evidence'][checksum], {'payload': raw})
+            self.assertEqual(attached['quote_source_evidence'][board_sha], {'payload': board_raw})
             (root / 'odds.json').unlink()
+            (root / 'identity.json').unlink()
             self.assertTrue(run_prediction(dict(attached, score_basis='regulation_90'))['formal_kpi_eligible'])
 
     def test_identity_stage_cohort_sides_and_kickoff_must_match(self):

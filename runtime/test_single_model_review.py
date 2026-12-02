@@ -19,9 +19,23 @@ for _p in (str(ROOT), str(RUNTIME)):
 from unittest.mock import patch
 
 from prediction_service import run as run_prediction
+from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, snapshot as build_quote_snapshot
 from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, digest, load_verified, save
 from research.freeze_archive_review import DEFAULT_ISSUED_SUBDIR, archive_freezes
 from single_model_review import main as review_main, review_batch, review_top3_selections
+
+
+def _ft_result(match_id, hg, ag, **extra):
+    res = {
+        'match_id': match_id,
+        'home_goals': hg,
+        'away_goals': ag,
+        'score_basis': 'regulation_90',
+        'status': 'STATUS_FULL_TIME',
+        'source': 'https://site.api.espn.com/apis/site/v2/sports/soccer/test/scoreboard',
+    }
+    res.update(extra)
+    return res
 
 
 def _make_live_fixture(
@@ -37,11 +51,21 @@ def _make_live_fixture(
     under_odds=1.96,
     source_url='https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
     quote_time_basis='provider_last_update',
+    raw_home=None,
+    raw_away=None,
+    raw_sport_key=None,
+    raw_commence_time=None,
+    kickoff_at=None,
+    cohort=None,
 ):
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(minutes=2)).isoformat()
     quoted = (now - timedelta(minutes=10)).isoformat()
-    kickoff = (now + timedelta(hours=3)).isoformat()
+    kickoff = kickoff_at or (now + timedelta(hours=3)).isoformat()
+    ev_home = raw_home if raw_home is not None else home
+    ev_away = raw_away if raw_away is not None else away
+    ev_commence = raw_commence_time if raw_commence_time is not None else kickoff
+    ev_sport_key = raw_sport_key if raw_sport_key is not None else COMPETITION_TO_ODDS_SPORT_KEY.get(competition, 'soccer_epl')
     snaps = []
     for bk, h2h_odds, tot_odds in books:
         h2h_snap = {
@@ -91,16 +115,34 @@ def _make_live_fixture(
     if quote_time_basis is not None:
         tq['quote_time_basis'] = quote_time_basis
     event_id = tq['provider_match_id']
+    evidence_map = {}
     if 'infersports.dev' in source_url:
-        raw = {'event_id': event_id, 'stale': False, 'odds': [
-            {'bookmaker': s['bookmaker'], 'market_type': s['market'], 'line': s['line'],
-             'prices': s['decimal_odds'], 'as_of': s['quoted_at'],
-             'period': 'full_time', 'format': 'decimal', 'status': 'open'} for s in snaps
-        ]}
+        raw = {
+            'event_id': event_id,
+            'stale': False,
+            'odds': [
+                {'bookmaker': s['bookmaker'], 'market_type': s['market'], 'line': s['line'],
+                 'prices': s['decimal_odds'], 'as_of': s['quoted_at'],
+                 'period': 'full_time', 'format': 'decimal', 'status': 'open'} for s in snaps
+            ],
+        }
+        events_payload = json.dumps({
+            'data': [{
+                'id': event_id,
+                'sport': 'football',
+                'league': {'id': 'lg_BEJAVP29', 'name': 'UEFANLA'},
+                'home_team': {'id': 'tm_H', 'name': ev_home},
+                'away_team': {'id': 'tm_A', 'name': ev_away},
+                'scheduled_at': ev_commence,
+                'status': 'scheduled',
+            }],
+        })
+        ev_sha = hashlib.sha256(events_payload.encode()).hexdigest()
+        evidence_map[ev_sha] = {'payload': events_payload}
     else:
         raw_books = {}
         for s in snaps:
-            sides = {'home': home, 'away': away, 'draw': 'Draw'} if s['market'] == '1x2' else {
+            sides = {'home': ev_home, 'away': ev_away, 'draw': 'Draw'} if s['market'] == '1x2' else {
                 'over': 'Over', 'under': 'Under',
             }
             outcomes = [{'name': sides[side], 'price': price} for side, price in s['decimal_odds'].items()]
@@ -110,16 +152,23 @@ def _make_live_fixture(
             markets = raw_books.setdefault(s['bookmaker'], [])
             markets.append({'key': 'h2h' if s['market'] == '1x2' else 'totals',
                             'last_update': s['quoted_at'], 'outcomes': outcomes})
-        raw = [{'id': event_id, 'home_team': home, 'away_team': away,
-                'bookmakers': [{'key': book, 'markets': markets} for book, markets in raw_books.items()]}]
+        raw = [{
+            'id': event_id,
+            'sport_key': ev_sport_key,
+            'commence_time': ev_commence,
+            'home_team': ev_home,
+            'away_team': ev_away,
+            'bookmakers': [{'key': book, 'markets': markets} for book, markets in raw_books.items()],
+        }]
     payload = json.dumps(raw)
     sha = hashlib.sha256(payload.encode()).hexdigest()
+    evidence_map[sha] = {'payload': payload}
     for quote in [tq, *snaps]:
         quote['source_sha256'] = sha
     return {
         'match_id': match_id,
         'competition': competition,
-        'cohort': competition,
+        'cohort': cohort or competition,
         'stage': 'regular',
         'home': home,
         'away': away,
@@ -128,7 +177,7 @@ def _make_live_fixture(
         'cutoff_at': cutoff,
         'total_quote': tq,
         'market_snapshots': snaps,
-        'quote_source_evidence': {sha: {'payload': payload}},
+        'quote_source_evidence': evidence_map,
     }
 
 
@@ -196,8 +245,8 @@ class SingleModelReviewTests(unittest.TestCase):
             h2, a2 = map(int, out2['primary'].split('-'))
             # Pick a 3-0 result for f1 (push on line 3.0) and an exact primary hit for f2
             results = [
-                {'match_id': 'espn:9001', 'home_goals': 2, 'away_goals': 1, 'score_basis': 'regulation_90'},
-                {'match_id': 'espn:9002', 'home_goals': h2, 'away_goals': a2, 'score_basis': 'regulation_90'},
+                _ft_result('espn:9001', 2, 1),
+                _ft_result('espn:9002', h2, a2),
             ]
             report = review_batch(freeze_root, results)
             ov = report['overall']
@@ -314,20 +363,26 @@ class SingleModelReviewTests(unittest.TestCase):
             selection_ref = save(top3_payload, batch_fixture, stage='prematch', track='top3-selection', root=freeze_root)
 
             # When actual FT matches DISPLAYED pick -> MUST score Top1 HIT!
+            # Because comprehensive displayed ONLY primary (no two-backup display evidence),
+            # top3 must NOT be fabricated from underlying model, while WDL & totals remain evaluated!
             dh, da = map(int, displayed.split('-'))
             rep_hit = review_top3_selections(
                 freeze_root,
-                [{'match_id': 'espn:9101', 'home_goals': dh, 'away_goals': da, 'score_basis': 'regulation_90'}],
+                [_ft_result('espn:9101', dh, da)],
             )
             self.assertEqual(rep_hit['overall']['top1_hits'], 1)
             self.assertEqual(rep_hit['matches'][0]['predicted_primary'], displayed)
             self.assertEqual(rep_hit['matches'][0]['underlying_model_primary'], underlying)
+            self.assertEqual(rep_hit['matches'][0]['predicted_top3'], [])
+            self.assertIsNone(rep_hit['matches'][0]['top3_hit'])
+            self.assertEqual(rep_hit['matches'][0]['wdl_hit'], True)
+            self.assertIsNotNone(rep_hit['matches'][0]['asian_total_outcome'])
 
             # When actual FT matches UNDERLYING model pick (not displayed) -> MUST NOT score Top1 HIT!
             uh, ua = map(int, underlying.split('-'))
             rep_miss = review_top3_selections(
                 freeze_root,
-                [{'match_id': 'espn:9101', 'home_goals': uh, 'away_goals': ua, 'score_basis': 'regulation_90'}],
+                [_ft_result('espn:9101', uh, ua)],
             )
             self.assertEqual(rep_miss['overall']['top1_hits'], 0)
 
@@ -343,7 +398,7 @@ class SingleModelReviewTests(unittest.TestCase):
             freeze_root.rename(Path(tmp) / 'retired-machine')
             self.assertEqual(archive_freezes(selection_only, data_repo)['skipped_existing_count'], 1)
             portable = review_top3_selections(data_repo / DEFAULT_ISSUED_SUBDIR, [
-                {'match_id': f1['match_id'], 'score': displayed, 'score_basis': 'regulation_90'},
+                _ft_result(f1['match_id'], dh, da),
             ])
             self.assertEqual(portable['overall']['top1_hits'], 1)
             self.assertEqual(portable['matches'][0]['underlying_model_primary'], underlying)
@@ -480,9 +535,10 @@ class SingleModelReviewTests(unittest.TestCase):
 
     def test_positive_host_allowlist_and_quote_time_credentials_block_bypasses(self):
         books = [('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96})]
-        # Certified InferSports host + positive credential passes
+        # Certified InferSports host + positive credential + Nations League event identity passes
         infer_fix = _make_live_fixture(
-            'espn:9400', 'ita.1', 'Inter', 'Roma', books=books,
+            'espn:9400', 'uefa.nations', 'Italy', 'France', books=books,
+            cohort='uefa.nations:A:league-phase',
             source_url='https://api.infersports.dev/v1/events/evt_1/odds',
             quote_time_basis='provider_as_of',
         )
@@ -589,7 +645,8 @@ class SingleModelReviewTests(unittest.TestCase):
                     if variant == 'same_time_confirmed_in_raw':
                         self.assertEqual(output['formal_kpi_ineligible_reasons'], ['QUOTE_TIME_EQUALS_CAPTURE_TIME'])
                     save(dict(output, formal_kpi_eligible=True), fixture, stage='prematch', track=DEFAULT_TRACK, root=root / variant)
-                    report = review_batch(root / variant, [{'match_id': fixture['match_id'], 'score': output['primary']}])
+                    ph, pa = map(int, output['primary'].split('-'))
+                    report = review_batch(root / variant, [_ft_result(fixture['match_id'], ph, pa)])
                     self.assertEqual(report['overall']['eligible_settled_count'], 0)
                     self.assertEqual(report['informal_research']['settled_count'], 1)
 
@@ -656,7 +713,7 @@ class SingleModelReviewTests(unittest.TestCase):
             save(top3_payload, batch_fixture, stage='prematch', track='top3-selection', root=freeze_root)
 
             h, a = map(int, out1['primary'].split('-'))
-            res = [{'match_id': 'espn:9501', 'home_goals': h, 'away_goals': a, 'score_basis': 'regulation_90'}]
+            res = [_ft_result('espn:9501', h, a)]
             rep_t3 = review_top3_selections(freeze_root, res)
             self.assertEqual(rep_t3['overall']['eligible_count'], 0)
             self.assertEqual(rep_t3['overall']['top1_hits'], 0)
@@ -723,7 +780,7 @@ class SingleModelReviewTests(unittest.TestCase):
             # FT = 0-1 (total 1 goal -> WOULD have won under 3.0 and away WDL if erroneously inherited!)
             rep = review_top3_selections(
                 freeze_root,
-                [{'match_id': 'espn:9601', 'home_goals': 0, 'away_goals': 1, 'score_basis': 'regulation_90'}],
+                [_ft_result('espn:9601', 0, 1)],
             )
             m = rep['matches'][0]
             self.assertIsNone(m['predicted_total_direction'])
@@ -791,6 +848,234 @@ class SingleModelReviewTests(unittest.TestCase):
             from research.score_distribution_audit import resolve_top3_item_references
             with self.assertRaisesRegex(ValueError, 'ambiguous dual references'):
                 resolve_top3_item_references(ambiguous_item, verify_record=verify_rec)
+
+    def test_unified_top3_authoritative_reading_prevents_stale_displayed_top3_shadowing_and_enforces_invariants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'freezes'
+            books = [
+                ('Pinnacle', {'home': 2.25, 'draw': 3.30, 'away': 3.45}, {'over': 1.90, 'under': 1.98}),
+                ('Betfair Exchange', {'home': 2.28, 'draw': 3.35, 'away': 3.50}, {'over': 1.92, 'under': 1.96}),
+            ]
+            f1 = _make_live_fixture(
+                'espn:9801', 'ita.1', 'Milan', 'Lazio',
+                books=books, over_odds=1.90, under_odds=1.98,
+            )
+            out1 = run_prediction(f1)
+            # Simulate a legacy model freeze that ALSO carried a stale `displayed_top3` matching model top3
+            stale_model_top3 = list(out1['top3'])
+            out1_with_stale = dict(out1, displayed_top3=list(stale_model_top3))
+            ref1 = save(out1_with_stale, f1, stage='prematch', track=DEFAULT_TRACK, root=root)
+
+            # Choose a new displayed primary & top3 that DISAGREE with stale_model_top3
+            new_primary = '3-2' if '3-2' not in stale_model_top3 else '4-1'
+            new_top3 = [new_primary, '3-1', '2-2']
+            if any(s in stale_model_top3 for s in new_top3):
+                new_top3 = [new_primary, '4-2', '3-3']
+            stale_only_score = next(s for s in stale_model_top3 if s not in new_top3)
+
+            # Comprehensive record uses legacy `displayed_top3` alias (no `top3` key)
+            comp_fix = dict(f1, cutoff_at=datetime.now(timezone.utc).isoformat())
+            comp_payload = {
+                'primary': new_primary,
+                'displayed_top3': list(new_top3),
+                'wdl': '主胜',
+                'total_line': 2.5,
+                'total_direction': '大',
+                'single_model_reference': ref1,
+                'selection_evidence': {
+                    'compared_scores': [new_primary, out1['primary'], '3-1'],
+                    'three_plus_path': 'open match',
+                    'total_reason': 'tempo',
+                },
+            }
+            comp_ref = save(comp_payload, comp_fix, stage='prematch', track='comprehensive', root=root)
+            batch_fix = {'match_id': 'slate:top3-auth', 'cutoff_at': datetime.now(timezone.utc).isoformat(), 'kickoff_at': f1['kickoff_at']}
+            save({
+                'top3': [{
+                    'rank': 1,
+                    'match_id': 'espn:9801',
+                    'primary': new_primary,
+                    'wdl': '主胜',
+                    'total_line': 2.5,
+                    'total_direction': '大',
+                    'comprehensive_reference': comp_ref,
+                }],
+            }, batch_fix, stage='prematch', track='top3-selection', root=root)
+
+            # Case A: Actual == new_primary -> BOTH Top1 AND Top3 MUST hit (no stale model displayed_top3 shadowing!)
+            nh, na = map(int, new_primary.split('-'))
+            rep_new = review_top3_selections(root, [_ft_result('espn:9801', nh, na)])
+            m_new = rep_new['matches'][0]
+            self.assertEqual(m_new['predicted_primary'], new_primary)
+            self.assertEqual(m_new['predicted_top3'], new_top3)
+            self.assertTrue(m_new['exact_primary_hit'])
+            self.assertTrue(m_new['top3_hit'])
+
+            # Case B (reverse): Actual == stale_only_score -> Top3 MUST MISS (no stale legacy false hit!)
+            sh, sa = map(int, stale_only_score.split('-'))
+            rep_stale = review_top3_selections(root, [_ft_result('espn:9801', sh, sa)])
+            self.assertFalse(rep_stale['matches'][0]['exact_primary_hit'])
+            self.assertFalse(rep_stale['matches'][0]['top3_hit'])
+
+            # Case C: Explicit null / abstain on top3 clears top3 while preserving primary, WDL, and totals
+            root_abstain = Path(tmp) / 'freezes-abstain'
+            ref_a = save(out1_with_stale, f1, stage='prematch', track=DEFAULT_TRACK, root=root_abstain)
+            comp_fix_a = dict(f1, cutoff_at=datetime.now(timezone.utc).isoformat())
+            comp_a = save(dict(comp_payload, displayed_top3='观望', single_model_reference=ref_a),
+                          comp_fix_a, stage='prematch', track='comprehensive', root=root_abstain)
+            batch_fix_a = {'match_id': 'slate:top3-auth-abstain', 'cutoff_at': datetime.now(timezone.utc).isoformat(), 'kickoff_at': f1['kickoff_at']}
+            save({
+                'top3': [{
+                    'rank': 1, 'match_id': 'espn:9801', 'primary': new_primary,
+                    'wdl': '主胜', 'total_line': 2.5, 'total_direction': '大',
+                    'comprehensive_reference': comp_a,
+                }],
+            }, batch_fix_a, stage='prematch', track='top3-selection', root=root_abstain)
+            rep_abs = review_top3_selections(root_abstain, [_ft_result('espn:9801', nh, na)])
+            ma = rep_abs['matches'][0]
+            self.assertEqual(ma['predicted_top3'], [])
+            self.assertIsNone(ma['top3_hit'])
+            self.assertTrue(ma['exact_primary_hit'])
+            self.assertTrue(ma['wdl_hit'])
+            self.assertEqual(ma['asian_total_outcome'], 'win')
+
+            # Case D: Invariant enforcement through actual review entrypoint (duplicate scores / missing primary / conflict)
+            for bad_label, bad_patch in (
+                ('duplicate_scores', {'top3': [new_primary, new_primary, '3-1'], 'displayed_top3': [new_primary, new_primary, '3-1']}),
+                ('missing_primary', {'top3': ['1-0', '1-1', '0-0'], 'displayed_top3': ['1-0', '1-1', '0-0']}),
+                ('two_scores_only', {'top3': [new_primary, '3-1'], 'displayed_top3': [new_primary, '3-1']}),
+                ('conflicting_aliases', {'top3': new_top3, 'displayed_top3': stale_model_top3}),
+            ):
+                with self.subTest(bad=bad_label):
+                    bad_root = Path(tmp) / f'bad-{bad_label}'
+                    rec_ref = save(out1, f1, stage='prematch', track=DEFAULT_TRACK, root=bad_root)
+                    p = Path(rec_ref['path'])
+                    tampered = json.loads(p.read_bytes())
+                    tampered['payload']['primary'] = new_primary
+                    tampered['payload'].update(bad_patch)
+                    tampered.pop('record_sha256')
+                    tampered['record_sha256'] = digest(tampered)
+                    p.write_text(json.dumps(tampered), encoding='utf-8')
+                    with self.assertRaises(ValueError):
+                        review_batch(bad_root, [_ft_result('espn:9801', nh, na)])
+
+    def test_raw_quote_event_strong_binding_across_predict_review_and_adapters(self):
+        books = [
+            ('Pinnacle', {'home': 2.05, 'draw': 3.55, 'away': 3.90}, {'over': 1.92, 'under': 1.96}),
+            ('Betfair Exchange', {'home': 2.08, 'draw': 3.60, 'away': 3.85}, {'over': 1.93, 'under': 1.95}),
+        ]
+        # 1. Valid reviewed alias (Türkiye <-> Turkey) + timezone conversion (+08:00 vs Z within tolerance) PASSES!
+        base_ko = datetime.now(timezone.utc) + timedelta(hours=3)
+        ko_shanghai = base_ko.astimezone(timezone(timedelta(hours=8))).isoformat()
+        ko_utc_plus_2m = (base_ko + timedelta(minutes=2)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        alias_fx = _make_live_fixture(
+            'espn:9900', 'uefa.nations', 'Türkiye', 'Czechia',
+            cohort='uefa.nations:A:league-phase',
+            books=books,
+            kickoff_at=ko_shanghai,
+            raw_home='Turkey',
+            raw_away='Czech Republic',
+            raw_sport_key='soccer_uefa_nations_league',
+            raw_commence_time=ko_utc_plus_2m,
+        )
+        alias_out = run_prediction(alias_fx)
+        self.assertEqual(alias_out['status'], 'AVAILABLE')
+        self.assertTrue(alias_out['formal_kpi_eligible'])
+        with tempfile.TemporaryDirectory() as tmp:
+            save(alias_out, alias_fx, stage='prematch', track=DEFAULT_TRACK, root=Path(tmp))
+            ph, pa = map(int, alias_out['primary'].split('-'))
+            rep_ok = review_batch(Path(tmp), [_ft_result('espn:9900', ph, pa)])
+            self.assertEqual(rep_ok['overall']['eligible_settled_count'], 1)
+
+        # 2. Hard mismatches (swapped home/away, cross-match reuse, competition conflict, abnormal kickoff conflict):
+        #    Direct predict MUST refuse to use the quote (ABSTAIN) AND review MUST reject formal KPI!
+        bad_ko = (base_ko + timedelta(hours=6)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        hard_cases = (
+            ('swapped_home_away', {'raw_home': 'Brentford', 'raw_away': 'Arsenal'}, 'RAW_EVENT_TEAMS_SWAPPED'),
+            ('cross_match_reuse', {'raw_home': 'Chelsea', 'raw_away': 'Fulham'}, 'RAW_EVENT_TEAM_MISMATCH'),
+            ('competition_conflict', {'raw_sport_key': 'soccer_spain_la_liga'}, 'RAW_EVENT_COMPETITION_MISMATCH'),
+            ('kickoff_conflict', {'raw_commence_time': bad_ko}, 'RAW_EVENT_KICKOFF_MISMATCH'),
+        )
+        for label, kwargs, expected_reason in hard_cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                fx = _make_live_fixture('espn:9901', 'eng.1', 'Arsenal', 'Brentford', books=books, **kwargs)
+                out = run_prediction(fx)
+                self.assertEqual(out['status'], 'ABSTAIN')
+                self.assertFalse(out['formal_kpi_eligible'])
+                self.assertIn('QUOTE_EVENT_IDENTITY_MISMATCH', out['reasons'])
+                self.assertIn(expected_reason, out['reasons'])
+                # Even if a tampered AVAILABLE freeze claims formal_kpi_eligible=True, review MUST reject formal KPI!
+                clean_fx = _make_live_fixture('espn:9901', 'eng.1', 'Arsenal', 'Brentford', books=books)
+                clean_out = run_prediction(clean_fx)
+                save(dict(clean_out, formal_kpi_eligible=True), fx, stage='prematch', track=DEFAULT_TRACK, root=Path(tmp))
+                rep = review_batch(Path(tmp), [_ft_result('espn:9901', 2, 1)])
+                self.assertEqual(rep['overall']['eligible_settled_count'], 0)
+                self.assertIn(expected_reason, rep['matches'][0]['formal_kpi_ineligible_reasons'])
+
+        # 3. Missing positive identity evidence (omits raw teams/sport_key/commence_time even with verified=True):
+        #    Cannot auto-certify formal_kpi_eligible=True in direct predict OR review!
+        incomplete_fx = _make_live_fixture('espn:9902', 'eng.1', 'Arsenal', 'Brentford', books=books)
+        old_sha = incomplete_fx['total_quote']['source_sha256']
+        raw_obj = json.loads(incomplete_fx['quote_source_evidence'][old_sha]['payload'])
+        raw_obj[0].pop('sport_key')
+        raw_obj[0].pop('commence_time')
+        new_raw = json.dumps(raw_obj)
+        new_sha = hashlib.sha256(new_raw.encode()).hexdigest()
+        incomplete_fx['quote_source_evidence'] = {new_sha: {'payload': new_raw}}
+        for item in [incomplete_fx['total_quote'], *incomplete_fx['market_snapshots']]:
+            item['source_sha256'] = new_sha
+        inc_out = run_prediction(incomplete_fx)
+        self.assertEqual(inc_out['status'], 'AVAILABLE')
+        self.assertFalse(inc_out['formal_kpi_eligible'])
+        self.assertIn('MISSING_RAW_EVENT_COMPETITION', inc_out['formal_kpi_ineligible_reasons'])
+        self.assertIn('MISSING_RAW_EVENT_KICKOFF', inc_out['formal_kpi_ineligible_reasons'])
+
+        # 4. Collection adapter parity: quote_contract.snapshot() rejects swapped/mismatched raw event even with identity_verified=True!
+        with tempfile.TemporaryDirectory() as tmp:
+            ev_dir = Path(tmp)
+            now = datetime.now(timezone.utc)
+            cutoff = (now - timedelta(seconds=5)).isoformat()
+            ko = (now + timedelta(hours=3)).isoformat()
+            q_at = (now - timedelta(seconds=30)).isoformat()
+            swapped_odds = json.dumps([{
+                'id': 'evt-swap-1',
+                'sport_key': 'soccer_epl',
+                'commence_time': ko,
+                'home_team': 'Brentford',
+                'away_team': 'Arsenal',
+                'bookmakers': [{'key': 'pinnacle', 'markets': [
+                    {'key': 'totals', 'last_update': q_at, 'outcomes': [
+                        {'name': 'Over', 'point': 2.5, 'price': 1.92},
+                        {'name': 'Under', 'point': 2.5, 'price': 1.96},
+                    ]},
+                ]}],
+            }])
+            (ev_dir / 'odds.json').write_text(swapped_odds, encoding='utf-8')
+            odds_sha = hashlib.sha256(swapped_odds.encode()).hexdigest()
+            row = {
+                'provider': 'the-odds-api',
+                'cohort': 'eng.1',
+                'match_id': 'espn:9903',
+                'provider_match_id': 'evt-swap-1',
+                'entity_id': 'Arsenal',
+                'field': 'market_quote',
+                'period': 'regulation_90',
+                'event_kickoff_at': ko,
+                'observed_at': cutoff,
+                'value': {'bookmaker': 'pinnacle', 'market': 'totals', 'line': 2.5, 'quoted_at': q_at, 'odds': {'over': 1.92, 'under': 1.96}},
+                'evidence': {
+                    'file': 'odds.json', 'sha256': odds_sha,
+                    'url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
+                    'query_time': cutoff, 'identity_verified': True,
+                },
+            }
+            target = {
+                'match_id': 'espn:9903', 'cohort': 'eng.1', 'competition': 'eng.1', 'stage': 'regular',
+                'home_id': 'Arsenal', 'away_id': 'Brentford', 'kickoff_at': ko, 'cutoff_at': cutoff,
+            }
+            snap = build_quote_snapshot([row], target, ev_dir, provider='the-odds-api', now=now)
+            self.assertEqual(snap['observations'], [])
+            self.assertEqual(snap['excluded']['raw_event_identity_mismatch'], 1)
 
 
 if __name__ == '__main__':
