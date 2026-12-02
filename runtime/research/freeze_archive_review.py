@@ -825,8 +825,9 @@ def _external_evidence_conflicts(entry, verified_h, verified_a):
 
 
 def _final_score_for_reg90_extraction(entry, basis):
-    if entry.get('final_score') is not None:
-        return _parse_int_score_pair({'score': entry['final_score']})
+    final_hg, final_ag = _parse_int_score_pair({'score': entry.get('final_score')})
+    if final_hg is not None and final_ag is not None:
+        return final_hg, final_ag
     # A regulation-90 claim describes score/home_goals/away_goals, including our own
     # certified output. Independent period/event evidence is still required below.
     if basis == 'regulation_90':

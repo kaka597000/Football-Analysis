@@ -258,6 +258,79 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
                     asserted_wrong = dict(entry, score_basis='regulation_90', score='2-1')
                     self.assertFalse(far.certify_result(asserted_wrong)['settleable'])
 
+    def test_final_score_fallback_in_certification_and_both_batch_clis(self):
+        aet = {
+            'status': 'STATUS_FINAL_AET',
+            'score': '3-1',
+            'period_scores': {'p1': {'home': 1, 'away': 0}, 'p2': {'home': 0, 'away': 1}, 'et': {'home': 1, 'away': 0}},
+        }
+        pen = {
+            'status': 'STATUS_FINAL_PEN',
+            'score': '2-2',
+            'scoring_events': [
+                {'period': 1, 'side': 'home'}, {'period': 2, 'side': 'away'},
+                {'period': 3, 'side': 'home'}, {'period': 4, 'side': 'away'},
+                {'period': 5, 'side': 'home'},
+            ],
+        }
+        cases = (
+            ('AET absent', aet, None),
+            ('AET null', dict(aet, final_score=None), None),
+            ('AET empty', dict(aet, final_score=''), None),
+            ('AET N/A', dict(aet, final_score='N/A'), None),
+            ('AET regulation', dict(aet, score_basis='regulation_90', score='1-1', final_score='N/A'), '1-1'),
+            ('PEN absent', pen, '1-1'),
+            ('PEN empty', dict(pen, final_score=''), '1-1'),
+        )
+        source = 'https://site.api.espn.com/test'
+        explicit_final = far.certify_result(dict(aet, match_id='espn:8620', source=source, final_score='2-1'))
+        self.assertTrue(explicit_final['settleable'])
+        self.assertEqual(explicit_final['final_score'], '2-1')
+        self.assertEqual(explicit_final['score'], '1-1')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            freezes = root / 'freezes'
+            entries, expected_scores = [], {}
+            payload = _make_payload(comp='ger.dfb_pokal', primary='1-1', top3=('1-1', '2-1', '1-0'),
+                                    wdl='draw', total_line=2.5, total_dir='under')
+            for number, (label, raw, expected) in enumerate(cases, start=8621):
+                mid = f'espn:{number}'
+                fixture = _make_fixture(mid, 'ger.dfb_pokal', 'Kiel', 'Cologne')
+                af.save(payload, fixture, stage='prematch', track='sharp-consensus-kernel', root=freezes)
+                entry = dict(raw, match_id=mid, source=source)
+                entries.append(entry)
+                expected_scores[mid] = expected
+                with self.subTest(case=label):
+                    certified = far.certify_result(entry, expected_fixture=fixture)
+                    self.assertEqual(certified['settleable'], expected is not None)
+                    self.assertEqual(certified.get('score'), expected)
+                    if raw['status'] == 'STATUS_FINAL_PEN':
+                        self.assertEqual(certified['final_score'], '2-2')
+                    restored = json.loads(json.dumps(certified))
+                    self.assertEqual(far.certify_result(restored, expected_fixture=fixture), certified)
+
+            results_path = root / 'results.json'
+            results_path.write_text(json.dumps(entries), encoding='utf-8')
+            for command in ([RUNTIME / 'single_model_review.py'], [ROOT / 'scripts/archive_and_review.py', 'review']):
+                with self.subTest(cli=command[0].name):
+                    output_path = root / f'{command[0].stem}.json'
+                    child = subprocess.run([sys.executable, *map(str, command), '--mode', 'batch',
+                                            '--freeze-root', str(freezes), '--results', str(results_path),
+                                            '--out', str(output_path)], capture_output=True, text=True)
+                    self.assertEqual(child.returncode, 0, child.stderr)
+                    report = json.loads(output_path.read_bytes())
+                    stats = report['overall']
+                    self.assertEqual(stats['total_batch_count'], 7)
+                    self.assertEqual(stats['settled_batch_count'], 3)
+                    self.assertEqual(stats['eligible_settled_count'], 3)
+                    for metric in ('top1', 'top3', 'wdl'):
+                        self.assertEqual(stats[f'{metric}_evaluated_count'], 3, metric)
+                        self.assertEqual(stats[f'{metric}_hits'], 3, metric)
+                    self.assertEqual(stats['asian_total']['non_push_count'], 3)
+                    self.assertEqual(stats['asian_total']['win'], 3)
+                    self.assertEqual({row['match_id']: row['actual_score'] for row in report['matches']}, expected_scores)
+
     def test_result_sources_check_stage_group_and_team_ids_before_merge_in_both_orders(self):
         mid = 'espn:8612'
         fixture = dict(_make_fixture(mid, 'ger.dfb_pokal', 'Kiel', 'Cologne'), stage='quarter-final',
