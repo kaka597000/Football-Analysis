@@ -39,6 +39,7 @@ try:
         canonical_score as _canonical_score,
         extract_explicit_top3,
         normalize_and_validate_top3,
+        resolve_authoritative_primary,
         resolve_authoritative_score_picks,
         resolve_top3_item_references,
         validate_displayed_top3,
@@ -56,6 +57,7 @@ except ModuleNotFoundError:
         canonical_score as _canonical_score,
         extract_explicit_top3,
         normalize_and_validate_top3,
+        resolve_authoritative_primary,
         resolve_authoritative_score_picks,
         resolve_top3_item_references,
         validate_displayed_top3,
@@ -1162,7 +1164,9 @@ def fetch_espn_results(records, *, timeout=15):
     comp_by_mid = {}
     for item in records:
         rec = item['record'] if isinstance(item, dict) and 'record' in item else item
-        if not isinstance(rec, dict) or rec.get('display_contract_error'):
+        if not isinstance(rec, dict):
+            continue
+        if rec.get('display_contract_error') and (rec.get('payload') or {}).get('status') != 'AVAILABLE':
             continue
         mid = rec.get('match_id', '')
         if not isinstance(mid, str) or not mid.startswith('espn:'):
@@ -1340,14 +1344,14 @@ def _evaluate_formal_kpi_eligibility(rec, *, batch_formal_kpi_eligible=None):
 def _summarize_rows(rows, *, require_formal_kpi=True):
     total_batch = len(rows)
     quarantined_rows = [r for r in rows if r.get('display_contract_error')]
-    available = sum(1 for r in rows if r['status'] == 'AVAILABLE' and not r.get('display_contract_error'))
+    available = sum(1 for r in rows if r['status'] == 'AVAILABLE')
     eligible_rows = [
         r for r in rows
-        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is True and not r.get('display_contract_error')
+        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is True
     ]
     informal_rows = [
         r for r in rows
-        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True and not r.get('display_contract_error')
+        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True
     ]
     abstained_rows = [r for r in rows if r['status'] != 'AVAILABLE' and not r.get('display_contract_error')]
 
@@ -1355,12 +1359,11 @@ def _summarize_rows(rows, *, require_formal_kpi=True):
     settled_eligible = [
         r for r in settled
         if r['status'] == 'AVAILABLE'
-        and not r.get('display_contract_error')
         and (r['formal_kpi_eligible'] is True or not require_formal_kpi)
     ]
     settled_informal = [
         r for r in settled
-        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True and not r.get('display_contract_error')
+        if r['status'] == 'AVAILABLE' and r['formal_kpi_eligible'] is not True
     ]
     settled_abstained = [r for r in settled if r['status'] != 'AVAILABLE' and not r.get('display_contract_error')]
 
@@ -1576,6 +1579,11 @@ def evaluate_records(
                 score_picks = resolve_authoritative_score_picks(payload)
         except ValueError as exc:
             display_contract_error = str(exc)
+        if display_contract_error is not None:
+            try:
+                score_picks['primary'] = resolve_authoritative_primary(payload)
+            except ValueError:
+                pass
         cert_res = None
         if certified_map:
             cert_res = results_by_match_id.certify_for_fixture(mid, fixture)
@@ -1601,16 +1609,14 @@ def evaluate_records(
             batch_formal_kpi_eligible=False if vetoed else batch_formal_kpi_eligible,
         )
         if display_contract_error is not None:
-            formal_ok = False
-            if 'INVALID_DISPLAY_TOP3_CONTRACT' not in formal_reasons:
-                formal_reasons.append('INVALID_DISPLAY_TOP3_CONTRACT')
             quarantined_records.append({
                 'match_id': mid,
                 'freeze_id': rec.get('freeze_id'),
                 'error': display_contract_error,
+                'scope': 'scores' if status == 'AVAILABLE' else 'selection',
             })
         kpi_bucket = (
-            'invalid_display_contract' if display_contract_error is not None
+            'invalid_display_contract' if display_contract_error is not None and status != 'AVAILABLE'
             else ('abstain' if status != 'AVAILABLE'
                   else ('formal_kpi' if formal_ok else 'informal_research'))
         )
@@ -1717,7 +1723,7 @@ def evaluate_records(
             row['actual_margin_ge_3'] = res['margin'] >= 3
             if fav_side in ('home', 'away'):
                 row['actual_favorite_upset'] = res['wdl'] != fav_side
-            if status == 'AVAILABLE' and display_contract_error is None:
+            if status == 'AVAILABLE':
                 row['exact_primary_hit'] = (primary == res['score']) if (isinstance(primary, str) and '-' in primary) else None
                 row['top3_hit'] = (res['score'] in top3) if top3 else None
                 row['consensus_top3_hit'] = (res['score'] in cons_top3) if cons_top3 else None
@@ -1841,7 +1847,9 @@ def render_markdown(report):
     if quarantined:
         lines.extend([
             '',
-            '### 已隔离的异常展示契约记录（不计入正式与非正式命中）',
+            '### 已隔离的异常展示契约',
+            '',
+            '比分异常只影响出错的比分项。有效首选、胜平负及大小球分别结算。',
             '',
         ])
         for qrec in quarantined:

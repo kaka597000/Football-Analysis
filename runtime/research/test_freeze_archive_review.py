@@ -181,6 +181,35 @@ def _make_payload(
 
 
 class FreezeArchiveAndReviewTests(unittest.TestCase):
+    def test_invalid_legacy_scores_leave_independent_markets_settleable(self):
+        mid = 'espn:8613'
+        fixture = _make_fixture(mid, 'ita.1', 'Inter', 'Roma')
+        for formal, primary_valid in ((True, True), (False, True), (True, False)):
+            with self.subTest(formal=formal, primary_valid=primary_valid), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                payload = _make_payload(primary='1-0', top3=('1-0', '2-0', '1-1'), wdl='home',
+                                        total_line=2.5, total_dir='under', formal_kpi_eligible=formal)
+                receipt = af.save(payload, fixture, stage='prematch', track='sharp-consensus-kernel', root=root)
+                path = Path(receipt['path'])
+                legacy = json.loads(path.read_bytes())
+                legacy['payload']['top3'] = ['1-0', '2-0']
+                if not primary_valid:
+                    legacy['payload']['primary'] = 'invalid-score'
+                legacy.pop('record_sha256')
+                legacy['record_sha256'] = af.digest(legacy)
+                path.write_text(json.dumps(legacy), encoding='utf-8')
+
+                report = far.evaluate_freezes(root, far.collect_certified_results([_ft(mid, 1, 0)]))
+                stats = report['overall' if formal else 'informal_research']
+                self.assertEqual(stats['wdl_hits'], 1)
+                self.assertEqual(stats['wdl_evaluated_count'], 1)
+                self.assertEqual(stats['asian_total']['win'], 1)
+                self.assertEqual(stats['asian_total']['evaluated_count'], 1)
+                self.assertEqual(stats['top1_hits'], int(primary_valid))
+                self.assertEqual(stats['top1_evaluated_count'], int(primary_valid))
+                self.assertEqual(stats['top3_evaluated_count'], 0)
+                self.assertEqual(report['overall']['quarantined_count'], 1)
+
     def test_conflicting_result_identity_survives_recertification_and_public_cli(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

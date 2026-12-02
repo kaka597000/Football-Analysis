@@ -343,6 +343,18 @@ def normalize_and_validate_top3(raw_top3, *, primary=None, context='payload'):
     return scores
 
 
+def resolve_authoritative_primary(payload):
+    """Read the displayed primary independently of the backup-score list."""
+    if not isinstance(payload, dict):
+        return None
+    displayed = payload.get('displayed_output')
+    if displayed is not None and not isinstance(displayed, dict):
+        raise ValueError('displayed_output must be a mapping')
+    raw = (payload if displayed is None else displayed).get('primary')
+    context = 'payload.primary' if displayed is None else 'displayed_output.primary'
+    return None if _is_top3_abstain(raw) else canonical_score(raw, context=context)
+
+
 def resolve_authoritative_score_picks(payload):
     """Single authoritative score-pick reader shared by freeze validation and post-match review.
 
@@ -357,12 +369,9 @@ def resolve_authoritative_score_picks(payload):
     if not isinstance(payload, dict):
         return {'primary': None, 'top3': [], 'consensus_top3': []}
 
+    primary = resolve_authoritative_primary(payload)
     if 'displayed_output' in payload and payload['displayed_output'] is not None:
         displayed = payload['displayed_output']
-        if not isinstance(displayed, dict):
-            raise ValueError('displayed_output must be a mapping')
-        raw_primary = displayed.get('primary')
-        primary = None if _is_top3_abstain(raw_primary) else canonical_score(raw_primary, context='displayed_output.primary')
         top3_present, raw_top3 = extract_explicit_top3(displayed, context='displayed_output')
         top3 = normalize_and_validate_top3(raw_top3, primary=primary, context='displayed_output') if top3_present else []
         if 'consensus_top3' in displayed:
@@ -373,8 +382,6 @@ def resolve_authoritative_score_picks(payload):
             cons_top3 = list(top3)
         return {'primary': primary, 'top3': top3, 'consensus_top3': cons_top3}
 
-    raw_primary = payload.get('primary')
-    primary = None if _is_top3_abstain(raw_primary) else canonical_score(raw_primary, context='payload.primary')
     explicit_present, raw_top3 = extract_explicit_top3(payload, context='payload')
     if explicit_present:
         top3 = normalize_and_validate_top3(raw_top3, primary=primary, context='payload')
@@ -422,20 +429,25 @@ def validate_displayed_top3(payload):
         normalize_and_validate_top3(flat_view.get('kernel_top3'), primary=None, context='payload.kernel_top3')
 
 
+def resolve_selection_primary(pick, model_payload, *, comprehensive_payload=None):
+    for container in (pick, comprehensive_payload or {}):
+        displayed = container.get('displayed_output')
+        if displayed is not None and not isinstance(displayed, dict):
+            raise ValueError('displayed_output must be a mapping')
+        displayed = displayed or {}
+        if 'primary' in displayed or 'primary' in container:
+            raw = displayed.get('primary', container.get('primary'))
+            return None if _is_top3_abstain(raw) else canonical_score(raw, context='displayed.primary')
+    return resolve_authoritative_primary(model_payload) if comprehensive_payload is None else None
+
+
 def resolve_selection_score_picks(pick, model_payload, *, comprehensive_payload=None):
     """Read the effective displayed picks after the selection references have been verified."""
     comp = comprehensive_payload or {}
     for submitted in (pick, comp, model_payload):
         validate_displayed_top3(submitted)
     model_picks = resolve_authoritative_score_picks(model_payload)
-
-    primary = model_picks['primary'] if comprehensive_payload is None else None
-    for container in (pick, comp):
-        displayed = container.get('displayed_output') or {}
-        if 'primary' in displayed or 'primary' in container:
-            raw = displayed.get('primary', container.get('primary'))
-            primary = None if _is_top3_abstain(raw) else canonical_score(raw, context='displayed.primary')
-            break
+    primary = resolve_selection_primary(pick, model_payload, comprehensive_payload=comprehensive_payload)
 
     # Model score arrays may fill the primary, but only explicit model display metadata
     # can supply its backups when the selection and comprehensive record are silent.

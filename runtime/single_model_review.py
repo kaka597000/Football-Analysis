@@ -47,7 +47,9 @@ try:
         render_markdown,
         settle_asian_total,
     )
-    from runtime.research.score_distribution_audit import resolve_selection_score_picks, resolve_top3_item_references
+    from runtime.research.score_distribution_audit import (
+        resolve_selection_primary, resolve_selection_score_picks, resolve_top3_item_references,
+    )
 except ModuleNotFoundError:
     from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, aware, verify
     from research.freeze_archive_review import (
@@ -66,7 +68,9 @@ except ModuleNotFoundError:
         render_markdown,
         settle_asian_total,
     )
-    from research.score_distribution_audit import resolve_selection_score_picks, resolve_top3_item_references
+    from research.score_distribution_audit import (
+        resolve_selection_primary, resolve_selection_score_picks, resolve_top3_item_references,
+    )
 
 VERSION = 'WCPP-SINGLE-MODEL-REVIEW-1'
 WDL_ALIASES = {
@@ -155,9 +159,18 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
     model_payload = copy.deepcopy(model_rec.get('payload') or {})
     payload = eval_rec.setdefault('payload', {})
     comp_payload = comp_rec['payload'] if comp_rec is not None else None
-    displayed_primary, displayed_top3, model_picks = resolve_selection_score_picks(
-        pick, model_payload, comprehensive_payload=comp_payload,
-    )
+    try:
+        displayed_primary, displayed_top3, model_picks = resolve_selection_score_picks(
+            pick, model_payload, comprehensive_payload=comp_payload,
+        )
+    except ValueError as exc:
+        eval_rec['display_contract_error'] = str(exc)
+        displayed_top3 = []
+        model_picks = {'primary': None, 'top3': [], 'consensus_top3': []}
+        try:
+            displayed_primary = resolve_selection_primary(pick, model_payload, comprehensive_payload=comp_payload)
+        except ValueError:
+            displayed_primary = None
     comp_payload = comp_payload or {}
     underlying_primary = model_picks['primary']
     payload['underlying_model_primary'] = underlying_primary
