@@ -1,4 +1,5 @@
 """Forward-only reviewed identities, scoped sport keys and read-only freeze export."""
+from copy import deepcopy
 from datetime import datetime, timedelta
 import hashlib
 import json
@@ -126,6 +127,170 @@ class MarketAliasReviewTests(unittest.TestCase):
 
 
 class MarketAliasExportTests(unittest.TestCase):
+    def infer_case(self, raw_dir, nested=None):
+        event_id = 'evt_AUDIT001'
+        event_url = 'https://api.infersports.dev/v1/events'
+        odds_url = f'{event_url}/{event_id}/odds'
+        game = fixture('kor.2', 'Fixture Home', 'Fixture Away', source_url=odds_url)
+        quote = game['total_quote']
+        odds = json.loads(game['quote_source_evidence'][quote['source_sha256']]['payload'])
+        odds['event_id'] = event_id
+        if nested is not None:
+            odds['event'] = nested
+        proof = self.raw_file(raw_dir, 'odds.json', odds, odds_url, game['cutoff_at'])
+        game['quote_source_evidence'] = {proof['sha256']: proof}
+        game['market_snapshots'] = game['market_snapshots'][:1]
+        for item in (quote, *game['market_snapshots']):
+            item.update(provider_match_id=event_id, source_sha256=proof['sha256'])
+        return game
+
+    @staticmethod
+    def raw_file(raw_dir, filename, payload, url, cutoff):
+        raw = json.dumps(payload, separators=(',', ':')).encode('utf-8')
+        (raw_dir / filename).write_bytes(raw)
+        return {'file': filename, 'url': url, 'sha256': hashlib.sha256(raw).hexdigest(), 'captured_at': cutoff}
+
+    def auxiliary(self, raw_dir, game, filename, home='Market Home', kickoff=None):
+        event = {'id': 'evt_AUDIT001', 'sport': 'football',
+                 'home_team': {'name': home}, 'away_team': {'name': 'Market Away'},
+                 'league': {'id': 'lg_AUDIT', 'name': 'Korea K2'},
+                 'scheduled_at': kickoff or game['kickoff_at']}
+        return self.raw_file(raw_dir, filename, {'data': [event]}, 'https://api.infersports.dev/v1/events',
+                             game['cutoff_at'])
+
+    def export_frozen(self, root, raw_dir, game):
+        freeze(root, game, {'status': 'ABSTAIN', 'reasons': ['RAW_EVENT_TEAM_MISMATCH']})
+        def fingerprints():
+            return {p: hashlib.sha256(p.read_bytes()).digest() for folder in (root, raw_dir)
+                    for p in folder.rglob('*') if p.is_file()}
+        before = fingerprints()
+        cli = [sys.executable, '-B', str(ROOT / 'scripts/export_market_alias_candidates.py'),
+               '--freeze-root', str(root), '--evidence-root', str(raw_dir)]
+        report = json.loads(subprocess.run(cli, cwd=raw_dir, capture_output=True, check=True).stdout)
+        self.assertEqual(before, fingerprints())
+        self.assertEqual((report['freezes_scanned'], report['flagged_freezes']), (1, 1))
+        row, = report['candidates']
+        return row
+
+    def test_duplicate_quotes_preserve_row_local_conflict_in_both_orders(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory) / 'raw'
+            raw.mkdir()
+            game = self.infer_case(raw)
+            game['provider_event_evidence'] = self.auxiliary(raw, game, 'global.json')
+            conflicting = self.auxiliary(raw, game, 'row.json', home='Conflicting Home')
+            exports = []
+            for index in (0, 1):
+                with self.subTest(conflict_at=index):
+                    copy = deepcopy(game)
+                    items = [copy['total_quote'], *copy['market_snapshots']]
+                    items[index]['provider_event_evidence'] = conflicting
+                    bindings = [contract.check_quote_row_event_binding(copy, item, evidence_root=raw)
+                                for item in items]
+                    self.assertIn('DUPLICATE_CONFLICTING_RAW_EVENT_ID', bindings[index]['reasons'])
+                    self.assertIn('RAW_EVENT_TEAM_MISMATCH', bindings[1 - index]['reasons'])
+                    row = self.export_frozen(Path(directory) / str(index), raw, copy)
+                    self.assertEqual((row['source_sha256'], row['provider_event_id']),
+                                     (game['total_quote']['source_sha256'], 'evt_AUDIT001'))
+                    self.assertEqual((row['evidence_status'], row['provider_home'], row['provider_away']),
+                                     ('unavailable', None, None))
+                    self.assertEqual(row['raw_reasons'], ['DUPLICATE_CONFLICTING_RAW_EVENT_ID',
+                                                        'RAW_EVENT_TEAM_MISMATCH', 'UNMAPPED_RAW_COMPETITION'])
+                    exports.append({k: v for k, v in row.items() if k != 'freeze_id'})
+            self.assertEqual(exports[0], exports[1])
+
+    def test_duplicate_quotes_compare_separate_valid_identity_captures(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory) / 'raw'
+            raw.mkdir()
+            game = self.infer_case(raw)
+            first = self.auxiliary(raw, game, 'first.json')
+            kickoff = contract.aware(game['kickoff_at'])
+            # Metadata and timezone spelling can differ while the underlying identity is the same.
+            equivalent = self.auxiliary(raw, game, 'equivalent.json',
+                                        kickoff=kickoff.isoformat().replace('+00:00', 'Z'))
+            another_home = self.auxiliary(raw, game, 'different-home.json', home='Other Home')
+            another_kickoff = self.auxiliary(raw, game, 'different-time.json',
+                                             kickoff=(kickoff + timedelta(minutes=4)).isoformat())
+            late = dict(another_home, captured_at=game['kickoff_at'])
+            for label, second, is_conflict in (('same', equivalent, False), ('late', late, False),
+                                               ('teams', another_home, True), ('kickoff', another_kickoff, True)):
+                for index in (0, 1):
+                    with self.subTest(label=label, first_at=index):
+                        copy = deepcopy(game)
+                        items = [copy['total_quote'], *copy['market_snapshots']]
+                        items[index]['provider_event_evidence'] = first
+                        items[1 - index]['provider_event_evidence'] = second
+                        copy['market_snapshots'].append(deepcopy(items[index]))
+                        row = self.export_frozen(Path(directory) / (label + str(index)), raw, copy)
+                        verdict = row['evidence_status'], row['provider_home'], row['provider_away']
+                        if is_conflict:
+                            self.assertEqual(verdict, ('unavailable', None, None))
+                            self.assertIn('DUPLICATE_CONFLICTING_RAW_EVENT_ID', row['raw_reasons'])
+                        else:
+                            self.assertEqual(verdict, ('verified', 'Market Home', 'Market Away'))
+                            self.assertNotIn('DUPLICATE_CONFLICTING_RAW_EVENT_ID', row['raw_reasons'])
+
+    def test_conflicting_espn_home_ids_are_isolated_to_their_own_quote_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory)
+            game = fixture('fra.1', 'Fixture Home', 'Fixture Away', raw_home='Market Home')
+            quote = game['total_quote']
+            first, second = game['market_snapshots']
+            sha = quote['source_sha256']
+            payload = json.loads(game['quote_source_evidence'][sha]['payload'])
+            payload[0]['bookmakers'] = []
+            other = self.raw_file(raw, 'other-odds.json', payload, quote['source_url'], game['cutoff_at'])
+            game['quote_source_evidence'][other['sha256']] = other
+            second['source_sha256'] = other['sha256']
+            for item, home_id in ((quote, '10'), (first, '11'), (second, '10')):
+                competitors = [{'homeAway': 'home', 'team': {'id': home_id, 'displayName': 'Fixture Home'}},
+                               {'homeAway': 'away', 'team': {'id': '20', 'displayName': 'Fixture Away'}}]
+                board = {'events': [{'id': game['match_id'].split(':')[1], 'date': game['kickoff_at'],
+                                     'competitions': [{'competitors': competitors}]}]}
+                url = 'https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard'
+                item['identity_evidence'] = self.raw_file(raw, home_id + '.json', board, url, game['cutoff_at'])
+            root = raw / 'issued'
+            freeze(root, game, {'status': 'ABSTAIN', 'reasons': ['RAW_EVENT_TEAM_MISMATCH']})
+            report = export_candidates(root, raw)
+            by_sha = {row['source_sha256']: row for row in report['candidates']}
+            self.assertEqual(set(by_sha), {sha, other['sha256']})
+            self.assertEqual((by_sha[sha]['evidence_status'], by_sha[sha]['provider_home']), ('unavailable', None))
+            self.assertIn('FIXTURE_IDENTITY_BOARD_CONFLICT', by_sha[sha]['raw_reasons'])
+            self.assertEqual((by_sha[other['sha256']]['evidence_status'], by_sha[other['sha256']]['provider_home']),
+                             ('verified', 'Market Home'))
+
+    def test_infer_nested_identity_must_agree_with_enclosing_event_id(self):
+        for ids, conflict in (({'event_id': 'evt_WRONG002'}, True),
+                              ({'id': 'evt_AUDIT001', 'event_id': 'evt_WRONG002'}, True),
+                              ({'id': 'evt_WRONG002', 'event_id': 'evt_AUDIT001'}, True),
+                              ({'id': 'evt_AUDIT001', 'event_id': 'evt_AUDIT001'}, False),
+                              ({'event_id': 'evt_AUDIT001'}, False), ({}, False)):
+            with self.subTest(ids=ids), tempfile.TemporaryDirectory() as directory:
+                raw = Path(directory) / 'raw'
+                raw.mkdir()
+                nested = dict(ids, home_team={'name': 'Market Home'}, away_team={'name': 'Market Away'})
+                game = self.infer_case(raw, nested)
+                row = self.export_frozen(Path(directory) / 'issued', raw, game)
+                if conflict:
+                    self.assertEqual((row['evidence_status'], row['provider_home'], row['provider_away']),
+                                     ('unavailable', None, None))
+                    self.assertIn('RAW_EVENT_ID_MISMATCH', row['raw_reasons'])
+                else:
+                    self.assertEqual((row['evidence_status'], row['provider_home'], row['provider_away']),
+                                     ('verified', 'Market Home', 'Market Away'))
+
+    def test_explicit_foreign_nested_id_vetoes_names_from_valid_auxiliary_proof(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory) / 'raw'
+            raw.mkdir()
+            game = self.infer_case(raw, {'event_id': 'evt_WRONG002'})
+            game['provider_event_evidence'] = self.auxiliary(raw, game, 'event.json')
+            row = self.export_frozen(Path(directory) / 'issued', raw, game)
+            self.assertIn('RAW_EVENT_ID_MISMATCH', row['raw_reasons'])
+            self.assertEqual((row['evidence_status'], row['provider_home'], row['provider_away']),
+                             ('unavailable', None, None))
+
     def test_cli_exports_only_flagged_abstentions_deduplicates_and_never_writes(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

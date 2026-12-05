@@ -6,7 +6,9 @@
 python -B scripts/export_market_alias_candidates.py --freeze-root ../kaka597000-Football-Analysis-Data/forecasts/issued-analyses > market-alias-candidates.json
 ```
 
-如果冻结引用相对路径的原始响应，可用 `--evidence-root` 指定这些文件的根目录。工具首先校验冻结文件和每条修订链，只读取签发时已经标记为 `ABSTAIN` 且带有目标原因的版本。同一版本的相同提供方事件与响应 SHA-256 合并一行，两个不同的修订保留各自的 `freeze_id`。
+如果冻结引用相对路径的原始响应，可用 `--evidence-root` 指定这些文件的根目录。工具首先校验冻结文件和每条修订链，只读取签发时已经标记为 `ABSTAIN` 且带有目标原因的版本。每条报价都按原截止时点核验各自的辅助身份凭证，再按提供方、事件 ID 和主报价响应 SHA-256 合并。同组原因取并集，两个不同的修订保留各自的 `freeze_id`。
+
+若同组的已核验原件对主客、联赛或开球时刻等事件身份信息有冲突，整行标为 `unavailable`，提供方队名和赛事字段留空。InferSports 内嵌身份对象显式声明的 `id` 或 `event_id` 与目标矛盾时，原因中会保留 `RAW_EVENT_ID_MISMATCH`。相同身份的重复报价合并为一行，调换顺序得到同一核验结论。
 
 | 输出字段 | 如何核查 |
 | --- | --- |
