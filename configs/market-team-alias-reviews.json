@@ -57,5 +57,1578 @@
       "data_commit": "3dab247275faab7e7a1d0d771468f618802318c5",
       "review_method": "Unique Brazilian Serie A away team at Flamengo at the same instant. ESPN supplies both the full name and its short display name for 3458."
     }
+  },
+  {
+    "version": "club-identities-20261205-aus.1-401892124",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_australia_aleague",
+    "cohort": "aus.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "5323",
+        "espn_name": "Newcastle Jets",
+        "provider_name": "Newcastle Jets FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401892124",
+      "provider_event_id": "162df26cfb398791731fea251ede3bd1",
+      "kickoff_at": "2026-12-12T16:40:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/aus.1/scoreboard?dates=20261212",
+      "identity_sha256": "21ab9bf3507f4cc76fa8d2e5e47f45196bfa4613c0352e5fbd53ed87fce2de86",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_australia_aleague/events",
+      "raw_odds_sha256": "654da4c0fda9c1c65eef147c44223cf094dc8d35ea4bba39d28c3308d89db9e6",
+      "home_espn_id": "5328",
+      "away_espn_id": "5323",
+      "opponent_name": "Melbourne Victory",
+      "opponent_provider_name": "Melbourne Victory",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-aus.1-401892125",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_australia_aleague",
+    "cohort": "aus.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "5325",
+        "espn_name": "Central Coast Mariners FC",
+        "provider_name": "Central Coast Mariners"
+      },
+      {
+        "espn_id": "5326",
+        "espn_name": "Brisbane Roar FC",
+        "provider_name": "Brisbane Roar"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401892125",
+      "provider_event_id": "374d7cf54b7f9e02c397c236a7f2ed02",
+      "kickoff_at": "2026-12-12T14:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/aus.1/scoreboard?dates=20261212",
+      "identity_sha256": "21ab9bf3507f4cc76fa8d2e5e47f45196bfa4613c0352e5fbd53ed87fce2de86",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_australia_aleague/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "6cf99640745d856453773279367611422bb20856e7d7b213aee7577d05c525b0",
+      "home_espn_id": "5325",
+      "away_espn_id": "5326",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-aus.1-401892128",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_australia_aleague",
+    "cohort": "aus.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "5321",
+        "espn_name": "Adelaide United FC",
+        "provider_name": "Adelaide United"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401892128",
+      "provider_event_id": "b679cfcc96d8272d4eb39b36a1fd7afe",
+      "kickoff_at": "2026-12-11T16:40:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/aus.1/scoreboard?dates=20261211",
+      "identity_sha256": "8f7a2b705695b48e186b6278dd21de5b4d1259b63203cad0748f5b8101152773",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_australia_aleague/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "6cf99640745d856453773279367611422bb20856e7d7b213aee7577d05c525b0",
+      "home_espn_id": "5321",
+      "away_espn_id": "19340",
+      "opponent_name": "Macarthur FC",
+      "opponent_provider_name": "Macarthur FC",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-aus.1-401892130",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_australia_aleague",
+    "cohort": "aus.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "13696",
+        "espn_name": "Western Sydney Wanderers FC",
+        "provider_name": "Western Sydney Wanderers"
+      },
+      {
+        "espn_id": "5322",
+        "espn_name": "Perth Glory FC",
+        "provider_name": "Perth Glory"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401892130",
+      "provider_event_id": "ceb0a94664f262f7ced8bac36a0c1dd2",
+      "kickoff_at": "2026-12-05T16:40:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/aus.1/scoreboard?dates=20261205",
+      "identity_sha256": "a6a43bb4099df18508d2cea290b97c29b6835baf9c1939d75e70d83f9071ed5c",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_australia_aleague/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "6cf99640745d856453773279367611422bb20856e7d7b213aee7577d05c525b0",
+      "data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "freeze_path": "forecasts/issued-analyses/106991c303a13b8542b5bd84318784bdb3b4c14af33b139cfd88984f5649b5d1/000001.json",
+      "home_espn_id": "13696",
+      "away_espn_id": "5322",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-aus.1-401892131",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_australia_aleague",
+    "cohort": "aus.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "8352",
+        "espn_name": "Wellington Phoenix",
+        "provider_name": "Wellington Phoenix FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401892131",
+      "provider_event_id": "daa2d8e38f345b1acfa782fe1b6bb2e2",
+      "kickoff_at": "2026-12-06T10:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/aus.1/scoreboard?dates=20261205",
+      "identity_sha256": "e177214aa89d0f077e767e8ba42782de7c737e9785444de097f01e7e067d0a07",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_australia_aleague/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "6cf99640745d856453773279367611422bb20856e7d7b213aee7577d05c525b0",
+      "home_espn_id": "8352",
+      "away_espn_id": "5321",
+      "opponent_name": "Adelaide United FC",
+      "opponent_provider_name": "Adelaide United",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-aus.1-401892133",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_australia_aleague",
+    "cohort": "aus.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "11143",
+        "espn_name": "Melbourne City FC",
+        "provider_name": "Melbourne City"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401892133",
+      "provider_event_id": "acbf7c0545986cd60dd4e4cb0152bd41",
+      "kickoff_at": "2026-11-27T16:40:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/aus.1/scoreboard?dates=20261127",
+      "identity_sha256": "c4f0f2e03e47045b7848d846b5716ed625087b2d344ea4a3ff334a9e05e7a867",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_australia_aleague/odds/?regions=eu&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "8aa93cdc24c10c158392b8ab58f91e26c61b2f8fb6b1f7a927664d6d42dfcfe1",
+      "home_espn_id": "19340",
+      "away_espn_id": "11143",
+      "opponent_name": "Macarthur FC",
+      "opponent_provider_name": "Macarthur FC",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-eng.1-401878746",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_epl",
+    "cohort": "eng.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "349",
+        "espn_name": "AFC Bournemouth",
+        "provider_name": "Bournemouth"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401878746",
+      "provider_event_id": "2c8e89da011b4cea07b855999e1af51d",
+      "kickoff_at": "2026-12-13T22:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261213&limit=1000",
+      "identity_sha256": "0cba9662ad1a502e55a6fdb31c8645519e8f04aff4bcb87ec81dda15a6655ab5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_epl/events",
+      "raw_odds_sha256": "11bfa9bbd116197e1cf66f45d1858342f3955775ab2b1e8a290b5e016db14f92",
+      "home_espn_id": "359",
+      "away_espn_id": "349",
+      "opponent_name": "Arsenal",
+      "opponent_provider_name": "Arsenal",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-eng.1-401878747",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_epl",
+    "cohort": "eng.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "331",
+        "espn_name": "Brighton & Hove Albion",
+        "provider_name": "Brighton and Hove Albion"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401878747",
+      "provider_event_id": "dfaf905afe62b3d0dbfe1757da362f21",
+      "kickoff_at": "2026-12-06T01:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261205&limit=1000",
+      "identity_sha256": "92086f21c65ea17f335ae9ae269d1726c40dba63bccd43851fdfbf866a495475",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_epl/events",
+      "raw_odds_sha256": "11bfa9bbd116197e1cf66f45d1858342f3955775ab2b1e8a290b5e016db14f92",
+      "home_espn_id": "393",
+      "away_espn_id": "331",
+      "opponent_name": "Nottingham Forest",
+      "opponent_provider_name": "Nottingham Forest",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-esp.1-401882769",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_spain_la_liga",
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "97",
+        "espn_name": "Osasuna",
+        "provider_name": "CA Osasuna"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882769",
+      "provider_event_id": "b0e098cb07f4916a905fbc0863b15492",
+      "kickoff_at": "2026-12-14T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261213&limit=1000",
+      "identity_sha256": "1fc38e788323569f4484bae13cdb3a647a8b1b46d33a235141b7ab369a473a67",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_spain_la_liga/events",
+      "raw_odds_sha256": "3fc8f01be1a878685a0affbbed350100aba63af345aff5ed0d7ee34fc0cf7986",
+      "home_espn_id": "86",
+      "away_espn_id": "97",
+      "opponent_name": "Real Madrid",
+      "opponent_provider_name": "Real Madrid",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-esp.1-401882773",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_spain_la_liga",
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3751",
+        "espn_name": "Elche",
+        "provider_name": "Elche CF"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882773",
+      "provider_event_id": "47bfe91f9fbf172b58a05ba2416f2f32",
+      "kickoff_at": "2026-12-12T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261211&limit=1000",
+      "identity_sha256": "c849084fb22cf6461b34ac04fbe2aef13c63240fc84a7f779cd45452f14821b8",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_spain_la_liga/events",
+      "raw_odds_sha256": "3fc8f01be1a878685a0affbbed350100aba63af345aff5ed0d7ee34fc0cf7986",
+      "home_espn_id": "3751",
+      "away_espn_id": "243",
+      "opponent_name": "Sevilla",
+      "opponent_provider_name": "Sevilla",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-esp.1-401882775",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_spain_la_liga",
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "87",
+        "espn_name": "Racing Santander",
+        "provider_name": "Real Racing Club de Santander"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882775",
+      "provider_event_id": "52a005e23716872fc40b6471bdfcc80f",
+      "kickoff_at": "2026-12-13T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "70cad4d384da3dea83703bad2f2524416874a36f6f3dc40e309d3a8d143a5506",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_spain_la_liga/events",
+      "raw_odds_sha256": "3fc8f01be1a878685a0affbbed350100aba63af345aff5ed0d7ee34fc0cf7986",
+      "home_espn_id": "244",
+      "away_espn_id": "87",
+      "opponent_name": "Real Betis",
+      "opponent_provider_name": "Real Betis",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-esp.1-401882785",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_spain_la_liga",
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "93",
+        "espn_name": "Athletic Club",
+        "provider_name": "Athletic Bilbao"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882785",
+      "provider_event_id": "59e9722830fbf906910c1526eddf110c",
+      "kickoff_at": "2026-12-06T23:15:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261206&limit=1000",
+      "identity_sha256": "5db9de4f3e5aa0273bcf28fe5907538eb20ad2bf3e4fa6666309cf809446b45a",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_spain_la_liga/events",
+      "raw_odds_sha256": "3fc8f01be1a878685a0affbbed350100aba63af345aff5ed0d7ee34fc0cf7986",
+      "home_espn_id": "93",
+      "away_espn_id": "86",
+      "opponent_name": "Real Madrid",
+      "opponent_provider_name": "Real Madrid",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-esp.1-401882794",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_spain_la_liga",
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "90",
+        "espn_name": "Deportivo",
+        "provider_name": "Deportivo La Coruña"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882794",
+      "provider_event_id": "69fc06d019491be2aa1bf69b8f8041e3",
+      "kickoff_at": "2026-11-29T23:15:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261129&limit=1000",
+      "identity_sha256": "5680c33e8d42010c4c0c1b24a0254592d2c4b5c56d37a760ff2467bf11cc8f78",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_spain_la_liga/events",
+      "raw_odds_sha256": "03b521f651551e50df24b62ecfa3ea3b492c48c18fe0c39706b7198c4b95d15f",
+      "home_espn_id": "90",
+      "away_espn_id": "83",
+      "opponent_name": "Barcelona",
+      "opponent_provider_name": "Barcelona",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-fra.1-401876369",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_france_ligue_one",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "169",
+        "espn_name": "Stade Rennais",
+        "provider_name": "Rennes"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876369",
+      "provider_event_id": "1500f530acbfb0418a5b192d23c0fb31",
+      "kickoff_at": "2026-12-14T00:15:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261213&limit=1000",
+      "identity_sha256": "f3ca7007849bc69ae9e52b0a938d622313f1639f487b456e73f7cd84a365ab7c",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_france_ligue_one/events",
+      "raw_odds_sha256": "b8313343f36881bdeb406f37b31b719500d4aa438567541b6fcabdb48de7dd80",
+      "home_espn_id": "169",
+      "away_espn_id": "174",
+      "opponent_name": "AS Monaco",
+      "opponent_provider_name": "AS Monaco",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-fra.1-401876371",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_france_ligue_one",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "175",
+        "espn_name": "Lens",
+        "provider_name": "RC Lens"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876371",
+      "provider_event_id": "bec1ad503aced23244a12656112a1292",
+      "kickoff_at": "2026-12-13T03:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "6f5e6414fe93d14dbf075c117ad21a6c730d67df0e4c819f6272bbd61cde6637",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_france_ligue_one/events",
+      "raw_odds_sha256": "b8313343f36881bdeb406f37b31b719500d4aa438567541b6fcabdb48de7dd80",
+      "home_espn_id": "2502",
+      "away_espn_id": "175",
+      "opponent_name": "Nice",
+      "opponent_provider_name": "Nice",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-fra.1-401876375",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_france_ligue_one",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "172",
+        "espn_name": "AJ Auxerre",
+        "provider_name": "Auxerre"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876375",
+      "provider_event_id": "04006bf5491b1c28063fcc8f2dfeda90",
+      "kickoff_at": "2026-12-12T03:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261211&limit=1000",
+      "identity_sha256": "46e46abcd4f14db1172bf81161a55880c56db5a0ffacdff13927c239f4ce3f93",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_france_ligue_one/events",
+      "raw_odds_sha256": "b8313343f36881bdeb406f37b31b719500d4aa438567541b6fcabdb48de7dd80",
+      "home_espn_id": "172",
+      "away_espn_id": "179",
+      "opponent_name": "Toulouse",
+      "opponent_provider_name": "Toulouse",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-fra.1-401876378",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_france_ligue_one",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "160",
+        "espn_name": "Paris Saint-Germain",
+        "provider_name": "Paris Saint Germain"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876378",
+      "provider_event_id": "2d7a5b011f0c4376e6b5ecf66eb23c38",
+      "kickoff_at": "2026-12-05T03:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261204",
+      "identity_sha256": "2d72829d4392ebd690845d27aafc5f3823ca8068a645073fe9ba640dd4e74813",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_france_ligue_one/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "6f071bac8cfe515e95d423ed4fd0df70e1f1715d4a21dd984a8d4cbbfb5739f2",
+      "data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "freeze_path": "forecasts/issued-analyses/b40c835e3a753f0e294ebaf1679332bfcd052a46899ab8adc9b2deeae27ac1dc/000001.json",
+      "home_espn_id": "179",
+      "away_espn_id": "160",
+      "opponent_name": "Toulouse",
+      "opponent_provider_name": "Toulouse",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-fra.1-401876381",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_france_ligue_one",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "2697",
+        "espn_name": "Le Mans",
+        "provider_name": "Le Mans FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876381",
+      "provider_event_id": "ebe354c9e9e99226e30939d97baeca99",
+      "kickoff_at": "2026-12-06T03:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261205&limit=1000",
+      "identity_sha256": "79c4bf3ecd84ce37f478d0ef9d544db0351099eeeaf0160ed85df5267f9a09a9",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_france_ligue_one/events",
+      "raw_odds_sha256": "b8313343f36881bdeb406f37b31b719500d4aa438567541b6fcabdb48de7dd80",
+      "home_espn_id": "6851",
+      "away_espn_id": "2697",
+      "opponent_name": "Paris FC",
+      "opponent_provider_name": "Paris FC",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-fra.1-401876391",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_france_ligue_one",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3236",
+        "espn_name": "Le Havre AC",
+        "provider_name": "Le Havre"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876391",
+      "provider_event_id": "f96c1137c9d3f7e2e691275a2988fa1d",
+      "kickoff_at": "2026-11-29T03:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261128&limit=1000",
+      "identity_sha256": "b2ae20c98c0c1adb52b273568e01630b2ab63779cde95afca2d6a5810b893808",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_france_ligue_one/events",
+      "raw_odds_sha256": "9a6ea29813706598a0b3e7bda948c1c77cb5373aef7d3ebf8c46ec153d85927a",
+      "home_espn_id": "3236",
+      "away_espn_id": "180",
+      "opponent_name": "Strasbourg",
+      "opponent_provider_name": "Strasbourg",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884703",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "122",
+        "espn_name": "FC Cologne",
+        "provider_name": "1. FC Köln"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884703",
+      "provider_event_id": "3baadc83020fffc88db62884a1069b73",
+      "kickoff_at": "2026-12-12T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b06b11d4e4f00154cc7ef44158f8136fdeb615bcad155866b11fbe441400c5dd",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/events",
+      "raw_odds_sha256": "4a9119208b7eb7148d7f366af8b77763f86f07050249f90a6a95b93fe7a3eac9",
+      "home_espn_id": "122",
+      "away_espn_id": "11420",
+      "opponent_name": "RB Leipzig",
+      "opponent_provider_name": "RB Leipzig",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884705",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "268",
+        "espn_name": "Borussia Mönchengladbach",
+        "provider_name": "Borussia Monchengladbach"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884705",
+      "provider_event_id": "0ee7d2de961840b4b4d87dbb1ba3655f",
+      "kickoff_at": "2026-12-13T01:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b06b11d4e4f00154cc7ef44158f8136fdeb615bcad155866b11fbe441400c5dd",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/events",
+      "raw_odds_sha256": "4a9119208b7eb7148d7f366af8b77763f86f07050249f90a6a95b93fe7a3eac9",
+      "home_espn_id": "268",
+      "away_espn_id": "125",
+      "opponent_name": "Eintracht Frankfurt",
+      "opponent_provider_name": "Eintracht Frankfurt",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884706",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "2950",
+        "espn_name": "Mainz",
+        "provider_name": "FSV Mainz 05"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884706",
+      "provider_event_id": "dba24353ff38d17b5b91f4394c6fbec9",
+      "kickoff_at": "2026-12-13T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261213&limit=1000",
+      "identity_sha256": "b9396a91d312b38435547bb1c9652cdeec233a052ac7e294198d2c76ea14a977",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/events",
+      "raw_odds_sha256": "4a9119208b7eb7148d7f366af8b77763f86f07050249f90a6a95b93fe7a3eac9",
+      "home_espn_id": "2950",
+      "away_espn_id": "126",
+      "opponent_name": "SC Freiburg",
+      "opponent_provider_name": "SC Freiburg",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884708",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "598",
+        "espn_name": "1. FC Union Berlin",
+        "provider_name": "Union Berlin"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884708",
+      "provider_event_id": "86f732609723b7b8d7aceda97a57073f",
+      "kickoff_at": "2026-12-12T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b06b11d4e4f00154cc7ef44158f8136fdeb615bcad155866b11fbe441400c5dd",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/events",
+      "raw_odds_sha256": "4a9119208b7eb7148d7f366af8b77763f86f07050249f90a6a95b93fe7a3eac9",
+      "home_espn_id": "134",
+      "away_espn_id": "598",
+      "opponent_name": "VfB Stuttgart",
+      "opponent_provider_name": "VfB Stuttgart",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884709",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3841",
+        "espn_name": "FC Augsburg",
+        "provider_name": "Augsburg"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884709",
+      "provider_event_id": "d8cb57580af2597eaa8fff65dce6c22f",
+      "kickoff_at": "2026-12-12T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b06b11d4e4f00154cc7ef44158f8136fdeb615bcad155866b11fbe441400c5dd",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/events",
+      "raw_odds_sha256": "4a9119208b7eb7148d7f366af8b77763f86f07050249f90a6a95b93fe7a3eac9",
+      "home_espn_id": "124",
+      "away_espn_id": "3841",
+      "opponent_name": "Borussia Dortmund",
+      "opponent_provider_name": "Borussia Dortmund",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884710",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "10388",
+        "espn_name": "SV Elversberg",
+        "provider_name": "Elversberg"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884710",
+      "provider_event_id": "a1b1684ab8d51cc6692d6337106459ce",
+      "kickoff_at": "2026-12-07T00:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261206&limit=1000",
+      "identity_sha256": "800630348e7bebac067ad830d2934a248afcd298bfac925c1d4484652094e096",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/events",
+      "raw_odds_sha256": "4a9119208b7eb7148d7f366af8b77763f86f07050249f90a6a95b93fe7a3eac9",
+      "home_espn_id": "10388",
+      "away_espn_id": "134",
+      "opponent_name": "VfB Stuttgart",
+      "opponent_provider_name": "VfB Stuttgart",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884711",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "133",
+        "espn_name": "Schalke 04",
+        "provider_name": "FC Schalke 04"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884711",
+      "provider_event_id": "cd4d6b19f7f06ffc538fbbb6984fb4c4",
+      "kickoff_at": "2026-12-06T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261206&limit=1000",
+      "identity_sha256": "800630348e7bebac067ad830d2934a248afcd298bfac925c1d4484652094e096",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/events",
+      "raw_odds_sha256": "4a9119208b7eb7148d7f366af8b77763f86f07050249f90a6a95b93fe7a3eac9",
+      "home_espn_id": "133",
+      "away_espn_id": "124",
+      "opponent_name": "Borussia Dortmund",
+      "opponent_provider_name": "Borussia Dortmund",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884712",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "127",
+        "espn_name": "Hamburg SV",
+        "provider_name": "Hamburger SV"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884712",
+      "provider_event_id": "08bc048e18105e5b3e41fae5d67a0500",
+      "kickoff_at": "2026-12-05T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261205&limit=1000",
+      "identity_sha256": "61d5e5550db699f64bd4a61ea7fd19b831218f74bd0a7b456909c42e2f803b50",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/events",
+      "raw_odds_sha256": "4a9119208b7eb7148d7f366af8b77763f86f07050249f90a6a95b93fe7a3eac9",
+      "home_espn_id": "598",
+      "away_espn_id": "127",
+      "opponent_name": "1. FC Union Berlin",
+      "opponent_provider_name": "Union Berlin",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.1-401884718",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_bundesliga",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3307",
+        "espn_name": "SC Paderborn 07",
+        "provider_name": "SC Paderborn"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884718",
+      "provider_event_id": "4535d59d6670cc8342d5e6b40ce76fb4",
+      "kickoff_at": "2026-12-05T03:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261204",
+      "identity_sha256": "5c0924b0f214e24110ffde4c5285c37bc4bdf52ac6e92c15a99a759b06b9f325",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_bundesliga/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "7583a73c4e7a2681233e69dde91b84946dc2a736b85afbe3b18fd34fb9a70054",
+      "data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "freeze_path": "forecasts/issued-analyses/54ddf7e23d6c0e2ed89121ec155a3414c40d5d4b08fd111b5b3c08b13dc77efd/000001.json",
+      "home_espn_id": "132",
+      "away_espn_id": "3307",
+      "opponent_name": "Bayern Munich",
+      "opponent_provider_name": "Bayern Munich",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.dfb_pokal-401932915",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_dfb_pokal",
+    "cohort": "ger.dfb_pokal",
+    "phase": "round-of-16",
+    "teams": [
+      {
+        "espn_id": "268",
+        "espn_name": "Borussia Mönchengladbach",
+        "provider_name": "Borussia Monchengladbach"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401932915",
+      "provider_event_id": "9231a872e0ad940d6ac62c6f54fcf5ca",
+      "kickoff_at": "2026-12-02T03:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.dfb_pokal/scoreboard?dates=20261201&limit=1000",
+      "identity_sha256": "c7f92cd967c865a1ea35cc92ff985250127bd13604cfa93f1dbae5529e4458e8",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_dfb_pokal/odds/?regions=eu,uk&markets=h2h,totals&oddsFormat=decimal",
+      "raw_odds_sha256": "f65d8484f1c4f2cbda50f902db19cbb8c4464e4964ade41232d262a11a2e4ca0",
+      "odds_data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "odds_freeze_path": "forecasts/issued-analyses/4fd98c3c4a7156e672d7f94ee9ce55ff040f5d8a847a427caa1d90b2edb510df/000001.json",
+      "home_espn_id": "268",
+      "away_espn_id": "3812",
+      "opponent_name": "SV Darmstadt 98",
+      "opponent_provider_name": "SV Darmstadt 98",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ger.dfb_pokal-401932919",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_germany_dfb_pokal",
+    "cohort": "ger.dfb_pokal",
+    "phase": "round-of-16",
+    "teams": [
+      {
+        "espn_id": "122",
+        "espn_name": "FC Cologne",
+        "provider_name": "1. FC Köln"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401932919",
+      "provider_event_id": "b5f465ecd8f5f2a7cdb74b729ab10b34",
+      "kickoff_at": "2026-12-02T01:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.dfb_pokal/scoreboard?dates=20261201&limit=1000",
+      "identity_sha256": "c7f92cd967c865a1ea35cc92ff985250127bd13604cfa93f1dbae5529e4458e8",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_germany_dfb_pokal/odds/?regions=eu,uk&markets=h2h,totals&oddsFormat=decimal",
+      "raw_odds_sha256": "f65d8484f1c4f2cbda50f902db19cbb8c4464e4964ade41232d262a11a2e4ca0",
+      "odds_data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "odds_freeze_path": "forecasts/issued-analyses/532c1f31f42c35cae392c6cb2631e0469c2f605feffd1ad9b8b3e9393037e009/000002.json",
+      "home_espn_id": "7884",
+      "away_espn_id": "122",
+      "opponent_name": "Holstein Kiel",
+      "opponent_provider_name": "Holstein Kiel",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ita.1-401874766",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_italy_serie_a",
+    "cohort": "ita.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "110",
+        "espn_name": "Internazionale",
+        "provider_name": "Inter Milan"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401874766",
+      "provider_event_id": "a58eaac8980a07528ed33f8cca1c581b",
+      "kickoff_at": "2026-12-13T22:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261213&limit=1000",
+      "identity_sha256": "3ff64fc7dbc72f1e3b0816d0986b78185b00bfa63e9500b80d40d0e1582a402f",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_italy_serie_a/events",
+      "raw_odds_sha256": "c5e79be9a524e8d1ee59c1845962f67039db8094aa64ca65b33993fc4f003e97",
+      "home_espn_id": "110",
+      "away_espn_id": "239",
+      "opponent_name": "Torino",
+      "opponent_provider_name": "Torino",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ita.1-401875032",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_italy_serie_a",
+    "cohort": "ita.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "105",
+        "espn_name": "Atalanta",
+        "provider_name": "Atalanta BC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401875032",
+      "provider_event_id": "782e788027c3b83404872cc28710d661",
+      "kickoff_at": "2026-12-15T01:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/scoreboard?dates=20261214&limit=1000",
+      "identity_sha256": "e5b111ce43db4dda54ede17edc7591aec15f125045a15d46992dab85625433ba",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_italy_serie_a/events",
+      "raw_odds_sha256": "c5e79be9a524e8d1ee59c1845962f67039db8094aa64ca65b33993fc4f003e97",
+      "home_espn_id": "105",
+      "away_espn_id": "3263",
+      "opponent_name": "Genoa",
+      "opponent_provider_name": "Genoa",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ita.coppa_italia-401912257",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_italy_coppa_italia",
+    "cohort": "ita.coppa_italia",
+    "phase": "round-of-16",
+    "teams": [
+      {
+        "espn_id": "110",
+        "espn_name": "Internazionale",
+        "provider_name": "Inter Milan"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401912257",
+      "provider_event_id": "91a4df78af4671a6f82e2d5ab8971338",
+      "kickoff_at": "2026-12-02T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.coppa_italia/scoreboard?dates=20261201&limit=1000",
+      "identity_sha256": "f325c68f72d1cd45e0280c004aca5ee534cb752591a278f85a7b4f89a0a167bb",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_italy_coppa_italia/odds/?regions=eu,uk&markets=h2h,totals&oddsFormat=decimal",
+      "raw_odds_sha256": "369370257ba595250a6c270488b78f6c4fd45011d19666db2f26ce108256f857",
+      "odds_data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "odds_freeze_path": "forecasts/issued-analyses/967d83dc988cd10cacfc4e1d4600c8784673abeff4c468a0a11ee15d4d3a2482/000001.json",
+      "home_espn_id": "110",
+      "away_espn_id": "3263",
+      "opponent_name": "Genoa",
+      "opponent_provider_name": "Genoa",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-jpn.1-401877509",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_japan_j_league",
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "7104",
+        "espn_name": "Shimizu S-Pulse",
+        "provider_name": "Shimizu S Pulse"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877509",
+      "provider_event_id": "9909cc02529f7ec891c25cffe0c509a0",
+      "kickoff_at": "2026-12-05T14:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261205",
+      "identity_sha256": "a8675f436243e03a0078e5600308a2f9899242e513f2e423ebe99952038487f5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_japan_j_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "acf284f954739e5076851e71328abf130f38d62a978cf94bb56ec411fe428cf8",
+      "home_espn_id": "19001",
+      "away_espn_id": "7104",
+      "opponent_name": "V-Varen Nagasaki",
+      "opponent_provider_name": "V-Varen Nagasaki",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-jpn.1-401877510",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_japan_j_league",
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "7114",
+        "espn_name": "Sanfrecce Hiroshima",
+        "provider_name": "Hiroshima Sanfrecce FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877510",
+      "provider_event_id": "0abe5a8ab5643dfb2bff7e85719b59d2",
+      "kickoff_at": "2026-12-06T13:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261206",
+      "identity_sha256": "4bcd8200684d22eb3e32a39437dab617be79fa1665dd717435a6052c6691cef5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_japan_j_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "acf284f954739e5076851e71328abf130f38d62a978cf94bb56ec411fe428cf8",
+      "home_espn_id": "7114",
+      "away_espn_id": "7477",
+      "opponent_name": "Vissel Kobe",
+      "opponent_provider_name": "Vissel Kobe",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-jpn.1-401877511",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_japan_j_league",
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "7116",
+        "espn_name": "Yokohama F. Marinos",
+        "provider_name": "Yokohama F Marinos"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877511",
+      "provider_event_id": "9b218de86e6d0c26138426f64c0624ad",
+      "kickoff_at": "2026-12-06T14:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261206",
+      "identity_sha256": "4bcd8200684d22eb3e32a39437dab617be79fa1665dd717435a6052c6691cef5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_japan_j_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "acf284f954739e5076851e71328abf130f38d62a978cf94bb56ec411fe428cf8",
+      "home_espn_id": "7102",
+      "away_espn_id": "7116",
+      "opponent_name": "Gamba Osaka",
+      "opponent_provider_name": "Gamba Osaka",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-jpn.1-401877512",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_japan_j_league",
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "22167",
+        "espn_name": "Machida Zelvia",
+        "provider_name": "FC Machida Zelvia"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877512",
+      "provider_event_id": "0816061f0dc3656169e35cd247c66de2",
+      "kickoff_at": "2026-12-06T15:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261206",
+      "identity_sha256": "4bcd8200684d22eb3e32a39437dab617be79fa1665dd717435a6052c6691cef5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_japan_j_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "acf284f954739e5076851e71328abf130f38d62a978cf94bb56ec411fe428cf8",
+      "home_espn_id": "22167",
+      "away_espn_id": "22522",
+      "opponent_name": "Fagiano Okayama",
+      "opponent_provider_name": "Fagiano Okayama",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-jpn.1-401877513",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_japan_j_league",
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "21361",
+        "espn_name": "Kyoto Sanga",
+        "provider_name": "Kyoto Purple Sanga"
+      },
+      {
+        "espn_id": "3393",
+        "espn_name": "Tokyo Verdy 1969",
+        "provider_name": "Tokyo Verdy"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877513",
+      "provider_event_id": "a5fd47a7ec2e6c8376cc9c79763c7a89",
+      "kickoff_at": "2026-12-05T13:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261205",
+      "identity_sha256": "a8675f436243e03a0078e5600308a2f9899242e513f2e423ebe99952038487f5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_japan_j_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "acf284f954739e5076851e71328abf130f38d62a978cf94bb56ec411fe428cf8",
+      "home_espn_id": "3393",
+      "away_espn_id": "21361",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-jpn.1-401877514",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_japan_j_league",
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "7111",
+        "espn_name": "JEF United Ichihara-Chiba",
+        "provider_name": "JEF United Chiba"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877514",
+      "provider_event_id": "c32e8794ff5142bb271408a42d6bc6a8",
+      "kickoff_at": "2026-12-05T12:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261204",
+      "identity_sha256": "2827f2311703bb3cd6a6227288d0450f0c5e1b9cd2df94d08a24fae8f9b4dbee",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_japan_j_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "acf284f954739e5076851e71328abf130f38d62a978cf94bb56ec411fe428cf8",
+      "home_espn_id": "7111",
+      "away_espn_id": "7115",
+      "opponent_name": "Kashima Antlers",
+      "opponent_provider_name": "Kashima Antlers",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-jpn.1-401877520",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_japan_j_league",
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "131701",
+        "espn_name": "Mito Hollyhock",
+        "provider_name": "Mito HollyHock"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877520",
+      "provider_event_id": "85a58bf1ad106922870f469c688e8c96",
+      "kickoff_at": "2026-12-05T14:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261205",
+      "identity_sha256": "a8675f436243e03a0078e5600308a2f9899242e513f2e423ebe99952038487f5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_japan_j_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "acf284f954739e5076851e71328abf130f38d62a978cf94bb56ec411fe428cf8",
+      "home_espn_id": "7109",
+      "away_espn_id": "131701",
+      "opponent_name": "Cerezo Osaka",
+      "opponent_provider_name": "Cerezo Osaka",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ned.1-401875515",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_netherlands_eredivisie",
+    "cohort": "ned.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "2565",
+        "espn_name": "PEC Zwolle",
+        "provider_name": "FC Zwolle"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401875515",
+      "provider_event_id": "95b2d56301ee4e365a9b5f96542a9c80",
+      "kickoff_at": "2026-12-13T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "61f9b27b6b927454dd0e9307b71c85b8de26ab84ac94ff9937266b590e433974",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_netherlands_eredivisie/events",
+      "raw_odds_sha256": "5ff25738a271cd183920a5fdc959e72f93c4370867135ea3710778df7dce23c2",
+      "home_espn_id": "2565",
+      "away_espn_id": "2566",
+      "opponent_name": "Excelsior",
+      "opponent_provider_name": "Excelsior",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ned.1-401875520",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_netherlands_eredivisie",
+    "cohort": "ned.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "139",
+        "espn_name": "Ajax Amsterdam",
+        "provider_name": "Ajax"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401875520",
+      "provider_event_id": "0fd25d85589a571a7fa15bd76f9f6c2a",
+      "kickoff_at": "2026-12-14T03:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/scoreboard?dates=20261213&limit=1000",
+      "identity_sha256": "68b0a3466f005284611887714058c72fec64cce7fb1a90e6ce2732c9e31732f8",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_netherlands_eredivisie/events",
+      "raw_odds_sha256": "5ff25738a271cd183920a5fdc959e72f93c4370867135ea3710778df7dce23c2",
+      "home_espn_id": "139",
+      "away_espn_id": "3736",
+      "opponent_name": "SC Cambuur",
+      "opponent_provider_name": "SC Cambuur",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ned.1-401875521",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_netherlands_eredivisie",
+    "cohort": "ned.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "142",
+        "espn_name": "Feyenoord Rotterdam",
+        "provider_name": "Feyenoord"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401875521",
+      "provider_event_id": "69aa141b233fae9be6e462098250a8ad",
+      "kickoff_at": "2026-12-05T23:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/scoreboard?dates=20261205&limit=1000",
+      "identity_sha256": "fc57245f9a67b62af7db275802d9bd7ff80b9cedad1bb836651a9e1a3e5992e5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_netherlands_eredivisie/events",
+      "raw_odds_sha256": "5ff25738a271cd183920a5fdc959e72f93c4370867135ea3710778df7dce23c2",
+      "home_espn_id": "156",
+      "away_espn_id": "142",
+      "opponent_name": "Willem II",
+      "opponent_provider_name": "Willem II",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ned.1-401875522",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_netherlands_eredivisie",
+    "cohort": "ned.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "145",
+        "espn_name": "FC Groningen",
+        "provider_name": "Groningen"
+      },
+      {
+        "espn_id": "3735",
+        "espn_name": "Telstar",
+        "provider_name": "SC Telstar"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401875522",
+      "provider_event_id": "992217cc628328f9d2cd16b8e670ddb1",
+      "kickoff_at": "2026-12-05T03:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/scoreboard?dates=20261204",
+      "identity_sha256": "dd734e44884b6333baff8c08ba9dcc6a12fed0f3432987a19e1a86290084ff8c",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_netherlands_eredivisie/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "6005889e4a85ba41d22c5745b52f654e92189378e91c667cfe599c5f97d1b8ee",
+      "data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "freeze_path": "forecasts/issued-analyses/bf1229db0d2b37d1afaeef5d8fc5c4890f236196f3941558093c9d147b62004f/000001.json",
+      "home_espn_id": "3735",
+      "away_espn_id": "145",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-ned.1-401875525",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_netherlands_eredivisie",
+    "cohort": "ned.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "152",
+        "espn_name": "FC Twente",
+        "provider_name": "FC Twente Enschede"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401875525",
+      "provider_event_id": "e16ca74d26d0cc7836959df77eb59649",
+      "kickoff_at": "2026-12-06T21:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/scoreboard?dates=20261206&limit=1000",
+      "identity_sha256": "e031ffc0d90b59aeb3aee0f32dd9255a3179a32dcce6c419d2229df72cd5e12f",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_netherlands_eredivisie/events",
+      "raw_odds_sha256": "5ff25738a271cd183920a5fdc959e72f93c4370867135ea3710778df7dce23c2",
+      "home_espn_id": "3706",
+      "away_espn_id": "152",
+      "opponent_name": "Go Ahead Eagles",
+      "opponent_provider_name": "Go Ahead Eagles",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-nor.1-401843504",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_norway_eliteserien",
+    "cohort": "nor.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "22165",
+        "espn_name": "KFUM Oslo",
+        "provider_name": "KFUM"
+      },
+      {
+        "espn_id": "3039",
+        "espn_name": "Fredrikstad",
+        "provider_name": "Fredrikstad FK"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401843504",
+      "provider_event_id": "35347d6aca65a5dbf782aa6683704aae",
+      "kickoff_at": "2026-12-07T00:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/scoreboard?dates=20261206",
+      "identity_sha256": "1f35c2aa45df295c722f0c25471d5d2d90751d389219bf637685f319211371e6",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_norway_eliteserien/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "33836c4238b4a9b4852f45dd43105305115eab32467fe5a65b5de357b840c304",
+      "home_espn_id": "22165",
+      "away_espn_id": "3039",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-nor.1-401843505",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_norway_eliteserien",
+    "cohort": "nor.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "21380",
+        "espn_name": "Hamarkameratene",
+        "provider_name": "HamKam"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401843505",
+      "provider_event_id": "c0cf76d01b00eddc6923d07aa534b94c",
+      "kickoff_at": "2026-12-07T02:15:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/scoreboard?dates=20261206",
+      "identity_sha256": "1f35c2aa45df295c722f0c25471d5d2d90751d389219bf637685f319211371e6",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_norway_eliteserien/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "33836c4238b4a9b4852f45dd43105305115eab32467fe5a65b5de357b840c304",
+      "home_espn_id": "21380",
+      "away_espn_id": "3279",
+      "opponent_name": "Sandefjord",
+      "opponent_provider_name": "Sandefjord",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-nor.1-401843506",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_norway_eliteserien",
+    "cohort": "nor.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "2980",
+        "espn_name": "Bodo/Glimt",
+        "provider_name": "Bodø/Glimt"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401843506",
+      "provider_event_id": "55ac2d111ed89d84565fa7e08ba328df",
+      "kickoff_at": "2026-12-05T23:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/scoreboard?dates=20261205",
+      "identity_sha256": "1c202a4e6afa62d105304ab3aaf5b0395e55e566f75cc5699f4724fcc5ec305b",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_norway_eliteserien/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "33836c4238b4a9b4852f45dd43105305115eab32467fe5a65b5de357b840c304",
+      "home_espn_id": "3278",
+      "away_espn_id": "2980",
+      "opponent_name": "Aalesund",
+      "opponent_provider_name": "Aalesund",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-usa.1-401933730",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_usa_mls",
+    "cohort": "usa.1",
+    "phase": "eastern-conference-playoffs-round-one",
+    "teams": [
+      {
+        "espn_id": "182",
+        "espn_name": "Chicago Fire FC",
+        "provider_name": "Chicago Fire"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401933730",
+      "provider_event_id": "a16abf7d5a75a4f52387662f1774fdf4",
+      "kickoff_at": "2026-11-23T07:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard?dates=20261122",
+      "identity_sha256": "efb652fbc0d6e967ec68b834031ee541f05a0619e3f35d7e393db739d0cb17d3",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_usa_mls/odds/?regions=eu&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "8ab52fe3b4fa089e116bcc3a93e1d655292d52400f918e577a65bb47c91aa87e",
+      "home_espn_id": "182",
+      "away_espn_id": "21300",
+      "opponent_name": "Charlotte FC",
+      "opponent_provider_name": "Charlotte FC",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-usa.1-401937601",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_usa_mls",
+    "cohort": "usa.1",
+    "phase": "eastern-conference-playoffs-semifinals",
+    "teams": [
+      {
+        "espn_id": "183",
+        "espn_name": "Columbus Crew",
+        "provider_name": "Columbus Crew SC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401937601",
+      "provider_event_id": "2ab570f5cffd0f72dfec0d95be772513",
+      "kickoff_at": "2026-12-06T08:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard?dates=20261205",
+      "identity_sha256": "8ca8209a15a492f004320dbb127cf0bdd929ce3b4588bbd8c91d39c035360beb",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_usa_mls/events",
+      "raw_odds_sha256": "6171d29f50aa09c360da547876e5ca803f8645523865ce3d2f51b8383e3d1449",
+      "home_espn_id": "189",
+      "away_espn_id": "183",
+      "opponent_name": "New England Revolution",
+      "opponent_provider_name": "New England Revolution",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-usa.1-401933715",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_usa_mls",
+    "cohort": "usa.1",
+    "phase": "western-conference-playoffs-round-one",
+    "teams": [
+      {
+        "espn_id": "6077",
+        "espn_name": "Houston Dynamo FC",
+        "provider_name": "Houston Dynamo"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401933715",
+      "provider_event_id": "a6702828a0bbc145fc7bbe318f0896a5",
+      "kickoff_at": "2026-12-03T11:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard?dates=20261202&limit=1000",
+      "identity_sha256": "50de87a45d8a4e7858e2faa75112411db322d77842b9a18535e999587e4ff2f7",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_usa_mls/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "c4f99c1f961b54ec211446ce147f9da349a630e8b4b2dcc694033282ba480f3b",
+      "data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "freeze_path": "forecasts/issued-analyses/2c6bde4a72ab29f8edcbb5a6b055976db8c3856d4f3f8f430d673fd8a34249db/000001.json",
+      "home_espn_id": "191",
+      "away_espn_id": "6077",
+      "opponent_name": "San Jose Earthquakes",
+      "opponent_provider_name": "San Jose Earthquakes",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-usa.1-401933735",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_usa_mls",
+    "cohort": "usa.1",
+    "phase": "western-conference-playoffs-round-one",
+    "teams": [
+      {
+        "espn_id": "21812",
+        "espn_name": "St. Louis CITY SC",
+        "provider_name": "St. Louis City SC"
+      },
+      {
+        "espn_id": "18966",
+        "espn_name": "LAFC",
+        "provider_name": "Los Angeles FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401933735",
+      "provider_event_id": "3774e9d166bf244dff3b36a77d128780",
+      "kickoff_at": "2026-12-03T09:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard?dates=20261202&limit=1000",
+      "identity_sha256": "50de87a45d8a4e7858e2faa75112411db322d77842b9a18535e999587e4ff2f7",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_usa_mls/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "c4f99c1f961b54ec211446ce147f9da349a630e8b4b2dcc694033282ba480f3b",
+      "data_commit": "b757a5122837258d28118592b43b7a794f4f9e00",
+      "freeze_path": "forecasts/issued-analyses/50037af53cdbb7c2bd1e3bc4cf9b31ba2546536bc25e62ea34d0782a6bb68c62/000001.json",
+      "home_espn_id": "21812",
+      "away_espn_id": "18966",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261205-usa.1-401937447",
+    "reviewed_at": "2026-12-05T17:58:24.721038+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_usa_mls",
+    "cohort": "usa.1",
+    "phase": "western-conference-playoffs-semifinals",
+    "teams": [
+      {
+        "espn_id": "9727",
+        "espn_name": "Vancouver Whitecaps",
+        "provider_name": "Vancouver Whitecaps FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401937447",
+      "provider_event_id": "347e24149335b30b21e64e3e81d3a23e",
+      "kickoff_at": "2026-12-07T07:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/usa.1/scoreboard?dates=20261206",
+      "identity_sha256": "f4b5c592d47ea6b5e5b92f9f4966f8064b790efed4c2e617b7cc8898b7578f7d",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_usa_mls/events",
+      "raw_odds_sha256": "6171d29f50aa09c360da547876e5ca803f8645523865ce3d2f51b8383e3d1449",
+      "home_espn_id": "9727",
+      "away_espn_id": "191",
+      "opponent_name": "San Jose Earthquakes",
+      "opponent_provider_name": "San Jose Earthquakes",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
   }
 ]
