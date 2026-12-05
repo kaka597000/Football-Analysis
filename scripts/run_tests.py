@@ -13,6 +13,7 @@ SUITES = sorted({
 PORTABLE_MODULES = [
     'test_sharp_consensus_kernel',
     'test_competition_scope',
+    'test_market_alias_candidates',
     'test_publication_recovery',
     'test_refactor_contracts',
     'test_review_contracts',

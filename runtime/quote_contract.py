@@ -82,6 +82,7 @@ COMPETITION_TO_ODDS_SPORT_KEY = {
     'ned.1': 'soccer_netherlands_eredivisie',
     'por.1': 'soccer_portugal_primeira_liga',
     'nor.1': 'soccer_norway_eliteserien',
+    'fin.1': 'soccer_finland_veikkausliiga',
     'swe.1': 'soccer_sweden_allsvenskan',
     'jpn.1': 'soccer_japan_j_league',
     'bra.1': 'soccer_brazil_campeonato',
@@ -100,7 +101,12 @@ COMPETITION_TO_ODDS_SPORT_KEY = {
     'arg.1': 'soccer_argentina_primera_division',
     'aus.1': 'soccer_australia_aleague',
     'kor.1': 'soccer_korea_kleague1',
+    'fifa.world': 'soccer_fifa_world_cup',
+    'conmebol.libertadores': 'soccer_conmebol_copa_libertadores',
+    'ksa.1': 'soccer_saudi_arabia_pro_league',
 }
+# The Odds API /v4/sports/?all=true (2026-12-05) lists no key for
+# afc.champions, afc.cup, ned.cup or kor.2. InferSports league IDs are separate.
 ODDS_SPORT_KEY_TO_COMPETITION = {v: k for k, v in COMPETITION_TO_ODDS_SPORT_KEY.items()}
 INFER_LEAGUE_MAP = {
     'lg_BEJAVP29': ('uefa.nations', 'UEFANLA', 'A'),

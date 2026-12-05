@@ -310,7 +310,12 @@ class MarketSnapshotTests(unittest.TestCase):
         self.assertEqual(ALIAS_REGISTRY['reviews'][1]['reviewed_at'], '2026-11-16T09:30:46+00:00')
         team = {'id': '452', 'displayName': 'Bosnia-Herzegovina'}
         self.assertIsNone(team_identity(team, 'Bosnia & Herzegovina', '2026-11-17T00:00:00Z', 'bra.1'))
-        self.assertEqual({r['cohort'] for r in ADDITIONAL_ALIAS_REVIEWS}, {'bra.1'})
+        self.assertEqual(review_sha(alias_registry('bra.1')),
+                         'd1ed04b608f8942cd4f1f08900a3274806f57f527b43f0e5acb15a38637870ef')
+        self.assertEqual({r['cohort'] for r in ADDITIONAL_ALIAS_REVIEWS}, {
+            'bra.1', 'eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'ned.1', 'nor.1',
+            'jpn.1', 'usa.1', 'aus.1', 'ger.dfb_pokal', 'ita.coppa_italia',
+        })
 
     def test_brazil_calendar_season_is_regular_but_cup_and_wrong_year_are_not(self):
         def setup(o, b):
@@ -341,15 +346,25 @@ class MarketSnapshotTests(unittest.TestCase):
             self.assertIsNone(team_identity(team,rule['provider_name'],args[2],other))
 
     def test_new_alias_snapshot_records_its_own_review_not_the_old_catalog(self):
+        from automation.market_snapshot import SCOPES
+
         for review in ADDITIONAL_ALIAS_REVIEWS:
             rule = review['teams'][0]
             at = datetime.fromisoformat(review['reviewed_at'])
+            if review['cohort'] in {'aus.1', 'usa.1', 'ger.dfb_pokal', 'ita.coppa_italia'}:
+                # A quote-contract alias does not enable a new scheduled-collector route.
+                self.assertNotIn(review['cohort'], SCOPES)
+                with self.assertRaises(KeyError):
+                    self.run_case(competition=review['cohort'])
+                continue
             def setup(o,b):
                 b['leagues'][0]['slug'] = review['cohort']
                 event=b['events'][0]; event['date']=(at+timedelta(hours=3)).isoformat()
                 year = datetime.fromisoformat(event['date']).year
                 if review['cohort'] == 'bra.1':
                     event['season'].update(year=year, slug=f'{year}-brasileiro-serie-a')
+                else:
+                    event['season'].update(slug=SCOPES[review['cohort']][1])
                 event['competitions'][0]['competitors'][1]['team'].update(id=rule['espn_id'],displayName=rule['espn_name'])
                 o[0].update(sport_key=review['sport_key'],commence_time=event['date'],away_team=rule['provider_name'])
                 o[0]['bookmakers'][0]['markets'][0]['last_update']=at.isoformat()
