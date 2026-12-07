@@ -4,6 +4,7 @@ import argparse
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
+import math
 from pathlib import Path
 import re
 import subprocess
@@ -80,6 +81,52 @@ def check_gates(head, evidence, steps):
     return counts
 
 
+HISTORY_ARMS = ('B0', 'C1', 'C2b', 'D1')
+SYMMETRIC_FIXTURE = 'football-data:9b11b16c9b8a7a6c11f221be'
+REFERENCE_SETTLEMENTS = '1d83eb233d278c1d83b50143b5aa480204f74bdce1dc7bb28e109fe17a698d1f'
+
+
+def check_history_rows(path):
+    """Compare every same-host prediction and every cross-host settlement."""
+    raw_digest, settlement_digest = hashlib.sha256(), hashlib.sha256()
+    boundary = {}
+    count = 0
+    with path.open('rb') as rows:
+        for line in rows:
+            raw_digest.update(line)
+            row = json.loads(line)
+            count += 1
+            require(row['base'] == row['current'], f"same-input predictions differ for {row['match_id']}")
+            symmetric = row['match_id'] == SYMMETRIC_FIXTURE
+            if symmetric:
+                books = row['market']['books_wdl']
+                require(not boundary and len(books) == 8 and all(p['home'] == p['away'] for p in books.values())
+                        and [row['home_goals'], row['away_goals']] == [1, 2], 'symmetric fixture evidence differs')
+            outcomes = []
+            for arm in HISTORY_ARMS:
+                forecast = row['current'][arm]
+                prediction = forecast['prediction']
+                hits = dict(forecast.get('hits') or {})
+                if symmetric:
+                    probs, pick = prediction['wdl_probabilities'], prediction['wdl']
+                    peak = max(probs.values())
+                    require(pick in ('home', 'away') and probs[pick] == peak and peak > probs['draw']
+                            and abs(probs['home'] - probs['away']) <= 4 * math.ulp(peak)
+                            and hits['wdl'] is (pick == 'away'), f'{arm}: invalid native symmetric-market result')
+                    boundary[arm] = {'probabilities': probs, 'pick': pick, 'hit': hits['wdl']}
+                    # Only the *comparison fingerprint* uses a marker. The row,
+                    # native prediction, settlement and published denominator stay intact.
+                    hits['wdl'] = 'ROUNDING_BOUNDARY'
+                outcomes.append([prediction['status'], forecast.get('settlement'), hits])
+            settlement = [row['match_id'], row['source_sha256'], row['source_line'],
+                          row['home_goals'], row['away_goals'], outcomes]
+            settlement_digest.update((json.dumps(settlement, ensure_ascii=False, sort_keys=True,
+                                                 separators=(',', ':'), allow_nan=False) + '\n').encode('utf-8'))
+    require(count == 4004 and set(boundary) == set(HISTORY_ARMS)
+            and settlement_digest.hexdigest() == REFERENCE_SETTLEMENTS, 'historical fixture settlements differ')
+    return raw_digest.hexdigest(), boundary
+
+
 def check_history(path, rows_path, pins):
     result = read(path)
     panel = result['total']
@@ -91,15 +138,19 @@ def check_history(path, rows_path, pins):
     require(result['status'] == 'COMPLETE_WITH_ABSTENTIONS'
             and panel['expected_fixtures'] == panel['loaded_rows'] == panel['valid_market_inputs'] == 4004,
             'historical population mismatch')
+    digest, boundary = check_history_rows(rows_path)
     for arm, (count, *hits) in expected.items():
         require(panel['comparison'][arm]['rows_with_different_predictions'] == 0, f'history changed for {arm}')
         actual = panel['by_source']['current']['tracks'][arm]['metrics']
         for name, matched in zip(('top1', 'top3', 'wdl', 'total_full_win'), hits):
+            if name == 'wdl':
+                # All four reference picks were home on this single 1-2 final.
+                matched += int(boundary[arm]['hit'])
             require(actual[name] == {'hits': matched, 'n': count}, f'{arm} {name} denominator or hits mismatch')
-    with rows_path.open('rb') as stream:
-        digest = hashlib.file_digest(stream, 'sha256').hexdigest()
     require(digest == result['fixture_rows_sha256'], 'historical output checksum mismatch')
-    return {'fixtures': 4004, 'per_fixture_sha256': digest, 'base_head_prediction_differences': 0}
+    return {'fixtures': 4004, 'per_fixture_sha256': digest, 'base_head_prediction_differences': 0,
+            'fixture_settlements_reference_sha256': REFERENCE_SETTLEMENTS,
+            'symmetric_wdl': {'match_id': SYMMETRIC_FIXTURE, 'native': boundary}}
 
 
 def verify(out):
