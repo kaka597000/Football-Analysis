@@ -1,0 +1,4 @@
+portfolio {"command": ["python", "-B", "-m", "scripts.check_module_portfolio"], "exit_code": 0, "elapsed_seconds": 0.2, "clean_after": true, "suites": 0, "tests_run": 0, "log": "gate-portfolio.log"}
+repository {"command": ["python", "-B", "scripts/check_repository.py"], "exit_code": 0, "elapsed_seconds": 1.3, "clean_after": true, "suites": 0, "tests_run": 0, "log": "gate-repository.log"}
+portable {"command": ["python", "-B", "scripts/run_tests.py", "--layer", "portable"], "exit_code": 0, "elapsed_seconds": 37.8, "clean_after": true, "suites": 1, "tests_run": 212, "log": "gate-portable.log"}
+all {"command": ["python", "-B", "scripts/run_tests.py", "--layer", "all"], "exit_code": 0, "elapsed_seconds": 54.35, "clean_after": true, "suites": 5, "tests_run": 489, "log": "gate-all.log"}

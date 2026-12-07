@@ -298,30 +298,5 @@
     }
   },
   "object_format": "sha1",
-  "schema": "wcpp-pr151-offline-git-v1",
-  "source": {
-    "pack": {
-      "bytes": 3231211,
-      "file": "source.pack",
-      "objects": 2459,
-      "sha256": "71e734ee07e2472aabbd4ab20ede851a60c095d9828efa89121c77acf7db0cb8"
-    },
-    "revisions": {
-      "audited": {
-        "commit": "983a29a959783b26076847a3308d27dbf2d5f951",
-        "files": 298,
-        "tree": "632a80df6fc63c78a7401db6df9865c5818ffa46"
-      },
-      "baseline": {
-        "commit": "0cb4ca68bebec683f5840d681832aa54af05ba21",
-        "files": 292,
-        "tree": "4425a905557624c27d1c363fb4979a5cf85480b5"
-      },
-      "fixed": {
-        "commit": "bdc802854b717eb0f07d732a08a4343c096f5084",
-        "files": 298,
-        "tree": "c1ba3fae9646c581ba5ba85b21e69102409b9124"
-      }
-    }
-  }
+  "schema": "wcpp-pr151-offline-git-v1"
 }

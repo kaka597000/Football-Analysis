@@ -1,0 +1,61 @@
+{
+  "status": "PASS",
+  "product_sha": "a643f36456105d2dcc616b89f0b53f4637568424",
+  "evidence_sha": "9040edc9cb0565442594ed59128356736c5dc79f",
+  "actions_run_id": "47788633869",
+  "actions_run_attempt": "1",
+  "artifact_id": 16044424901,
+  "artifact_sha256": "fb448f955fbf549b7af1f25ed4c41cbb3e747d54264d7eec8a5047217055e219",
+  "artifact_bytes": 110553188,
+  "manifest_sha256_verified_files": 312,
+  "empty_lock_files": 18,
+  "restored_fixed_data_blobs": 251,
+  "donor_checks": {
+    "baseline": {
+      "invalid_blocked_at_bridge": 2,
+      "invalid_blocked_at_timed_quote_proof": 0,
+      "invalid_donors_accepted": 12,
+      "valid_hedges": 14
+    },
+    "candidate": {
+      "invalid_blocked_at_bridge": 2,
+      "invalid_blocked_at_timed_quote_proof": 12,
+      "invalid_donors_accepted": 0,
+      "valid_hedges": 14
+    }
+  },
+  "verified": {
+    "gates": {
+      "files": 298,
+      "findings": 0,
+      "module_groups": 18,
+      "all_tests": 489,
+      "portable_tests": 212
+    },
+    "bridge": "bridge/summary.json",
+    "public": "public/summary.json",
+    "replay": "replay/summary.json",
+    "replay_execution": {
+      "prediction_calls": {
+        "baseline": 127,
+        "head": 127,
+        "parent": 127,
+        "total": 381
+      },
+      "predictions_computed_in_this_run": true,
+      "prior_outputs_used": false,
+      "review_cli_calls": {
+        "baseline": 8,
+        "head": 8,
+        "parent": 8,
+        "total": 24
+      },
+      "runtime_versions": {
+        "numpy": "2.3.5",
+        "python": "3.12.14",
+        "scipy": "1.17.0"
+      }
+    },
+    "pinned_data_paths_verified": 251
+  }
+}

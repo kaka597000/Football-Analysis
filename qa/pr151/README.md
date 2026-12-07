@@ -10,8 +10,10 @@
 
 - `source-checkout.json` 记录独立产品检出的提交、目录树、父提交和源码包摘要。
 - `results/SUMMARY.md` 和 `results/summary.json` 记录实际命令与执行结果。`results/logs/` 和 `results/gates/` 保存原始命令日志。
-- `results/bridge/` 保存两家盘口三路径核对。`results/public/` 保存每例真实公开入口命令、输出和首版冻结。`results/replay/` 保存 127 份冻结复跑的数据对象校验、逐场结果和对照摘要。
+- `results/bridge/` 保存两家盘口三路径核对及每个版本的 28 条供体专项对照。`results/public/` 保存每例真实公开入口命令、输出和首版冻结。`results/replay/` 保存 127 份冻结复跑的数据对象校验、逐场结果和对照摘要。
 - `kit/` 包含核对脚本、完整源码提交对象、原始数据提交和完整 Git 目录树，以及验收所需的固定文件。每个所需文件均逐一核对 Git blob 与 SHA-256。其余数据文件只有对应树条目。
+
+顶层 `SHA256SUMS` 登记了 312 个文件，工件内另含 18 个空锁文件。`kit/replay/pinned-input-manifest.json` 登记了 251 份输入的 Git 对象和 SHA-256，运行时的 `results/replay/inputs/result-provenance.json` 也逐份记录了结果。原件以原始 Git blob 保存于 `kit/objects/data.pack`。复跑时会按固定目录树还原并重新验证这些字节。
 
 ## 从离线工件重跑
 

@@ -1,0 +1,178 @@
+{
+  "parent_sha": "bdc802854b717eb0f07d732a08a4343c096f5084",
+  "fix_sha": "a643f36456105d2dcc616b89f0b53f4637568424",
+  "invariants_equal": [
+    "core_sha256",
+    "kernel_sha256",
+    "matrix_hash",
+    "high_scoring_alert_sha256",
+    "d1",
+    "fixture_file_sha256",
+    "freeze_id"
+  ],
+  "matched_pairs": 9,
+  "cases": {
+    "valid_payload_only": {
+      "upset": [
+        "none",
+        "none"
+      ],
+      "drift": [
+        null,
+        null
+      ],
+      "hedge_third": [
+        "2-1",
+        "2-1"
+      ],
+      "record_sha256": [
+        "cbe00f5f3f52053a9e3e365330dd25e14ef5f88c67975593b17d6580dc2e8ba6",
+        "559869694da1557755f38ffbc007e803f99f7cfeb95373fc92e69fb643dc1943"
+      ]
+    },
+    "valid_both_originals": {
+      "upset": [
+        "high",
+        "high"
+      ],
+      "drift": [
+        -0.18106019022144249,
+        -0.18106019022144249
+      ],
+      "hedge_third": [
+        "1-2",
+        "1-2"
+      ],
+      "record_sha256": [
+        "f3f6d7a579e835950fcdef25ca574600bf42a0a167648d7761a1391166ae39da",
+        "7f2e2ee6ec670af67794cbbc8a451660f846dbb10c249e327e7f0e9ccc9d1204"
+      ]
+    },
+    "invalid_secondary_file": {
+      "upset": [
+        "high",
+        "none"
+      ],
+      "drift": [
+        -0.18106019022144249,
+        null
+      ],
+      "hedge_third": [
+        "1-2",
+        "2-1"
+      ],
+      "record_sha256": [
+        "57d6c4bbb8007d6d5b72f0725f2f71623193235ca40214b3a282db3f7d19108a",
+        "9face4d7d3a02ed2b22ed538051dae419e8702dde29a3d7cd9dde1cae240e5aa"
+      ]
+    },
+    "invalid_cached_donor": {
+      "upset": [
+        "high",
+        "none"
+      ],
+      "drift": [
+        -0.18106019022144249,
+        null
+      ],
+      "hedge_third": [
+        "1-2",
+        "2-1"
+      ],
+      "record_sha256": [
+        "86d58b23c9ebaef5c7295d8bafd0befb9c936d05394570e3d0c15a24b5d14eed",
+        "94fb6ab6c9641040a5989918785889b84378a58329c52f5f347a423d8853e0d4"
+      ]
+    },
+    "bad_primary": {
+      "upset": [
+        "none",
+        "none"
+      ],
+      "drift": [
+        null,
+        null
+      ],
+      "hedge_third": [
+        "2-1",
+        "2-1"
+      ],
+      "record_sha256": [
+        "8a292df57550463e239c7d2752f425c9b8c455bc67837c1befb4832beb697aae",
+        "f3882eca7decaa601e57accb73bdb85c8dfe000b6d869c17ce442852d02821c8"
+      ]
+    },
+    "bad_primary_good_secondary": {
+      "upset": [
+        "none",
+        "none"
+      ],
+      "drift": [
+        null,
+        null
+      ],
+      "hedge_third": [
+        "2-1",
+        "2-1"
+      ],
+      "record_sha256": [
+        "848aa4379e6ef0dc5ad4164dc38a4dd62eeeb018f8afe3bf73cf9f4a035fc56b",
+        "eba936d987918dbb486891c1544a7791f86b2d50eee25eef316f98f7d813c24a"
+      ]
+    },
+    "valid_cached_donor": {
+      "upset": [
+        "high",
+        "high"
+      ],
+      "drift": [
+        -0.18106019022144249,
+        -0.18106019022144249
+      ],
+      "hedge_third": [
+        "1-2",
+        "1-2"
+      ],
+      "record_sha256": [
+        "b5a3ef92a9a892ce1a54b6c816ba62680b5e57e3f466e52c60c8bd8a4b9706b8",
+        "01d3f3846d1bb157677239cfa3e2d20c9525e71af74af9d092af3a11592c3f16"
+      ]
+    },
+    "bound_receipt_valid": {
+      "upset": [
+        "high",
+        "high"
+      ],
+      "drift": [
+        -0.18106019022144249,
+        -0.18106019022144249
+      ],
+      "hedge_third": [
+        "1-2",
+        "1-2"
+      ],
+      "record_sha256": [
+        "f40aed02937602bdf49d958406bc040e76f6696428b59ff849ef2c319c75a299",
+        "a83e7fcfa0f16aed2b1d3787042375e38b492edffbd720c95f97a726098570a6"
+      ]
+    },
+    "bound_receipt_wrong_sha": {
+      "upset": [
+        "none",
+        "none"
+      ],
+      "drift": [
+        null,
+        null
+      ],
+      "hedge_third": [
+        "2-1",
+        "2-1"
+      ],
+      "record_sha256": [
+        "effcd045d4db23c6b6868dcbf1efd4b0d86948b15af52933afe6c8ce07e4bb69",
+        "c49c42c586e4b09ee2ce2b46642128e9270a9f1bfe0cb8cee21875d4d85e52f7"
+      ]
+    }
+  }
+}

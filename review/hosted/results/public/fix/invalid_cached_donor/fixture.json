@@ -1,0 +1,115 @@
+{
+  "match_id": "espn:777001",
+  "competition": "eng.1",
+  "stage": "regular",
+  "home": "Arsenal",
+  "away": "Brentford",
+  "score_basis": "regulation_90",
+  "cutoff_at": "2026-12-07T09:18:53.121381+00:00",
+  "kickoff_at": "2026-12-07T11:19:53.121381+00:00",
+  "market_snapshots": [
+    {
+      "match_id": "espn:777001",
+      "provider_match_id": "evt-pr151-donor-reconstruction",
+      "bookmaker": "Pinnacle",
+      "market": "1x2",
+      "period": "regulation_90",
+      "line": null,
+      "decimal_odds": {
+        "home": 1.8,
+        "draw": 3.75,
+        "away": 4.8
+      },
+      "quoted_at": "2026-12-07T09:15:48.121381+00:00",
+      "query_time": "2026-12-07T09:15:53.121381+00:00",
+      "source_url": "https://api.the-odds-api.com/v4/sports/soccer_epl/odds",
+      "source_sha256": "e6bdb408db63a68506c6dfb1cbb15a302f6ea618cf0f5d2bd2f4e8ec162ce00f",
+      "quote_time_basis": "provider_last_update"
+    },
+    {
+      "match_id": "espn:777001",
+      "provider_match_id": "evt-pr151-donor-reconstruction",
+      "bookmaker": "Pinnacle",
+      "market": "totals",
+      "period": "regulation_90",
+      "line": 3.75,
+      "decimal_odds": {
+        "over": 1.82,
+        "under": 2.06
+      },
+      "quoted_at": "2026-12-07T09:15:48.121381+00:00",
+      "query_time": "2026-12-07T09:15:53.121381+00:00",
+      "source_url": "https://api.the-odds-api.com/v4/sports/soccer_epl/odds",
+      "source_sha256": "e6bdb408db63a68506c6dfb1cbb15a302f6ea618cf0f5d2bd2f4e8ec162ce00f",
+      "quote_time_basis": "provider_last_update"
+    }
+  ],
+  "total_quote": {
+    "match_id": "espn:777001",
+    "provider_match_id": "evt-pr151-donor-reconstruction",
+    "bookmaker": "Pinnacle",
+    "market": "asian_total",
+    "period": "regulation_90",
+    "line": 3.75,
+    "decimal_odds": {
+      "over": 1.82,
+      "under": 2.06
+    },
+    "quoted_at": "2026-12-07T09:15:48.121381+00:00",
+    "query_time": "2026-12-07T09:15:53.121381+00:00",
+    "source_url": "https://api.the-odds-api.com/v4/sports/soccer_epl/odds",
+    "source_sha256": "e6bdb408db63a68506c6dfb1cbb15a302f6ea618cf0f5d2bd2f4e8ec162ce00f",
+    "quote_time_basis": "provider_last_update",
+    "verified": true,
+    "over_odds": 1.82,
+    "under_odds": 2.06
+  },
+  "quote_source_evidence": {
+    "e6bdb408db63a68506c6dfb1cbb15a302f6ea618cf0f5d2bd2f4e8ec162ce00f": {
+      "sha256": "e6bdb408db63a68506c6dfb1cbb15a302f6ea618cf0f5d2bd2f4e8ec162ce00f",
+      "url": "https://api.the-odds-api.com/v4/sports/soccer_epl/odds",
+      "captured_at": "2026-12-07T09:15:53.121381+00:00",
+      "query_time": "2026-12-07T09:15:53.121381+00:00",
+      "requested_at": "2026-12-07T09:15:51.121381+00:00",
+      "request_started_at": "2026-12-07T09:15:52.121381+00:00",
+      "payload": "[\n  {\n    \"id\": \"evt-pr151-donor-reconstruction\",\n    \"sport_key\": \"soccer_epl\",\n    \"commence_time\": \"2026-12-07T11:19:53.121381+00:00\",\n    \"home_team\": \"Arsenal\",\n    \"away_team\": \"Brentford\",\n    \"bookmakers\": [\n      {\n        \"key\": \"pinnacle\",\n        \"markets\": [\n          {\n            \"key\": \"h2h\",\n            \"last_update\": \"2026-12-07T09:15:48.121381+00:00\",\n            \"outcomes\": [\n              {\n                \"name\": \"Arsenal\",\n                \"price\": 1.8\n              },\n              {\n                \"name\": \"Draw\",\n                \"price\": 3.75\n              },\n              {\n                \"name\": \"Brentford\",\n                \"price\": 4.8\n              }\n            ]\n          },\n          {\n            \"key\": \"totals\",\n            \"last_update\": \"2026-12-07T09:15:48.121381+00:00\",\n            \"outcomes\": [\n              {\n                \"name\": \"Over\",\n                \"price\": 1.82,\n                \"point\": 3.75\n              },\n              {\n                \"name\": \"Under\",\n                \"price\": 2.06,\n                \"point\": 3.75\n              }\n            ]\n          }\n        ]\n      }\n    ]\n  }\n]\n"
+    },
+    "bb4bc1b3028bff48dff7c840b4bcdcd85f75f09d0c1321a99f3729a222bcd923": {
+      "sha256": "bb4bc1b3028bff48dff7c840b4bcdcd85f75f09d0c1321a99f3729a222bcd923",
+      "url": "https://api.the-odds-api.com/v4/sports/soccer_epl/odds",
+      "captured_at": "2026-12-06T23:15:53.121381+00:00",
+      "query_time": "2026-12-06T23:15:53.121381+00:00",
+      "requested_at": "2026-12-06T23:15:51.121381+00:00",
+      "request_started_at": "2026-12-06T23:15:52.121381+00:00",
+      "payload": "[\n  {\n    \"id\": \"evt-pr151-donor-reconstruction\",\n    \"sport_key\": \"soccer_epl\",\n    \"commence_time\": \"2026-12-07T11:19:53.121381+00:00\",\n    \"home_team\": \"Arsenal\",\n    \"away_team\": \"Brentford\",\n    \"bookmakers\": [\n      {\n        \"key\": \"pinnacle\",\n        \"markets\": [\n          {\n            \"key\": \"h2h\",\n            \"last_update\": \"2026-12-06T23:15:48.121381+00:00\",\n            \"outcomes\": [\n              {\n                \"name\": \"Arsenal\",\n                \"price\": 1.37\n              },\n              {\n                \"name\": \"Draw\",\n                \"price\": 5.3\n              },\n              {\n                \"name\": \"Brentford\",\n                \"price\": 9.5\n              }\n            ]\n          }\n        ]\n      }\n    ]\n  }\n]\n"
+    }
+  },
+  "source_evidence": {
+    "alert_history_1x2": [
+      {
+        "match_id": "espn:777001",
+        "provider_match_id": "evt-pr151-donor-reconstruction",
+        "bookmaker": "Pinnacle",
+        "market": "1x2",
+        "period": "regulation_90",
+        "line": null,
+        "decimal_odds": {
+          "home": 1.36,
+          "draw": 5.3,
+          "away": 9.5
+        },
+        "quoted_at": "2026-12-06T23:15:48.121381+00:00",
+        "query_time": "2026-12-06T23:15:53.121381+00:00",
+        "source_url": "https://api.the-odds-api.com/v4/sports/soccer_epl/odds",
+        "source_sha256": "bb4bc1b3028bff48dff7c840b4bcdcd85f75f09d0c1321a99f3729a222bcd923",
+        "quote_time_basis": "provider_last_update",
+        "origin_cutoff_at": "2026-12-06T23:15:55.121381+00:00",
+        "origin_created_at": "2026-12-06T23:15:56.121381+00:00",
+        "origin_market_max_age_seconds": 3600,
+        "source_evidence": {
+          "payload": "[\n  {\n    \"id\": \"evt-pr151-donor-reconstruction\",\n    \"sport_key\": \"soccer_epl\",\n    \"commence_time\": \"2026-12-07T11:19:53.121381+00:00\",\n    \"home_team\": \"Arsenal\",\n    \"away_team\": \"Brentford\",\n    \"bookmakers\": [\n      {\n        \"key\": \"pinnacle\",\n        \"markets\": [\n          {\n            \"key\": \"h2h\",\n            \"last_update\": \"2026-12-06T23:15:48.121381+00:00\",\n            \"outcomes\": [\n              {\n                \"name\": \"Arsenal\",\n                \"price\": 1.36\n              },\n              {\n                \"name\": \"Draw\",\n                \"price\": 5.3\n              },\n              {\n                \"name\": \"Brentford\",\n                \"price\": 9.5\n              }\n            ]\n          }\n        ]\n      }\n    ]\n  }\n]\n"
+        }
+      }
+    ]
+  }
+}

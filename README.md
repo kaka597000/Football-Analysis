@@ -2,6 +2,8 @@
 
 产品审核提交为 `a643f36456105d2dcc616b89f0b53f4637568424`。本页记录的是研发执行结果，独立合并裁定由审阅人签发。[产品 PR](https://github.com/kaka597000/Football-Analysis/pull/151) · [本轮两文件差异](https://github.com/kaka597000/Football-Analysis/compare/bdc802854b717eb0f07d732a08a4343c096f5084...a643f36456105d2dcc616b89f0b53f4637568424)
 
+GitHub Actions 于北京时间 2026 年 12 月 7 日 17:26 在独立检出上复跑通过。发布后又核对了工件的 SHA-256、清单中的 312 个文件，并从工件内的 Git 对象还原核对了全部 251 份固定输入。[Actions 原始报告及日志](review/hosted/results/SUMMARY.md) · [执行记录](https://github.com/kaka597000/Football-Analysis/actions/runs/47788633869) · [完整性核验回执](review/github-actions.json)
+
 ## 公开预测和赛前首冻
 
 每组输入在父版和修复版逐字节相同。18 次公开调用均取得 `DELIVERED` 回执并通过 `FIRST_PREMATCH` 冻结验链。研发根据审阅意见重建了这九组合成输入。独立审阅时使用的原件尚未取得。[两个反例的完整输入与冻结](review/public/browser-exports/README.md) · [九组逐项输出、漂移与哈希](review/public/comparison.json)

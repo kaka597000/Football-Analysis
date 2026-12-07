@@ -1,0 +1,16 @@
+{
+  "source_commit": "a643f36456105d2dcc616b89f0b53f4637568424",
+  "source_tree": "4af69bd63fd3d1a87ceedf7315382576241785b1",
+  "first_parent": "bdc802854b717eb0f07d732a08a4343c096f5084",
+  "baseline": "0cb4ca68bebec683f5840d681832aa54af05ba21",
+  "clean": true,
+  "qa_commit": "9040edc9cb0565442594ed59128356736c5dc79f",
+  "actions_run_id": "47788633869",
+  "actions_run_attempt": "1",
+  "source_pack": {
+    "file": "source.pack",
+    "bytes": 2561105,
+    "sha256": "c597ffc82b7c73736ae2bc23e508d2a2697c88603338d479ce58db8f54b869ca",
+    "objects": 2465
+  }
+}
