@@ -4,6 +4,7 @@
   "archive_tag": "archive/pre-single-model-cleanup",
   "states": {
     "active": "现行单一模型入口或通用基础设施",
+    "shadow": "与现役模型同场冻结，仅供配对复盘",
     "archived": "历史回溯点（见 git tag archive/pre-single-model-cleanup）"
   },
   "active_model": {
@@ -55,6 +56,14 @@
     }
   },
   "candidates": [
+    {
+      "id": "wcpp-candidate-arms-1",
+      "status": "shadow",
+      "evidence": {
+        "repository": "kaka597000/Football-Analysis",
+        "path": "runtime/research/candidate_arms.py"
+      }
+    },
     {
       "id": "wcpp-sharp-kernel-1",
       "status": "active",

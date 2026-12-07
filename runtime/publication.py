@@ -8,9 +8,11 @@ import uuid
 
 try:
     from runtime.research.analysis_freeze import aware, digest, reject_credentials, save, verify
+    from runtime.research.candidate_context import core_fixture
     from runtime.storage_lock import exclusive_lock
 except ModuleNotFoundError:
     from research.analysis_freeze import aware, digest, reject_credentials, save, verify
+    from research.candidate_context import core_fixture
     from storage_lock import exclusive_lock
 
 DEFAULT_TRACK = 'sharp-consensus-kernel'
@@ -53,6 +55,14 @@ def validate_identity(output, fixture):
     expected = fixture['match_id']
     if 'match_id' in output and output['match_id'] != expected:
         raise ValueError('publication fixture/output identity mismatch')
+    if 'candidate_arms' in output:
+        envelope = output['candidate_arms']
+        audit = output.get('execution_audit')
+        checksum = digest(fixture)
+        if (not isinstance(envelope, dict) or envelope.get('input_sha256') != checksum
+                or not isinstance(audit, dict) or audit.get('fixture_sha256') != checksum):
+            raise ValueError('publication candidate input checksum mismatch')
+        fixture = core_fixture(fixture)
     if 'input' in output:
         _check_input_source(output.get('input'), fixture, expected)
     model = output.get('model')

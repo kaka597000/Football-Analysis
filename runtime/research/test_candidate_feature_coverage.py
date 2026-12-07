@@ -1,0 +1,215 @@
+import copy
+import hashlib
+import json
+from pathlib import Path
+import tempfile
+import unittest
+
+from runtime.quote_contract import digest
+from runtime.research.candidate_archive_inputs import (
+    LEAGUE_RUNS, TEAM_RUNS, load_native_market_index, prepare_candidate_fixture, supplement_fixture,
+)
+from scripts.audit_candidate_feature_coverage import audit
+
+
+KICKOFF = '2026-12-07T20:00Z'
+CUTOFF = '2026-12-07T19:00Z'
+REQUESTED = '2026-12-07T18:39Z'
+CAPTURED = '2026-12-07T18:40Z'
+PRICE_TIME = '2026-12-07T18:38Z'
+TEAM_KEYS = ['team_totals', 'alternate_team_totals']
+
+
+def write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(value, sort_keys=True).encode()
+    path.write_bytes(raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def fixture(number, competition='eng.1'):
+    return {'match_id': f'espn:{number}', 'home_id': f'espn:{number}1', 'away_id': f'espn:{number}2',
+            'home': f'Home {number}', 'away': f'Away {number}', 'kickoff_at': KICKOFF, 'cutoff_at': CUTOFF,
+            'competition': competition, 'cohort': competition, 'score_basis': 'regulation_90', 'stage': 'regular'}
+
+
+def target(row):
+    sport = 'soccer_epl' if row['competition'] == 'eng.1' else 'soccer_brazil_campeonato'
+    event_id = row['match_id'].split(':')[1] + '-event'
+    return dict(row, provider_match_id=event_id, sport_key=sport, identity_verified=True,
+                home_name=row['home'], away_name=row['away'])
+
+
+def raw_event(row, *, prices):
+    markets = []
+    if prices:
+        for key, point in zip(TEAM_KEYS, (1.5, 2.5)):
+            outcomes = [{'name': direction, 'description': row[side], 'point': point, 'price': 1.9}
+                        for side in ('home', 'away') for direction in ('Over', 'Under')]
+            markets.append({'key': key, 'last_update': PRICE_TIME, 'outcomes': outcomes})
+        for line in (-0.75, -0.5):
+            markets.append({'key': 'spreads', 'last_update': PRICE_TIME,
+                            'outcomes': [{'name': row['home'], 'point': line, 'price': 2.05},
+                                         {'name': row['away'], 'point': -line, 'price': 1.9}]})
+    return {'id': row['provider_match_id'], 'sport_key': row['sport_key'], 'home_team': row['home'],
+            'away_team': row['away'], 'commence_time': row['kickoff_at'],
+            'bookmakers': [{'key': 'fixture-book', 'markets': markets}]}
+
+
+def native_event_receipt(run, row, *, prices=True, captured=CAPTURED, requested=REQUESTED):
+    filename = row['provider_match_id'] + '.json'
+    url = (f"https://api.the-odds-api.com/v4/sports/{row['sport_key']}"
+           f"/events/{row['provider_match_id']}/odds?markets=team_totals,alternate_team_totals,spreads")
+    return {'source_file': filename, 'source_sha256': write_json(run / filename, raw_event(row, prices=prices)),
+            'source_url': url, 'match_id': row['match_id'], 'provider_match_id': row['provider_match_id'],
+            'requested_at': requested, 'captured_at': captured, 'http_status': 200, 'status': 'OK'}
+
+
+class CandidateFeatureCoverageTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+
+    def test_full_denominator_independent_market_rates_and_post_cutoff_exclusion(self):
+        fixtures = [fixture(1), fixture(2), fixture(3, 'bra.1'), fixture(4)]
+        targets = [target(row) for row in fixtures]
+        run = self.root / TEAM_RUNS / 'run-a'
+        requests = [native_event_receipt(run, targets[0]),
+                    native_event_receipt(run, targets[1], captured='2026-12-07T19:05Z'),
+                    native_event_receipt(run, targets[2], prices=False)]
+        write_json(run / 'targets.json', targets)
+        write_json(run / 'requests.json', requests + [requests[0]])
+        path = self.root / 'input.json'
+        write_json(path, {'fixtures': fixtures + [fixtures[0]]})
+
+        result = audit(data_root=self.root, fixture_paths=[path], include_details=True)
+        cohort = result['cohorts']['fixture_files']
+        self.assertEqual(result['status'], 'OK')
+        self.assertEqual(cohort['denominator'], 4)
+        self.assertEqual(cohort['population']['duplicate_fixture_rows'], 1)
+        self.assertEqual(cohort['fixtures_with_post_cutoff_matched_receipts'], {'event_odds': 1})
+        attached = cohort['modes']['attached']['all']
+        self.assertEqual(attached['features']['team_totals']['usable'], 0)
+        retained = cohort['modes']['retained_at_cutoff']
+        for feature in ('team_totals', 'spreads', 'redundant_spreads'):
+            self.assertEqual(retained['all']['features'][feature]['usable_rate'], 0.25)
+        self.assertEqual(retained['by_league']['eng.1']['features']['team_totals']['usable_rate'], 1 / 3)
+        for key in TEAM_KEYS:
+            self.assertEqual(retained['all']['native_key_rates'][key]['observed_price_payload_rate'], 0.25)
+            self.assertEqual(retained['all']['native_key_evidence'][key], {
+                'observed_price_payload': 1, 'requested_response_without_market': 1,
+                'response_unknown_at_cutoff': 1, 'no_linked_request_evidence': 1,
+            })
+        count = result['native_archive']['request_receipts'][0]['fixture_request_receipts']
+        self.assertEqual(count, 3)
+        self.assertEqual(result['cohorts']['native_event_targets']['denominator'], 4)
+        self.assertEqual(json.loads(path.read_text())['fixtures'][-1], fixtures[0])
+
+    def test_preparation_preserves_original_fields_and_retains_distinct_receipt_clocks(self):
+        original = dict(fixture(1), elo_history=[], custom=['keep', {'identity': 'verbatim'}])
+        native_target = target(original)
+        original['home'], original['away'] = original['home_id'], original['away_id']
+        run = self.root / TEAM_RUNS / 'run-a'
+        first = native_event_receipt(run, native_target)
+        second = native_event_receipt(run, native_target, captured='2026-12-07T18:45Z')
+        write_json(run / 'targets.json', [native_target])
+        write_json(run / 'requests.json', [first, second, first])
+        pristine = copy.deepcopy(original)
+
+        prepared = prepare_candidate_fixture(original, self.root)
+        self.assertEqual(original, pristine)
+        self.assertEqual({key: value for key, value in prepared.items() if key != 'candidate_market_captures'}, pristine)
+        receipts = prepared['candidate_market_captures']
+        self.assertEqual({row['captured_at'] for row in receipts}, {CAPTURED, '2026-12-07T18:45Z'})
+        self.assertTrue(all(isinstance(row['payload'], str) and 'file' not in row for row in receipts))
+        index = load_native_market_index(self.root, market_paths=[run, run / 'requests.json'])
+        self.assertEqual(supplement_fixture(prepared, index), prepared)
+        prepared_earlier = supplement_fixture(original, index, as_of='2026-12-07T18:35Z')
+        self.assertEqual(prepared_earlier, pristine)
+
+    def test_native_league_board_counts_all_targets_and_keeps_source_off_disk(self):
+        run = self.root / LEAGUE_RUNS / 'league-a'
+        fixtures = [target(fixture(1)), target(fixture(2))]
+
+        def scheduled(row):
+            return {'id': row['match_id'].split(':')[1], 'date': KICKOFF,
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'competitions': [{'competitors': [
+                        {'homeAway': side, 'team': {'id': row[side + '_id'].split(':')[1], 'displayName': row[side]}}
+                        for side in ('home', 'away')]}]}
+
+        board = {'leagues': [{'slug': 'eng.1'}], 'events': [scheduled(row) for row in fixtures]}
+        evidence = {'requested_at': REQUESTED, 'captured_at': CAPTURED}
+        odds = raw_event(fixtures[0], prices=True)
+        odds['bookmakers'][0]['markets'] = [row for row in odds['bookmakers'][0]['markets'] if row['key'] == 'spreads']
+        write_json(run / 'market-channel.json', {'status': 'VALIDATED', 'created_at': '2026-12-07T18:41Z',
+                                                'eligible_fixture_count': 2})
+        write_json(run / 'source-metadata.json', {
+            'odds': dict(evidence, file='odds.json', sha256=write_json(run / 'odds.json', [odds]),
+                         url='https://api.the-odds-api.com/v4/sports/soccer_epl/odds/?markets=spreads'),
+            'identity': dict(evidence, file='identity.json', sha256=write_json(run / 'identity.json', board),
+                             url='https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard'),
+        })
+        result = audit(market_paths=[run / 'market-channel.json'])
+        mode = result['cohorts']['native_league_targets']['modes']['retained_at_cutoff']['all']
+        self.assertEqual(mode['denominator'], 2)
+        self.assertEqual(mode['features']['spreads']['historical_asof_rate'], 0.5)
+        self.assertEqual(mode['native_key_evidence']['spreads'], {
+            'observed_price_payload': 1, 'requested_provider_event_missing': 1,
+        })
+        self.assertEqual(set(path.name for path in run.iterdir()), {
+            'market-channel.json', 'source-metadata.json', 'odds.json', 'identity.json',
+        })
+
+    def test_explicit_missing_file_and_zero_denominator_are_reported(self):
+        empty = self.root / 'empty.json'
+        write_json(empty, [])
+        result = audit(fixture_paths=[empty, self.root / 'missing.json'])
+        self.assertEqual(result['status'], 'NO_FIXTURES')
+        self.assertEqual(result['input_problems'][0]['reason'], 'INVALID_OR_MISSING_FIXTURE_FILE')
+        all_fixtures = result['cohorts']['fixture_files']['modes']['attached']['all']
+        self.assertEqual(all_fixtures['denominator'], 0)
+        self.assertIsNone(all_fixtures['features']['elo']['usable_rate'])
+        self.assertIsNone(all_fixtures['features']['team_totals']['historical_asof_rate'])
+        self.assertIsNone(all_fixtures['native_key_rates']['spreads']['observed_price_payload_rate'])
+
+    def test_hash_failure_and_missing_market_raw_file_have_explicit_errors(self):
+        run = self.root / TEAM_RUNS / 'run-a'
+        targets = [target(fixture(1)), target(fixture(2))]
+        first, second = [native_event_receipt(run, row) for row in targets]
+        first['source_sha256'] = '0' * 64
+        (run / second['source_file']).unlink()
+        write_json(run / 'targets.json', targets)
+        write_json(run / 'requests.json', [first, second])
+        report = audit(market_paths=[run])
+        statuses = {row['status'] for row in report['native_archive']['request_receipts']}
+        self.assertEqual(statuses, {'NATIVE_SOURCE_HASH_MISMATCH', 'MISSING_NATIVE_RESPONSE_FILE'})
+        scores = report['cohorts']['native_event_targets']['modes']['retained_at_cutoff']['all']['features']
+        self.assertEqual(scores['team_totals']['categories'], {'error': 2})
+
+    def test_prior_freeze_revision_determines_denominator_and_fixture(self):
+        original = fixture(1)
+        scope = {'match_id': original['match_id'], 'stage': 'prematch', 'track': 'sharp-consensus-kernel'}
+        tag = digest(scope)
+        root = self.root / 'issued'
+        first = dict(scope, schema='WCPP-ISSUED-FREEZE-1', revision=1, previous_sha256=None,
+                     evaluation_slot='FIRST_PREMATCH', recorded_at=CUTOFF, fixture=original)
+        first['record_sha256'] = digest(first)
+        second = dict(first, revision=2, previous_sha256=first['record_sha256'],
+                      evaluation_slot='SEPARATE_REVISION_OR_STAGE', fixture=dict(original, elo_history=[]))
+        second.pop('record_sha256')
+        second['record_sha256'] = digest(second)
+        write_json(root / tag / '000001.json', first)
+        write_json(root / tag / '000002.json', second)
+
+        report = audit(freeze_root=root)
+        cohort = report['cohorts']['first_frozen']
+        self.assertEqual(cohort['population']['records_outside_cohort'], 1)
+        self.assertEqual(cohort['denominator'], 1)
+        self.assertEqual(cohort['modes']['attached']['all']['features']['elo']['reasons'], {'MISSING_ELO_HISTORY': 1})
+
+
+if __name__ == '__main__':
+    unittest.main()

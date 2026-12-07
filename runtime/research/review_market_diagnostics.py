@@ -9,6 +9,7 @@ from .alert_aware_top3 import (
     valid_top3,
     validate_score_matrix,
 )
+from .candidate_arm_review import candidate_arms_markdown, review_candidate_arms
 
 
 # This shadow rule version is bound to the registered Sharp score support.
@@ -332,7 +333,7 @@ def _shadow_top3_diagnostics(rows, frozen_records, safe_rate):
     return {'version': SHADOW_TOP3_VERSION, 'cohorts': cohorts, 'matches': matches}
 
 
-def review_market_diagnostics(rows, *, frozen_records=None):
+def review_market_diagnostics(rows, *, frozen_records=None, candidate_batch_rows=None):
     """Summarize scored model rows and look up shadow arms in the verified original freezes."""
     # The archive evaluator imports this module to attach diagnostics to its report.
     from .freeze_archive_review import _safe_rate, _summarize_rows, settle_asian_total
@@ -386,6 +387,7 @@ def review_market_diagnostics(rows, *, frozen_records=None):
             'matches': flip_matches,
         },
         'shadow_top3_arms': _shadow_top3_diagnostics(alert_groups['full_batch'], frozen_records or {}, _safe_rate),
+        'candidate_arms': review_candidate_arms(rows, frozen_records or {}, batch_rows=candidate_batch_rows),
     }
 
 
@@ -531,4 +533,6 @@ def market_diagnostics_markdown(diagnostics):
         lines.extend(['', *missing_evidence])
     if 'shadow_top3_arms' in diagnostics:
         lines.extend(_shadow_top3_markdown(diagnostics['shadow_top3_arms'], _fmt_pct))
+    if 'candidate_arms' in diagnostics:
+        lines.extend(candidate_arms_markdown(diagnostics['candidate_arms'], _fmt_pct))
     return lines

@@ -1,0 +1,472 @@
+"""Compare native candidate arms from the first qualified, archived Sharp forecast."""
+from collections import Counter
+from math import sqrt
+import re
+
+from .alert_aware_top3 import valid_top3
+from .analysis_freeze import DEFAULT_TRACK, digest
+from .candidate_arms import (
+    ARM_IDS, BASELINE_ARM, VERSION, source_provenance, validate_candidate_baseline, validate_candidate_feature_matrix,
+)
+from .candidate_elo import validate_frozen_elo_evidence
+from .candidate_market_features import market_features
+from .score_distribution_audit import parse_score
+
+try:
+    from runtime.sharp_consensus_kernel import top_three_scores
+except ModuleNotFoundError:
+    from sharp_consensus_kernel import top_three_scores
+
+
+_SHA256 = re.compile(r'[0-9a-f]{64}')
+_REASON = re.compile(r'[A-Z][A-Z0-9_]{0,95}')
+_WDL = ('home', 'draw', 'away')
+_DIRECTIONS = ('over', 'under')
+_OUTCOMES = ('win', 'half_win', 'push', 'half_loss', 'loss')
+_STATUSES = ('AVAILABLE', 'FALLBACK', 'UNAVAILABLE', 'MISSING', 'INVALID')
+_PICK_FIELDS = ('primary', 'top3', 'wdl', 'total_direction', 'line', 'matrix_sha256')
+_METRICS = {'top1': 'Top1', 'top3': 'Top3', 'wdl': '胜平负', 'asian_total': '实盘大小球全赢'}
+_COHORTS = {'full_batch': '全批', 'low_mid': 'HS 已知低中', 'high': 'HS 高', 'unknown': 'HS 未知'}
+_HS_LEVELS = {'none': 'low_mid', 'watch': 'low_mid', 'high': 'high'}
+_MARKET_FEATURES = {'C_TT': 'team_totals', 'C_AH': 'spreads'}
+_Z_95 = 1.959963984540054
+
+
+def _object(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _matches(pattern, value):
+    return isinstance(value, str) and pattern.fullmatch(value) is not None
+
+
+def _reason(value, default):
+    return value if _matches(_REASON, value) else default
+
+
+def _dimension(row, name):
+    return _object(_object(row.get('qualification')).get(name))
+
+
+def _record_matches(row, record):
+    return (
+        _dimension(row, 'F').get('status') == 'PASS'
+        and record.get('stage') == 'prematch'
+        and record.get('track') == DEFAULT_TRACK
+        and _matches(_SHA256, row.get('record_sha256'))
+        and all(record.get(key) == row.get(key) for key in ('match_id', 'freeze_id', 'record_sha256', 'revision'))
+    )
+
+
+def _read_envelope(row, record, bound_total_matches):
+    """Validate the frozen panel against independent anchors in the same archive record."""
+    if row is None:
+        return None, 'MISSING', 'NO_ARCHIVED_SHARP_MODEL'
+    if not _record_matches(row, record):
+        return None, 'MISSING', 'NO_VERIFIED_PREMATCH_FREEZE'
+    if row.get('status') != 'AVAILABLE':
+        return None, 'UNAVAILABLE', 'MODEL_ABSTAIN'
+    payload = _object(record.get('payload'))
+    if 'candidate_arms' not in payload:
+        return None, 'MISSING', 'NO_FROZEN_CANDIDATE_ARMS'
+    if _dimension(row, 'Q').get('status') != 'PASS':
+        return None, 'UNAVAILABLE', 'NO_QUALIFIED_MODEL_FREEZE'
+
+    envelope = payload['candidate_arms']
+    if not isinstance(envelope, dict):
+        return None, 'INVALID', 'INVALID_CANDIDATE_ARMS_ENVELOPE'
+    if envelope.get('version') != VERSION:
+        return None, 'INVALID', 'UNSUPPORTED_CANDIDATE_ARMS_VERSION'
+    audit = _object(payload.get('execution_audit'))
+    source = source_provenance(audit)
+    if (audit.get('schema') != 'WCPP-SINGLE-MODEL-EXECUTION-AUDIT-1'
+            or any(key not in envelope or type(envelope[key]) is not type(value) or envelope[key] != value
+                   for key, value in source.items())):
+        return None, 'INVALID', 'CANDIDATE_SOURCE_BINDING_MISMATCH'
+    fixture = record['fixture']
+    if (audit.get('fixture_sha256') != envelope.get('input_sha256')
+            or any(envelope.get(key) != fixture[key] for key in ('match_id', 'cutoff_at', 'kickoff_at'))):
+        return None, 'INVALID', 'CANDIDATE_FIXTURE_BINDING_MISMATCH'
+    if envelope.get('status') == 'UNAVAILABLE':
+        if digest(fixture) != envelope.get('input_sha256'):
+            return None, 'INVALID', 'CANDIDATE_FIXTURE_BINDING_MISMATCH'
+        return None, 'UNAVAILABLE', _reason(envelope.get('reason'), 'FROZEN_CANDIDATE_ARMS_UNAVAILABLE')
+    if envelope.get('status') != 'AVAILABLE' or not isinstance(envelope.get('arms'), dict):
+        return None, 'INVALID', 'INVALID_CANDIDATE_ARMS_ENVELOPE'
+
+    try:
+        matrix, expected_baseline = validate_candidate_baseline(payload, fixture, envelope)
+    except ValueError as exc:
+        return None, 'INVALID', _reason(str(exc), 'CANDIDATE_BASELINE_BINDING_MISMATCH')
+    line = envelope.get('line')
+    if (type(line) not in (int, float) or line != row.get('predicted_total_line')
+            or not bound_total_matches(fixture, fixture, line)):
+        return None, 'INVALID', 'CANDIDATE_TOTAL_QUOTE_BINDING_MISMATCH'
+    baseline = {key: expected_baseline[key] for key in _PICK_FIELDS}
+    if any(baseline[key] != row.get(f'predicted_{key}') for key in ('primary', 'top3', 'wdl', 'total_direction')):
+        return None, 'INVALID', 'CANDIDATE_BASELINE_BINDING_MISMATCH'
+    model = payload['model']
+    kernel_hash = model.get('kernel_matrix_sha256')
+    kernel_top3 = model.get('kernel_top3')
+    quote = _object(row.get('model_total_quote'))
+    return {
+        'arms': envelope['arms'],
+        'fixture': fixture,
+        'matrix': matrix,
+        'anchors': {
+            **source, **{key: envelope[key] for key in ('input_sha256', 'matrix_hash', 'line')},
+            'quote': {key: quote[key] for key in ('source_sha256', 'bookmaker', 'quoted_at', 'source_url') if key in quote},
+        },
+        'baseline': baseline,
+        'kernel_hash': kernel_hash if kernel_hash == payload.get('kernel_matrix_sha256') else None,
+        'kernel_top3': kernel_top3 if kernel_top3 == payload.get('kernel_top3') else None,
+    }, 'AVAILABLE', None
+
+
+def _arm(status, reason=None, picks=None):
+    return {'status': status, 'reason': reason, 'picks': picks, 'metrics': {}}
+
+
+def _bound_picks(name, picks, baseline, context):
+    matrix_hash = context['anchors']['matrix_hash']
+    if name == BASELINE_ARM:
+        return picks == baseline
+    if name == 'B_c2b_primary':
+        return (
+            picks['matrix_sha256'] == context['kernel_hash']
+            and picks['top3'] == context['kernel_top3']
+            and baseline['top3'][1:] == [score for score in picks['top3'] if score != baseline['primary']][:2]
+            and all(picks[key] == baseline[key] for key in ('wdl', 'total_direction'))
+        )
+    return (
+        picks['matrix_sha256'] == matrix_hash
+        and picks['top3'] == top_three_scores(context['matrix'])
+        and all(picks[key] == baseline[key] for key in ('primary', 'wdl', 'total_direction'))
+    )
+
+
+def _feature_binding_reason(name, data, context):
+    try:
+        validate_candidate_feature_matrix(data)
+    except ValueError as exc:
+        return _reason(str(exc), 'CANDIDATE_FEATURE_MATRIX_MISMATCH')
+    evidence = _object(data.get('evidence'))
+    if name == 'C_Elo':
+        valid = validate_frozen_elo_evidence(context['fixture'], evidence)
+    else:
+        if 'market_features' not in context:
+            context['market_features'] = market_features(context['fixture'])
+        market = context['market_features'][_MARKET_FEATURES[name]]
+        valid = (
+            market['status'] == 'AVAILABLE'
+            and evidence.get('quotes') == market['quotes']
+            and evidence.get('source') == market['evidence']
+        )
+    return None if valid else 'CANDIDATE_FEATURE_EVIDENCE_MISMATCH'
+
+
+def _read_arm(name, context, baseline):
+    if name not in context['arms']:
+        return _arm('MISSING', 'MISSING_FROZEN_ARM')
+    data = _object(context['arms'][name])
+    picks = {key: data.get(key) for key in _PICK_FIELDS}
+    status = data.get('status')
+    if status == 'UNAVAILABLE':
+        if (any(picks[key] is not None for key in ('primary', 'wdl', 'total_direction', 'matrix_sha256'))
+                or picks['top3'] not in (None, [])):
+            return _arm('INVALID', 'INVALID_FROZEN_ARM')
+        return _arm(status, _reason(data.get('reason'), 'FROZEN_ARM_UNAVAILABLE'))
+    if (status not in ('AVAILABLE', 'FALLBACK')
+            or not valid_top3(picks['top3'], primary=picks['primary'], matrix_shape=context['matrix'].shape)
+            or picks['wdl'] not in _WDL or picks['total_direction'] not in _DIRECTIONS
+            or type(picks['line']) not in (int, float) or picks['line'] != baseline['line']
+            or not _matches(_SHA256, picks['matrix_sha256'])):
+        return _arm('INVALID', 'INVALID_FROZEN_ARM')
+
+    if status == 'FALLBACK':
+        if name == BASELINE_ARM or data.get('fallback_arm') != BASELINE_ARM or picks != baseline:
+            return _arm('INVALID', 'CANDIDATE_FALLBACK_MISMATCH')
+    elif data.get('fallback_arm') is not None:
+        return _arm('INVALID', 'CANDIDATE_ARM_BINDING_MISMATCH')
+    elif name in _MARKET_FEATURES or name == 'C_Elo':
+        if reason := _feature_binding_reason(name, data, context):
+            return _arm('INVALID', reason)
+    elif not _bound_picks(name, picks, baseline, context):
+        return _arm('INVALID', 'CANDIDATE_ARM_BINDING_MISMATCH')
+    direction_hash = baseline['matrix_sha256'] if name == 'B_c2b_primary' else picks['matrix_sha256']
+    if data.get('direction_matrix_sha256') != direction_hash:
+        return _arm('INVALID', 'CANDIDATE_ARM_BINDING_MISMATCH')
+    return _arm(status, _reason(data.get('reason'), 'FROZEN_ARM_FALLBACK') if status == 'FALLBACK' else None, picks)
+
+
+def _read_result(row):
+    row = row or {}
+    qualification = _dimension(row, 'R').get('status')
+    result = {'state': 'PENDING', 'status': row.get('result_status', 'UNSETTLED'),
+              'actual_score': None, 'actual_wdl': None, 'actual_total_goals': None}
+    if qualification not in ('FAIL', 'PASS'):
+        return result
+    result['state'] = 'REJECTED'
+    score, wdl, goals = (row.get(key) for key in ('actual_score', 'actual_wdl', 'actual_total_goals'))
+    if qualification != 'PASS' or row.get('settled') is not True or not isinstance(score, str) or type(goals) is not int:
+        return result
+    try:
+        home, away = parse_score(score)
+    except ValueError:
+        return result
+    expected_wdl = 'home' if home > away else 'away' if home < away else 'draw'
+    if goals == home + away and wdl == expected_wdl:
+        result.update(state='SETTLED', actual_score=score, actual_wdl=wdl, actual_total_goals=goals)
+    return result
+
+
+def _settle_metrics(baseline, candidate, result, settle):
+    actual_score, actual_wdl, goals = (result[key] for key in ('actual_score', 'actual_wdl', 'actual_total_goals'))
+    hits = {
+        'top1': (baseline['primary'] == actual_score, candidate['primary'] == actual_score),
+        'top3': (actual_score in baseline['top3'], actual_score in candidate['top3']),
+        'wdl': (baseline['wdl'] == actual_wdl, candidate['wdl'] == actual_wdl),
+    }
+    metrics = {key: {'baseline_hit': a_hit, 'candidate_hit': arm_hit}
+               for key, (a_hit, arm_hit) in hits.items()}
+    a_total, arm_total = (settle(goals, baseline['line'], picks['total_direction']) for picks in (baseline, candidate))
+    metrics['asian_total'] = {
+        'baseline_outcome': a_total,
+        'candidate_outcome': arm_total,
+        'baseline_hit': None if a_total == 'push' else a_total == 'win',
+        'candidate_hit': None if arm_total == 'push' else arm_total == 'win',
+    }
+    return metrics
+
+
+def _review_match(match_id, row, batch_row, records, bound_total_matches, settle):
+    row_fields = row or {}
+    record = records.get(row_fields.get('record_sha256'), {})
+    result = _read_result(row if row is not None else batch_row)
+    verified = _record_matches(row_fields, record)
+    alerts = _object(_object(record.get('payload')).get('match_alerts'))
+    high_scoring = _object(alerts.get('high_scoring_alert'))
+    level = high_scoring.get('level')
+    hs_level = (
+        level if verified and alerts.get('status') == high_scoring.get('status') == 'AVAILABLE'
+        and isinstance(level, str) and level in _HS_LEVELS else 'unknown'
+    )
+    context, status, reason = _read_envelope(row, record, bound_total_matches)
+    arms = {}
+    if context is not None:
+        baseline = context['baseline']
+        arms[BASELINE_ARM] = _read_arm(BASELINE_ARM, context, baseline)
+        if arms[BASELINE_ARM]['status'] != 'AVAILABLE':
+            status, reason = 'INVALID', 'CANDIDATE_BASELINE_BINDING_MISMATCH'
+        else:
+            arms.update((name, _read_arm(name, context, baseline)) for name in ARM_IDS if name != BASELINE_ARM)
+            if context['anchors']['forward_pairable'] and result['state'] == 'SETTLED':
+                for arm in arms.values():
+                    if arm['status'] == 'AVAILABLE':
+                        arm['metrics'] = _settle_metrics(baseline, arm['picks'], result, settle)
+    return {
+        'match_id': match_id,
+        'freeze_id': row_fields.get('freeze_id'),
+        'record_sha256': row_fields.get('record_sha256'),
+        'revision': row_fields.get('revision'),
+        'model_status': row_fields.get('status', 'MISSING'),
+        'qualified_model': verified and row_fields.get('status') == 'AVAILABLE'
+        and _dimension(row_fields, 'Q').get('status') == 'PASS',
+        'forward_pairable': status == 'AVAILABLE' and context['anchors']['forward_pairable'],
+        'high_scoring_alert_level': hs_level,
+        'status': status,
+        'reason': reason,
+        'anchors': context['anchors'] if status == 'AVAILABLE' else None,
+        'result': result,
+        'arms': arms if status == 'AVAILABLE' else {name: _arm(status, reason) for name in ARM_IDS},
+    }
+
+
+def _wilson(hits, count):
+    if not count:
+        return None
+    rate = hits / count
+    squared = _Z_95 ** 2
+    scale = 1 + squared / count
+    center = (rate + squared / (2 * count)) / scale
+    half = _Z_95 * sqrt(rate * (1 - rate) / count + squared / (4 * count ** 2)) / scale
+    return [round(max(0, center - half), 6), round(min(1, center + half), 6)]
+
+
+def _paired_metric(pairs, metric, cohort_count, batch_count, rate):
+    paired = [pair for pair in pairs if pair['baseline_hit'] is not None and pair['candidate_hit'] is not None]
+    count = len(paired)
+    baseline_hits = sum(pair['baseline_hit'] for pair in paired)
+    candidate_hits = sum(pair['candidate_hit'] for pair in paired)
+    gained_count = sum(pair['candidate_hit'] and not pair['baseline_hit'] for pair in paired)
+    lost_count = sum(pair['baseline_hit'] and not pair['candidate_hit'] for pair in paired)
+    stats = {
+        'paired_count': count,
+        'cohort_coverage': rate(count, cohort_count),
+        'batch_coverage': rate(count, batch_count),
+        'baseline_hits': baseline_hits,
+        'baseline_rate': rate(baseline_hits, count),
+        'baseline_wilson_95': _wilson(baseline_hits, count),
+        'candidate_hits': candidate_hits,
+        'candidate_rate': rate(candidate_hits, count),
+        'candidate_wilson_95': _wilson(candidate_hits, count),
+        'gained_count': gained_count,
+        'lost_count': lost_count,
+        'net_gain': gained_count - lost_count if count else None,
+        'rate_delta': rate(gained_count - lost_count, count),
+    }
+    if metric == 'asian_total':
+        stats['quote_settled_count'] = len(pairs)
+        stats['push_count'] = len(pairs) - count
+        for side in ('baseline', 'candidate'):
+            outcomes = Counter(pair[f'{side}_outcome'] for pair in pairs)
+            stats[f'{side}_outcomes'] = {key: outcomes[key] for key in _OUTCOMES}
+    return stats
+
+
+def _arm_summary(matches, name, batch_count, rate):
+    arms = [match['arms'][name] for match in matches]
+    statuses = Counter(arm['status'] for arm in arms)
+    results = Counter((arm['status'], match['result']['state']) for arm, match in zip(arms, matches))
+    forward_count = sum(match['forward_pairable'] and arm['status'] == 'AVAILABLE' for arm, match in zip(arms, matches))
+    return {
+        **{f'{key.lower()}_count': statuses[key] for key in _STATUSES},
+        'available_cohort_coverage': rate(statuses['AVAILABLE'], len(matches)),
+        'available_batch_coverage': rate(statuses['AVAILABLE'], batch_count),
+        'forward_pairable_count': forward_count,
+        'source_blocked_count': statuses['AVAILABLE'] - forward_count,
+        'settled_count': results['AVAILABLE', 'SETTLED'],
+        'pending_count': results['AVAILABLE', 'PENDING'],
+        'rejected_result_count': results['AVAILABLE', 'REJECTED'],
+        'fallback_settled_count': results['FALLBACK', 'SETTLED'],
+        'fallback_pending_count': results['FALLBACK', 'PENDING'],
+        'fallback_rejected_result_count': results['FALLBACK', 'REJECTED'],
+        'reason_counts': dict(sorted(Counter(arm['reason'] for arm in arms if arm['reason']).items())),
+        'metrics': {
+            metric: _paired_metric([arm['metrics'][metric] for arm in arms if metric in arm['metrics']],
+                                   metric, len(matches), batch_count, rate)
+            for metric in _METRICS
+        },
+    }
+
+
+def _cohort_summary(matches, batch_count, rate):
+    results = Counter(match['result']['state'] for match in matches)
+    return {
+        'match_count': len(matches),
+        'batch_coverage': rate(len(matches), batch_count),
+        'qualified_model_count': sum(match['qualified_model'] for match in matches),
+        'bound_candidate_count': sum(match['status'] == 'AVAILABLE' for match in matches),
+        'forward_pairable_count': sum(match['forward_pairable'] for match in matches),
+        'missing_model_count': sum(match['model_status'] == 'MISSING' for match in matches),
+        'abstain_count': sum(match['model_status'] == 'ABSTAIN' for match in matches),
+        'settled_count': results['SETTLED'],
+        'pending_count': results['PENDING'],
+        'rejected_result_count': results['REJECTED'],
+        'arms': {name: _arm_summary(matches, name, batch_count, rate) for name in ARM_IDS},
+    }
+
+
+def review_candidate_arms(model_rows, records, *, batch_rows=None):
+    """Use the formal model ledger's revision choice and preexisting result certification."""
+    from .freeze_archive_review import _bound_total_matches, _safe_rate, settle_asian_total
+
+    model_by_id = {row['match_id']: row for row in model_rows}
+    population = dict.fromkeys(model_by_id) if batch_rows is None else batch_rows
+    matches = [_review_match(mid, model_by_id.get(mid), population[mid], records, _bound_total_matches, settle_asian_total)
+               for mid in sorted(population)]
+    groups = {key: [] for key in _COHORTS}
+    groups['full_batch'] = matches
+    for match in matches:
+        groups[_HS_LEVELS.get(match['high_scoring_alert_level'], 'unknown')].append(match)
+    return {
+        'version': VERSION,
+        'baseline_arm': BASELINE_ARM,
+        'batch_count': len(matches),
+        'confidence_interval': {'method': 'Wilson', 'level': 0.95},
+        'cohorts': {key: _cohort_summary(group, len(matches), _safe_rate) for key, group in groups.items()},
+        'matches': matches,
+    }
+
+
+def _markdown_rate(stats, field, fmt_pct):
+    count = stats['paired_count']
+    interval = stats[f'{field}_wilson_95']
+    ci_text = '' if interval is None else f" [{fmt_pct(interval[0])}–{fmt_pct(interval[1])}]"
+    return f"{stats[f'{field}_hits']}/{count}（{fmt_pct(stats[f'{field}_rate'])}）{ci_text}"
+
+
+def candidate_arms_markdown(section, fmt_pct):
+    """Render batch coverage and same-match rates for genuinely available arms."""
+    if not section['batch_count']:
+        return []
+    cohorts = section['cohorts']
+    lines = [
+        '',
+        '### 首次模型冻结候选臂同场复盘',
+        '',
+        '同场对照取首次通过赛前冻结及报价核验的 Sharp 模型，使用同一份认证的 90 分钟赛果。'
+        '命中率和 Wilson 95% 区间使用来源版本核验通过的原生可用臂。'
+        '实盘大小球全赢率以配对的非走盘场次为分母，半赢保留在分母内。',
+        '',
+        '| 分组 | 场次 / 已结算 / 待结算 / 赛果未通过 | 首次合格模型 / 已绑定候选 / 前向可配对 | 缺模型 / 模型弃权 |',
+        '| --- | --- | --- | --- |',
+    ]
+    for key, label in _COHORTS.items():
+        stats = cohorts[key]
+        lines.append(
+            f"| {label} | {stats['match_count']} / {stats['settled_count']} / {stats['pending_count']} "
+            f"/ {stats['rejected_result_count']} | {stats['qualified_model_count']} / {stats['bound_candidate_count']} "
+            f"/ {stats['forward_pairable_count']} | {stats['missing_model_count']} / {stats['abstain_count']} |"
+        )
+    groups = [key for key in ('full_batch', 'low_mid') if cohorts[key]['match_count']]
+    lines.extend([
+        '',
+        '| 分组 | 冻结臂 | 可用 / 回退 / 不可用 / 缺失 / 无效 | 可用中已结算 / 待结算 / 赛果未通过 | 回退中已结算 / 待结算 / 赛果未通过 |',
+        '| --- | --- | --- | --- | --- |',
+    ])
+    for key in groups:
+        for name, arm in cohorts[key]['arms'].items():
+            status_counts = ' / '.join(str(arm[f'{status.lower()}_count']) for status in _STATUSES)
+            lines.append(
+                f"| {_COHORTS[key]} | `{name}` | {status_counts} | {arm['settled_count']} / {arm['pending_count']} "
+                f"/ {arm['rejected_result_count']} | {arm['fallback_settled_count']} / {arm['fallback_pending_count']} "
+                f"/ {arm['fallback_rejected_result_count']} |"
+            )
+    if not any(arm['metrics']['top1']['paired_count'] for arm in cohorts['full_batch']['arms'].values()):
+        return [*lines, '', '候选同场结算证据待累积。']
+    lines.extend([
+        '',
+        '| 分组 | 冻结臂 | 指标 | 配对覆盖（分组 / 全批） | A 命中与区间 | 候选命中与区间 | 改对 / 改错 / 净增 |',
+        '| --- | --- | --- | --- | --- | --- | --- |',
+    ])
+    for key in groups:
+        group = cohorts[key]
+        for name, arm in group['arms'].items():
+            metrics = _METRICS if key == 'full_batch' else ('top1', 'top3')
+            for metric in metrics:
+                stats = arm['metrics'][metric]
+                count = stats['paired_count']
+                cohort_coverage, batch_coverage = (fmt_pct(stats[f'{scope}_coverage']) for scope in ('cohort', 'batch'))
+                coverage = f"{count}/{group['match_count']}（{cohort_coverage}） / {count}/{section['batch_count']}（{batch_coverage}）"
+                if metric == 'asian_total' and stats['push_count']:
+                    coverage += f"（走盘 {stats['push_count']}）"
+                net = '待累积' if stats['net_gain'] is None else f"{stats['net_gain']:+d}"
+                lines.append(
+                    f"| {_COHORTS[key]} | `{name}` | {_METRICS[metric]} | {coverage} "
+                    f"| {_markdown_rate(stats, 'baseline', fmt_pct)} | {_markdown_rate(stats, 'candidate', fmt_pct)} "
+                    f"| {stats['gained_count']} / {stats['lost_count']} / {net} |"
+                )
+    lines.extend([
+        '',
+        '| 全批实盘配对 | 有效结算 / 非走盘 | A（全赢 / 半赢 / 走盘 / 半输 / 全输） | 候选（同序） |',
+        '| --- | --- | --- | --- |',
+    ])
+    for name, arm in cohorts['full_batch']['arms'].items():
+        totals = arm['metrics']['asian_total']
+        base, candidate = (
+            ' / '.join(str(totals[f'{side}_outcomes'][outcome]) for outcome in _OUTCOMES)
+            for side in ('baseline', 'candidate')
+        )
+        lines.append(f"| `{name}` | {totals['quote_settled_count']} / {totals['paired_count']} | {base} | {candidate} |")
+    return lines

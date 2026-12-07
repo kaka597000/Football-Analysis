@@ -32,6 +32,8 @@ def main():
     p.add_argument('fixture', nargs='?')
     p.add_argument('--out', required=True)
     p.add_argument('--freeze-root', default='/workspace/WCPP/forecasts/issued-analyses')
+    p.add_argument('--candidate-data-root', type=Path,
+                   help='Read optional shadow market and Elo receipts from this local data archive at the fixture cutoff')
     p.add_argument('--stage', choices=['prematch', 'live'], default='prematch')
     p.add_argument(
         '--resume-publication',
@@ -50,6 +52,14 @@ def main():
     fixture = json.loads(Path(a.fixture).read_text(encoding='utf-8'))
     if Path(a.out).exists():
         raise FileExistsError(a.out)
+    if a.candidate_data_root is not None:
+        if not a.candidate_data_root.is_dir():
+            p.error('--candidate-data-root must be a local directory')
+        try:
+            from runtime.research.candidate_archive_inputs import prepare_candidate_fixture
+        except ModuleNotFoundError:
+            from research.candidate_archive_inputs import prepare_candidate_fixture
+        fixture = prepare_candidate_fixture(fixture, a.candidate_data_root)
     output = run(fixture)
     publish(output, fixture, out=a.out, freeze_root=a.freeze_root, stage=a.stage)
     print(a.out)
