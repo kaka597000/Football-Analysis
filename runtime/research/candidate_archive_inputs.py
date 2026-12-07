@@ -1,5 +1,6 @@
 """Read retained market runs and attach admissible research evidence to a fixture copy."""
 from collections import Counter, defaultdict
+from copy import deepcopy
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -11,7 +12,7 @@ from urllib.parse import urlsplit
 try:
     from runtime.automation.market_identity import scheduled_competition
     from runtime.automation.market_snapshot import SCOPES, scheduled_targets, team_identity
-    from runtime.research.candidate_market_features import (
+    from runtime.research.candidate_market_contract import (
         ODDS_HOST, native_odds_request, require_eligible_source_status, source_receipt_matches,
     )
     from runtime.quote_contract import (
@@ -21,7 +22,7 @@ try:
 except ModuleNotFoundError:
     from automation.market_identity import scheduled_competition
     from automation.market_snapshot import SCOPES, scheduled_targets, team_identity
-    from research.candidate_market_features import (
+    from research.candidate_market_contract import (
         ODDS_HOST, native_odds_request, require_eligible_source_status, source_receipt_matches,
     )
     from quote_contract import (
@@ -133,17 +134,17 @@ class MarketAttempt:
     status: str
     observed: tuple = ()
     capture: dict | None = None
+    schedule_captured_at: datetime | None = None
 
     @property
     def signature(self):
-        return (self.source, self.url, self.requested_at, self.captured_at, self.status,
+        return (self.source, self.url, self.requested_at, self.captured_at, self.status, self.schedule_captured_at,
                 _capture_key(self.capture) if self.capture else None)
 
     @property
     def available_at(self):
         captured = _time(self.captured_at)
-        identity = (self.capture or {}).get('identity_evidence', {})
-        return max(captured, _time(identity.get('captured_at')) or captured) if captured else None
+        return max(captured, self.schedule_captured_at or captured) if captured else None
 
 
 @dataclass
@@ -388,7 +389,7 @@ def _league_result(run, index, channel, odds, identity):
             observed = _market_keys(matched[0])
         index.add(match_id, MarketAttempt('league_odds', url, odds.get('requested_at'),
                                          (capture or odds).get('captured_at', odds.get('query_time')),
-                                         markets, status, observed, capture))
+                                         markets, status, observed, capture, schedule_captured_at=board_capture))
 
 
 def _league_run(run, index):
@@ -509,10 +510,7 @@ def supplement_fixture(fixture, native_index, *, as_of=None, sources=None):
         # An attached copy with the same bytes and nominal clock can have invalid timing metadata.
         if capture in captures:
             continue
-        portable = dict(capture)
-        if 'identity_evidence' in portable:
-            portable['identity_evidence'] = dict(portable['identity_evidence'])
-        captures.append(portable)
+        captures.append(deepcopy(capture))
     if captures:
         result['candidate_market_captures'] = captures
     return result

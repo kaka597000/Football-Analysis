@@ -2,6 +2,8 @@ import copy
 import hashlib
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -119,6 +121,24 @@ class CandidateFeatureCoverageTests(unittest.TestCase):
         self.assertEqual(count, 3)
         self.assertEqual(result['cohorts']['native_event_targets']['denominator'], 4)
         self.assertEqual(json.loads(path.read_text())['fixtures'][-1], fixtures[0])
+
+    def test_archive_reader_uses_the_receipt_contract_without_model_dependencies(self):
+        native = target(fixture(1))
+        run = self.root / TEAM_RUNS / 'portable-receipt'
+        write_json(run / 'targets.json', [native])
+        write_json(run / 'requests.json', [native_event_receipt(run, native)])
+        script = """
+import sys
+from runtime.research.candidate_archive_inputs import load_native_market_index
+
+receipt, = load_native_market_index(sys.argv[1]).attempts['espn:1'].values()
+assert receipt.status == 'VERIFIED'
+assert 'numpy' not in sys.modules
+"""
+        completed = subprocess.run([sys.executable, '-E', '-S', '-B', '-c', script, str(self.root)],
+                                   cwd=Path(__file__).resolve().parents[2], text=True, capture_output=True,
+                                   timeout=30)
+        self.assertEqual(completed.returncode, 0, completed.stderr)
 
     def test_preparation_preserves_original_fields_and_retains_distinct_receipt_clocks(self):
         original = dict(fixture(1), elo_history=[], custom=['keep', {'identity': 'verbatim'}])
@@ -310,6 +330,8 @@ class CandidateFeatureCoverageTests(unittest.TestCase):
                 ('equal_time_and_source_aliases', {'query_time': '2026-12-08T02:40+08:00',
                                                   'source_sha256': sha, 'source_url': url}, True),
                 ('bound_nested_receipt', {'capture_receipt': dict(inner, **open_status)}, True),
+                ('optional_identity_null', {'identity_evidence': None}, True),
+                ('optional_identity_future', {'identity_evidence': {'captured_at': KICKOFF}}, True),
                 ('quoted_at_equals_capture', {'quoted_at': CAPTURED}, False),
                 ('origin_after_cutoff', {'origin_cutoff_at': CAPTURED, 'origin_created_at': CAPTURED,
                                          'origin_channel_created_at': KICKOFF}, False),

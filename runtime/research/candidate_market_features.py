@@ -9,29 +9,33 @@ import math
 from pathlib import Path
 import re
 import sys
-from urllib.parse import parse_qsl, urlsplit
+from urllib.parse import urlsplit
 
 if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 try:
     from runtime.quote_contract import (
-        CAPTURE_CLOCK_FIELDS, COMPETITION_TO_ODDS_SPORT_KEY, SENSITIVE,
+        CAPTURE_CLOCK_FIELDS, COMPETITION_TO_ODDS_SPORT_KEY,
         _resolve_espn_board_sides, aware, canonical_bookmaker, has_proxy_time_metadata,
         normalize_host, public_url, retained_capture_time, safe_content, verify_raw_event_binding,
+    )
+    from runtime.research.candidate_market_contract import (
+        ODDS_HOST, native_odds_request, require_eligible_source_status, source_receipt_matches,
     )
     from runtime.sharp_consensus_kernel import MAXIMUM_QUOTE_AGE
 except ModuleNotFoundError:
     from quote_contract import (
-        CAPTURE_CLOCK_FIELDS, COMPETITION_TO_ODDS_SPORT_KEY, SENSITIVE,
+        CAPTURE_CLOCK_FIELDS, COMPETITION_TO_ODDS_SPORT_KEY,
         _resolve_espn_board_sides, aware, canonical_bookmaker, has_proxy_time_metadata,
         normalize_host, public_url, retained_capture_time, safe_content, verify_raw_event_binding,
+    )
+    from research.candidate_market_contract import (
+        ODDS_HOST, native_odds_request, require_eligible_source_status, source_receipt_matches,
     )
     from sharp_consensus_kernel import MAXIMUM_QUOTE_AGE
 
 
-ODDS_HOST = 'api.the-odds-api.com'
-_ENDPOINT = re.compile(r'/v4/sports/(?P<sport>soccer_[a-z0-9_]+)/(?:events/(?P<event>[A-Za-z0-9_-]+)/)?odds/?')
 _SHA256 = re.compile(r'[a-f0-9]{64}')
 _TEAM_TOTAL_KEYS = {'team_totals', 'alternate_team_totals'}
 _SPREAD_KEYS = {'spreads', 'alternate_spreads'}
@@ -120,24 +124,6 @@ def _raw_response(proof, sha, loaded):
     return response
 
 
-def native_odds_request(url):
-    """Read the endpoint and requested markets from a native decimal odds URL."""
-    public_url(url)
-    parsed = urlsplit(url)
-    endpoint = _ENDPOINT.fullmatch(parsed.path)
-    if normalize_host(url) != ODDS_HOST or parsed.port not in (None, 443) or not endpoint:
-        raise ValueError('native soccer odds endpoint required')
-    query = defaultdict(list)
-    for key, value in parse_qsl(parsed.query, keep_blank_values=True):
-        if key.casefold() in SENSITIVE:
-            raise ValueError('credential in source URL')
-        query[key.casefold()].append(value)
-    if query.get('oddsformat', ['decimal']) != ['decimal'] or len(query.get('markets', ())) > 1:
-        raise ValueError('ambiguous decimal odds request')
-    markets = query.get('markets')
-    return endpoint, set(filter(None, markets[0].split(','))) if markets else None
-
-
 def _sources(fixture, retained):
     captures = fixture.get('candidate_market_captures', [])
     if isinstance(captures, list):
@@ -160,14 +146,6 @@ def _sources(fixture, retained):
             yield (dict(proof, sha256=sha) if proof.get('sha256', sha) == sha else None), False
 
 
-def require_eligible_source_status(item):
-    """Apply the same status contract to a response, its receipt and its quoted markets."""
-    if (any(item.get(flag) not in (None, False) for flag in ('in_play', 'live', 'stale', 'suspended'))
-            or item.get('status') not in (None, 'OK', 'open') or item.get('http_status', 200) != 200
-            or item.get('tls_verification_disabled')):
-        raise ValueError('capture or market status is ineligible')
-
-
 def _check_source_claims(item, fixture, capture, sport):
     claims = {
         'match_id': fixture['match_id'], 'provider_match_id': capture.event_id,
@@ -177,13 +155,6 @@ def _check_source_claims(item, fixture, capture, sport):
     if any(key in item and item[key] != value for key, value in claims.items()):
         raise ValueError('source identity or period conflict')
     require_eligible_source_status(item)
-
-
-def source_receipt_matches(proof, sha, url):
-    """Check declared source aliases and the clock basis without replacing any claim."""
-    return (isinstance(proof, dict) and not has_proxy_time_metadata(proof)
-            and all(proof.get(key, sha) == sha for key in ('sha256', 'source_sha256'))
-            and all(proof.get(key, url) == url for key in ('url', 'source_url')))
 
 
 def _capture_proof(fixture, item, reference, retained, capture, sport, cutoff, loaded):
