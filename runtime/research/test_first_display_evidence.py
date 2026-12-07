@@ -15,7 +15,8 @@ from research.analysis_freeze import aware, digest
 from research.chat_display_readback import prepare
 from research.display_delivery import SCHEMA as AUTHORED_SCHEMA, display_slot
 from research.first_display_evidence import (
-    BEIJING, SCHEMA, load_display_receipts, resolve_first_display, resolve_selection_display, selection_display_slot,
+    BEIJING, SCHEMA, DisplayReceiptResolver, load_display_receipts, resolve_first_display, resolve_selection_display,
+    selection_display_slot,
 )
 
 
@@ -255,11 +256,15 @@ class FirstDisplayEvidenceTests(unittest.TestCase):
 
     def test_one_service_message_cannot_have_conflicting_original_bodies(self):
         other = make_display_freeze(match_id='espn:eng.1:456')
-        bundle = make_display_receipts(self.second, message_id='shared-service-message')
-        bundle['receipts'].extend(make_display_receipts(other, message_id='shared-service-message')['receipts'])
+        original = dict(message_id='shared-service-message', sent_at='2026-01-21T18:06:00+08:00')
+        bundle = make_display_receipts(self.second, **original)
+        bundle['receipts'].extend(make_display_receipts(other, **original)['receipts'])
         result = resolve_first_display([self.second, other], bundle, as_of='2026-01-22T00:00:00+08:00')
         self.assertEqual({mid: row['dimension']['status'] for mid, row in result.items()},
                          {self.mid: 'FAIL', other['match_id']: 'FAIL'})
+        filtered = self.review(bundle, records=[self.second])
+        self.assertEqual(filtered['dimension'], result[self.mid]['dimension'])
+        self.assertEqual(filtered['dimension']['reasons'], ['CONFLICTING_FIRST_DISPLAY_RECEIPTS'])
 
     def test_one_service_message_can_prove_two_original_fixture_blocks(self):
         other = make_display_freeze(match_id='espn:eng.1:456')
@@ -291,6 +296,80 @@ class FirstDisplayEvidenceTests(unittest.TestCase):
     def selection_review(self, bundle, selection, rank=1):
         return resolve_selection_display([self.first, {'record': self.second}], bundle, selection=selection,
                                          rank=rank, match_id=self.mid, as_of='2026-01-22T00:00:00+08:00')
+
+    def test_ordinary_and_selection_receipts_agree_on_the_original_message(self):
+        selection = _selection_freeze('night/1', self.second)
+        sent = aware('2026-01-21T18:06:00+08:00')
+        original = dict(message_id='shared-service-message', sent_at=sent)
+        selected = make_selection_display_receipts(self.second, selection, 1, **original)
+        selected_entry = selected['selection_receipts'][0]
+        body = selected_entry['message_readback']['raw']['message']['content']['text']
+        cases = (
+            ('distinct ID', dict(original, message_id='distinct-service-message'), 'PASS'),
+            ('same original', dict(original, body=body, sent_at=sent.astimezone(timezone.utc)), 'PASS'),
+            ('different body', original, 'FAIL'),
+            ('different time', dict(original, body=body, sent_at=sent + timedelta(seconds=1)), 'FAIL'),
+            ('different author', dict(original, body=body), 'FAIL'),
+        )
+        for label, options, expected in cases:
+            with self.subTest(label=label):
+                bundle = make_display_receipts(self.second, **options)
+                bundle['selection_receipts'] = deepcopy(selected['selection_receipts'])
+                if label == 'different author':
+                    entry = bundle['receipts'][0]
+                    alternate_author = 'another-authorized-author'
+                    first, readback = entry['first_delivery'], entry['message_readback']
+                    first['raw']['author_id'] = readback['raw']['message']['author_id'] = alternate_author
+                    first['sha256'], readback['sha256'] = digest(first['raw']), digest(readback['raw'])
+                    bundle['authorized_destinations'].append(dict(bundle['authorized_destinations'][0],
+                                                                  author_id=alternate_author))
+                resolver = DisplayReceiptResolver([self.second], bundle, as_of='2026-01-22T00:00:00+08:00')
+                ordinary = resolve_first_display([], resolver, match_ids=[self.mid])[self.mid]
+                selected_seat = resolve_selection_display([], resolver, selection=selection, rank=1, match_id=self.mid)
+                for claim in (ordinary, selected_seat):
+                    self.assertEqual(claim['dimension']['status'], expected)
+                    if expected == 'FAIL':
+                        self.assertEqual(claim['dimension']['reasons'], ['CONFLICTING_FIRST_DISPLAY_RECEIPTS'])
+                        self.assertIsNone(claim['record_sha256'])
+                        self.assertIsNone(claim['picks']['primary'])
+
+    def test_hidden_selection_receipts_expose_conflicts_when_each_original_is_available(self):
+        other = make_display_freeze(match_id='espn:eng.1:456')
+        selection = _selection_freeze('night/1', self.second)
+        hidden = _selection_freeze('night/2', self.second, other)
+        original = dict(message_id='shared-service-message', sent_at='2026-01-21T18:06:00+08:00')
+        bundle = make_selection_display_receipts(self.second, selection, 1, **original)
+        competing = make_selection_display_receipts(other, hidden, 2, **original)['selection_receipts'][0]
+        conflict_read = aware('2026-01-22T01:00:00+08:00')
+        for artifact in ('message_readback', 'first_delivery'):
+            with self.subTest(artifact=artifact):
+                hidden_entry = {key: deepcopy(competing[key]) for key in ('match_id', 'selection_binding', artifact)}
+                hidden_entry[artifact]['read_at'] = conflict_read.isoformat()
+                receipts = dict(bundle, selection_receipts=[*bundle['selection_receipts'], hidden_entry])
+                for as_of, status in ((conflict_read - timedelta(microseconds=1), 'PASS'), (conflict_read, 'FAIL')):
+                    claim = resolve_selection_display([self.second], receipts, selection=selection, rank=1,
+                                                      match_id=self.mid, as_of=as_of)
+                    self.assertEqual(claim['dimension']['status'], status)
+
+    def test_unauthorized_or_invalid_original_cannot_implicate_a_valid_message(self):
+        selection = _selection_freeze('night/1', self.second)
+        original = dict(message_id='shared-service-message', sent_at='2026-01-21T18:06:00+08:00')
+        bundle = make_display_receipts(self.second, **original)
+        competing = make_selection_display_receipts(self.second, selection, 1, **original)['selection_receipts'][0]
+        for problem in ('unauthorized', 'bad integrity', 'missing source'):
+            with self.subTest(problem=problem):
+                entry = deepcopy(competing)
+                first, readback = entry['first_delivery'], entry['message_readback']
+                if problem == 'unauthorized':
+                    first['raw']['author_id'] = readback['raw']['message']['author_id'] = 'unauthorized-author'
+                    first['sha256'], readback['sha256'] = digest(first['raw']), digest(readback['raw'])
+                elif problem == 'bad integrity':
+                    first['sha256'] = readback['sha256'] = '0' * 64
+                else:
+                    first['source_id'] = readback['source_id'] = ''
+                receipts = dict(bundle, selection_receipts=[entry])
+                self.assertEqual(self.review(receipts)['dimension']['status'], 'PASS')
+                self.assertEqual(self.selection_review(receipts, selection)['dimension']['status'], 'FAIL')
 
     def test_first_match_display_and_cross_batch_selection_deliveries_are_independent(self):
         other = make_display_freeze(match_id='espn:eng.1:456')

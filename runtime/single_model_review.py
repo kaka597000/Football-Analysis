@@ -30,7 +30,6 @@ for _p in (str(ROOT_DIR), str(RUNTIME_DIR)):
         sys.path.insert(0, _p)
 
 try:
-    from runtime.research import first_display_evidence
     from runtime.research.analysis_freeze import DEFAULT_TRACK, verify
     from runtime.research.freeze_archive_review import (
         ABSTAIN_MARKERS,
@@ -49,7 +48,7 @@ try:
         render_markdown,
         review_console_summary,
     )
-    from runtime.research.first_display_evidence import load_display_receipts, resolve_first_display
+    from runtime.research.first_display_evidence import DisplayReceiptResolver, load_display_receipts
     from runtime.research.score_distribution_audit import (
         resolve_selection_primary, resolve_selection_score_picks, resolve_top3_item_references,
         validate_top3_recommendation_reference, validate_top3_reference_window,
@@ -59,7 +58,6 @@ try:
         reference_identity, selection_batch_id, settle_slot, summarize_batches,
     )
 except ModuleNotFoundError:
-    from research import first_display_evidence
     from research.analysis_freeze import DEFAULT_TRACK, verify
     from research.freeze_archive_review import (
         ABSTAIN_MARKERS,
@@ -78,7 +76,7 @@ except ModuleNotFoundError:
         render_markdown,
         review_console_summary,
     )
-    from research.first_display_evidence import load_display_receipts, resolve_first_display
+    from research.first_display_evidence import DisplayReceiptResolver, load_display_receipts
     from research.score_distribution_audit import (
         resolve_selection_primary, resolve_selection_score_picks, resolve_top3_item_references,
         validate_top3_recommendation_reference, validate_top3_reference_window,
@@ -330,8 +328,12 @@ def _choose_selections(batches, revision_policy):
 
 
 def _slate_match_ids(record):
-    return {p['match_id'] for p in _slate_picks(record) or []
-            if isinstance(p, dict) and isinstance(p.get('match_id'), str) and p['match_id'].strip()}
+    match_ids = set()
+    for pick in (_slate_picks(record) or [])[:PLANNED_SLOTS]:
+        match_id = pick.get('match_id') if isinstance(pick, dict) else None
+        if isinstance(match_id, str) and match_id and match_id == match_id.strip():
+            match_ids.add(match_id)
+    return match_ids
 
 
 def _recorded_slot_error(selection, rank, item, target):
@@ -397,19 +399,25 @@ def _resolve_selection(selection, index):
 
 
 def resolve_top3_eval_records(freeze_root, *, revision_policy='first', include_first_for_fetch=False):
-    """Resolve fixture views for the selected revision and optional first-version result fetching."""
+    """Resolve selection projections or fixture records for the result fetch."""
     index, batches = _top3_inputs(freeze_root)
     chosen, revoked_ids = _choose_selections(batches, revision_policy)
     if include_first_for_fetch and revision_policy == 'latest':
+        first, _ = _choose_selections(batches, 'first')
         chosen_sha = {record['record_sha256'] for record in chosen}
-        for revisions in batches.values():
-            first = revisions[0]
-            explicit_id = 'batch_id' in _selection_payload(first) or 'batch_id' in _selection_fixture(first)
-            complete_slate = len(_slate_picks(first) or []) == PLANNED_SLOTS
-            if (explicit_id or complete_slate) and first['record_sha256'] not in chosen_sha:
-                chosen.append(first)
-    return [view['projection'] for rec in chosen for view in _resolve_selection(rec, index)
-            if view['projection'] is not None], revoked_ids
+        chosen.extend(record for record in first if record['record_sha256'] not in chosen_sha)
+
+    views = [view for record in chosen for view in _resolve_selection(record, index)]
+    if not include_first_for_fetch:
+        return [view['projection'] for view in views if view['projection'] is not None], revoked_ids
+
+    # A failed selection reference can still have an independently archived fixture.
+    targets = [view['model'] for view in views if view['model'] is not None]
+    wanted_ids = {match_id for record in chosen for match_id in _slate_match_ids(record)}
+    missing_ids = wanted_ids.difference(record['match_id'] for record in targets)
+    targets.extend(record for record in index.values()
+                   if record['match_id'] in missing_ids and record['track'] in (DEFAULT_TRACK, 'comprehensive'))
+    return targets, revoked_ids
 
 
 def review_records(records, results, *, stage='prematch', track=DEFAULT_TRACK, batch_formal_kpi_eligible=None):
@@ -465,7 +473,7 @@ def _score_selection_view(selection, view, normalized_results, *, index, display
         rec.get(key) in vetoed_ids for rec in (selection, model, target) for key in ('match_id', 'freeze_id')
     )
     row = _score_record(
-        model, normalized_results, track=DEFAULT_TRACK, picks_payload=payload,
+        model, normalized_results, track='top3-selection', picks_payload=payload,
         batch_formal_kpi_eligible=False if vetoed else None,
         verified_chain=index.get(model['record_sha256']) == model,
         display_dimension=match_display,
@@ -491,7 +499,8 @@ def review_top3_selections(freeze_root, results, *, revision_policy='first', dis
     effective = [(rec, view) for rec in chosen for view in views[rec['record_sha256']] if view['projection'] is not None]
     receipts = load_display_receipts(display_receipts) if isinstance(display_receipts, (str, Path)) else display_receipts
     all_members = {view['model']['match_id'] for group in views.values() for view in group if view['model'] is not None}
-    displays = resolve_first_display(index.values(), receipts, match_ids=sorted(all_members))
+    display_resolver = DisplayReceiptResolver(index.values(), receipts)
+    displays = display_resolver.first_display(match_ids=sorted(all_members))
     manifest_veto = _batch_manifest_vetoes(freeze_root)
     scores = {
         (sha, view['rank']): _score_selection_view(rec, view, normalized, index=index, displays=displays,
@@ -530,12 +539,9 @@ def review_top3_selections(freeze_root, results, *, revision_policy='first', dis
         batch_displays = {}
         for rank, mid in match_ids.items():
             batch_displays[rank] = displays.get(mid)
-            if receipts and receipts.get('selection_receipts'):
-                independent = first_display_evidence.resolve_selection_display(
-                    index.values(), receipts, selection=rec, rank=rank, match_id=mid,
-                )
-                if independent is not None:
-                    batch_displays[rank] = independent
+            independent = display_resolver.selection_display(selection=rec, rank=rank, match_id=mid)
+            if independent is not None:
+                batch_displays[rank] = independent
         match_displays = [displays.get(mid) for mid in match_ids.values()]
         deadline = batch_display_deadline(rec, [*batch_displays.values(), *match_displays])
         slots = []
@@ -552,11 +558,10 @@ def review_top3_selections(freeze_root, results, *, revision_policy='first', dis
         ledger.append(build_batch(rec, slots, batch_id=rec['match_id'], revision_history=history,
                                   delivery_deadline=deadline))
 
-    # The normal model and publication ledgers keep their own per-match versions.
-    # The ordered selection above settles each seat against its exact original reference.
-    model_matches = {view['model']['match_id'] for _, view in effective if view['model'] is not None}
+    # Each formal ledger chooses its own version for each match registered on a first slate.
+    model_matches = {match_id for rec in first for match_id in _slate_match_ids(rec)}
     model_report = evaluate_freezes(freeze_root, normalized, track=DEFAULT_TRACK, revision_policy=revision_policy,
-                                    match_ids=model_matches, display_receipts=receipts)
+                                    match_ids=model_matches, display_receipts=display_resolver)
     report['formal_kpis'] = model_report['formal_kpis']
     report['market_diagnostics'] = model_report['market_diagnostics']
     report['selected_three_batches'] = ledger

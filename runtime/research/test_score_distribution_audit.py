@@ -8,8 +8,8 @@ import unittest
 
 import numpy as np
 from analysis_freeze import save, verify, digest
-from score_distribution_audit import (audit_prediction, attach_pair, comprehensive_audit,
-                                      pair_disagreement)
+from score_distribution_audit import (audit_prediction, attach_pair, comprehensive_audit, pair_disagreement,
+                                      resolve_selection_score_picks, validate_top3_recommendation_reference)
 
 
 def poisson_pair():
@@ -19,6 +19,35 @@ def poisson_pair():
 
 
 class DistributionAuditTests(unittest.TestCase):
+    def test_explicit_first_score_abstention_overrides_every_selection_form(self):
+        model = {'primary': '1-1', 'top3': ['1-1', '2-1', '2-0']}
+        markets = {'wdl': 'home', 'total_line': 2.5, 'total_direction': 'over'}
+        comp = {**markets, 'primary': '2-1', 'displayed_output': {'primary': '观望'},
+                'displayed_top3': ['2-1', '1-1', '2-0']}
+        resolved = {'mode': 'comprehensive', 'target_rec': {'payload': comp}}
+        for fields in ({'primary': '2-1'}, {'displayed_output': {'primary': '2-1'}},
+                       {'primary': '2-1', 'displayed_output': {'primary': None}},
+                       {'primary': 'abstain'}, {}):
+            with self.subTest(selection=fields):
+                pick = {**markets, **fields}
+                validate_top3_recommendation_reference(pick, resolved, require_comprehensive_fields=True)
+                primary, top3, model_picks = resolve_selection_score_picks(pick, model, comprehensive_payload=comp)
+                self.assertIsNone(primary)
+                self.assertEqual(top3, [])
+                self.assertEqual(model_picks['primary'], '1-1')
+
+    def test_reference_checks_preserve_legitimate_comprehensive_primary_and_independent_markets(self):
+        model = {'primary': '1-1'}
+        comp = {'primary': '2-1', 'wdl': 'home', 'total_line': 2.5, 'total_direction': 'over'}
+        resolved = {'mode': 'comprehensive', 'target_rec': {'payload': comp}}
+        validate_top3_recommendation_reference({'displayed_output': {'primary': [2, 1]}}, resolved)
+        self.assertEqual(resolve_selection_score_picks({}, model, comprehensive_payload=comp)[0], '2-1')
+        for pick, key in (({'primary': '1-1'}, 'primary'), ({'displayed_output': {'primary': '1-1'}}, 'primary'),
+                          ({'primary': '观望', 'wdl': 'away'}, 'wdl'), ({'total_line': 1.5}, 'total_line')):
+            with self.subTest(selection=pick):
+                with self.assertRaisesRegex(ValueError, f'referenced comprehensive freeze: {key}'):
+                    validate_top3_recommendation_reference(pick, resolved)
+
     def test_low_mode_is_not_small_total_distribution(self):
         prediction = poisson_pair(); before = copy.deepcopy(prediction)
         audit = audit_prediction(prediction)

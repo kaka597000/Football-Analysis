@@ -431,16 +431,30 @@ def validate_displayed_top3(payload):
         normalize_and_validate_top3(flat_view.get('kernel_top3'), primary=None, context='payload.kernel_top3')
 
 
+def _resolve_referenced_primary(pick, payload, *, label):
+    # A cited abstention also governs seats that copied a flat comparison score.
+    frozen_primary = resolve_authoritative_primary(payload)
+    if frozen_primary is None:
+        return None
+    displayed = pick.get('displayed_output')
+    if displayed is not None and not isinstance(displayed, dict):
+        raise ValueError('displayed_output must be a mapping')
+    source = displayed if displayed is not None and 'primary' in displayed else pick
+    if 'primary' not in source:
+        return frozen_primary
+    if _is_top3_abstain(source['primary']):
+        return None
+    primary = canonical_score(source['primary'], context='TOP3 displayed primary')
+    if primary != frozen_primary:
+        raise ValueError(f'TOP3 recommendation differs from referenced {label} freeze: primary')
+    return primary
+
+
 def resolve_selection_primary(pick, model_payload, *, comprehensive_payload=None):
-    for container in (pick, comprehensive_payload or {}):
-        displayed = container.get('displayed_output')
-        if displayed is not None and not isinstance(displayed, dict):
-            raise ValueError('displayed_output must be a mapping')
-        displayed = displayed or {}
-        if 'primary' in displayed or 'primary' in container:
-            raw = displayed.get('primary', container.get('primary'))
-            return None if _is_top3_abstain(raw) else canonical_score(raw, context='displayed.primary')
-    return resolve_authoritative_primary(model_payload) if comprehensive_payload is None else None
+    """Resolve the cited recommendation while allowing the seat to abstain."""
+    if comprehensive_payload is not None:
+        return _resolve_referenced_primary(pick, comprehensive_payload, label='comprehensive')
+    return _resolve_referenced_primary(pick, model_payload, label='single-model')
 
 
 def resolve_selection_score_picks(pick, model_payload, *, comprehensive_payload=None):
@@ -450,11 +464,13 @@ def resolve_selection_score_picks(pick, model_payload, *, comprehensive_payload=
         validate_displayed_top3(submitted)
     model_picks = resolve_authoritative_score_picks(model_payload)
     primary = resolve_selection_primary(pick, model_payload, comprehensive_payload=comprehensive_payload)
+    if primary is None:
+        return None, [], model_picks
 
     # Model score arrays may fill the primary, but only explicit model display metadata
     # can supply its backups when the selection and comprehensive record are silent.
     model_display = {}
-    if comprehensive_payload is None and primary is not None:
+    if comprehensive_payload is None:
         model_display = {k: model_payload[k] for k in ('displayed_output', 'displayed_top3') if k in model_payload}
     for context, container in (('TOP3 pick', pick), ('comprehensive payload', comp),
                                ('model displayed metadata', model_display)):
@@ -628,22 +644,16 @@ def validate_top3_recommendation_reference(item, resolved, *, require_comprehens
     payload = record['payload']
     if resolved['mode'] == 'single_model':
         fwt = payload.get('full_win_total') or {}
-        fields = {'primary': payload.get('primary'), 'wdl': payload.get('wdl'),
-                  'total_line': fwt.get('line'), 'total_direction': fwt.get('strict_full_win_direction')}
+        fields = {'wdl': payload.get('wdl'), 'total_line': fwt.get('line'),
+                  'total_direction': fwt.get('strict_full_win_direction')}
         label = 'single-model'
     else:
-        fields = {key: payload.get(key) for key in ('primary', 'wdl', 'total_line', 'total_direction')}
+        fields = {key: payload.get(key) for key in ('wdl', 'total_line', 'total_direction')}
         label = 'comprehensive'
+    _resolve_referenced_primary(item, payload, label=label)
     for key, value in fields.items():
         if (key in item or (label == 'comprehensive' and require_comprehensive_fields)) and item.get(key) != value:
             raise ValueError(f'TOP3 recommendation differs from referenced {label} freeze: {key}')
-    displayed = item.get('displayed_output')
-    if isinstance(displayed, dict) and 'primary' in displayed:
-        frozen_primary = resolve_authoritative_primary(payload)
-        display_primary = None if _is_top3_abstain(displayed['primary']) else canonical_score(
-            displayed['primary'], context='TOP3 displayed primary')
-        if frozen_primary != display_primary:
-            raise ValueError(f'TOP3 recommendation differs from referenced {label} freeze: primary')
 
 
 def _research_pair(payload, fixture, cutoff, verify_record):

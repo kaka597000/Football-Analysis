@@ -3,14 +3,18 @@
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
 
 from runtime.test_single_model_review import _ft_result, _make_live_fixture
 from runtime.prediction_service import run as run_prediction
+from runtime.research import analysis_freeze, test_freeze_archive_review as review_fixtures
 from runtime.research.analysis_freeze import DEFAULT_TRACK, digest, save
 from runtime.research.selected_three_ledger import INELIGIBLE, MISSING, PENDING, SETTLED, selected_three_markdown
+from runtime.research.test_first_display_evidence import make_display_receipts, make_selection_display_receipts
 from runtime.single_model_review import resolve_top3_eval_records, review_top3_selections
 
 
@@ -119,6 +123,9 @@ class SelectedThreeLedgerTests(unittest.TestCase):
         latest = review_top3_selections(self.root, results, revision_policy='latest')
         self.assertEqual(latest['selected_three_batches'], first['selected_three_batches'])
         self.assertEqual({row['batch_id'] for row in latest['matches']}, {'batch-b'})
+        self.assertEqual(latest['formal_kpis'], first['formal_kpis'])
+        for formal in first['formal_kpis'].values():
+            self.assertEqual(formal['overall']['total_batch_count'], 3)
         # Fetch can still obtain the immutable first selection while showing a later view.
         for_fetch, _ = resolve_top3_eval_records(self.root, revision_policy='latest', include_first_for_fetch=True)
         self.assertEqual(len(for_fetch), 6)
@@ -127,9 +134,10 @@ class SelectedThreeLedgerTests(unittest.TestCase):
     def test_absent_postponed_and_invalid_references_remain_in_denominator(self):
         _, _, pick, _ = self._issue_model(4)
         _, _, other, result = self._issue_model(5)
+        _, _, unresolved, archived_result = self._issue_model(6)
         sparse = self._issue_selection('sparse', [])
         self._issue_selection('postponed', [pick, other])
-        old = self._issue_selection('historical', [other, pick])
+        old = self._issue_selection('historical', [other, unresolved])
         path = Path(old['path'])
         record = json.loads(path.read_bytes())
         record['payload']['top3'][1]['single_model_reference']['sha256'] = 'a' * 12
@@ -140,7 +148,7 @@ class SelectedThreeLedgerTests(unittest.TestCase):
         prior = json.loads(Path(sparse['path']).read_bytes())
         self.assertEqual(prior['selection_audit']['slots'], [{'rank': i, 'match_id': None, 'reference': None} for i in range(1, 4)])
         postponed = {'match_id': pick['match_id'], 'status': 'STATUS_POSTPONED', 'source': 'https://example.org/scoreboard'}
-        report = review_top3_selections(self.root, [postponed, result])
+        report = review_top3_selections(self.root, [postponed, result, archived_result])
         batches = {batch['batch_id']: batch for batch in report['selected_three_batches']}
         self.assertEqual([slot['status'] for slot in batches['sparse']['slots']], [MISSING, MISSING, MISSING])
         self.assertEqual([slot['status'] for slot in batches['postponed']['slots']], [PENDING, SETTLED, MISSING])
@@ -151,6 +159,80 @@ class SelectedThreeLedgerTests(unittest.TestCase):
         self.assertEqual(summary['metrics']['primary']['evaluated_slots'], 2)
         self.assertIsNone(summary['primary_3_of_3_rate_complete'])
         self.assertEqual(summary['primary_3_of_3_rate_registered'], 0.0)
+        for scope in report['formal_kpis'].values():
+            self.assertEqual({row['match_id'] for row in scope['matches']},
+                             {p['match_id'] for p in (pick, other, unresolved)})
+        self.assertEqual(report['formal_kpis']['model']['overall']['top1_hits'], 2)
+        self.assertEqual(report['formal_kpis']['publication']['overall']['top1_evaluated_count'], 0)
+        fetch_records, _ = resolve_top3_eval_records(self.root, include_first_for_fetch=True)
+        self.assertIn(unresolved['match_id'], {record['match_id'] for record in fetch_records})
+
+    def test_public_cli_formal_roster_survives_withdrawal_and_replacement(self):
+        class PrematchClock(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return datetime(2026, 1, 21, 10, tzinfo=timezone.utc).astimezone(tz)
+
+        batch_id = 'withdrawn-slate'
+        first_ids = [f'espn:1100{rank}' for rank in (1, 2, 3)]
+        replacement_id = 'espn:11004'
+        fixture = {'match_id': batch_id, 'cutoff_at': PrematchClock.now(timezone.utc).isoformat(),
+                   'kickoff_at': (PrematchClock.now(timezone.utc) + timedelta(hours=4)).isoformat()}
+        picks, records = [], []
+        with patch.object(review_fixtures, 'datetime', PrematchClock), patch.object(analysis_freeze, 'datetime', PrematchClock):
+            for rank, match_id in enumerate([*first_ids, replacement_id], 1):
+                original = review_fixtures._make_fixture(match_id, 'ita.1', 'Inter', 'Roma')
+                model = review_fixtures._make_payload()
+                ref = save(model, original, stage='prematch', track=DEFAULT_TRACK, root=self.root)
+                records.append(json.loads(Path(ref['path']).read_bytes()))
+                picks.append(dict(self._pick(original, model, ref), rank=rank))
+            first = save({'batch_id': batch_id, 'top3': picks[:3]}, fixture,
+                         stage='prematch', track='top3-selection', root=self.root)
+            save({'batch_id': batch_id, 'top3': [], 'revoked': True}, fixture,
+                 stage='prematch', track='top3-selection', root=self.root)
+
+        selection = json.loads(Path(first['path']).read_bytes())
+        receipts, selection_receipts = [], []
+        for rank, record in enumerate(records, 1):
+            bundle = make_display_receipts(record, total='大 2.5')
+            receipts.extend(bundle['receipts'])
+            if rank <= 3:
+                delivery = make_selection_display_receipts(record, selection, rank, total='大 2.5')
+                selection_receipts.extend(delivery['selection_receipts'])
+        results, channel, output = (Path(self.directory.name) / name for name in ('results.json', 'channel.json', 'review.json'))
+        results.write_text(json.dumps([_ft_result(mid, 2, 1) for mid in [*first_ids, replacement_id]]), encoding='utf-8')
+        channel.write_text(json.dumps(dict(bundle, receipts=receipts, selection_receipts=selection_receipts)), encoding='utf-8')
+        source = Path(__file__).resolve().parents[2]
+
+        def check_reports(policy, *, current, withdrawn):
+            for entry in (['runtime/single_model_review.py'], ['scripts/archive_and_review.py', 'review']):
+                with self.subTest(entry=entry[0], policy=policy, current=current):
+                    run = subprocess.run([sys.executable, *entry, '--freeze-root', self.root, '--mode', 'top3',
+                                          '--revision-policy', policy, '--results', results, '--display-receipts', channel,
+                                          '--out', output], cwd=source, text=True, capture_output=True)
+                    self.assertEqual(run.returncode, 0, run.stderr)
+                    report = json.loads(output.read_bytes())
+                    self.assertEqual([row['match_id'] for row in report['matches']], current)
+                    self.assertEqual(report['overall']['total_batch_count'], len(current))
+                    self.assertEqual(report['revoked_match_ids'], withdrawn)
+                    for formal in report['formal_kpis'].values():
+                        self.assertEqual([row['match_id'] for row in formal['matches']], first_ids)
+                        stats = formal['overall']
+                        self.assertEqual((stats['total_batch_count'], stats['top1_evaluated_count'], stats['top1_hits']), (3, 3, 3))
+                    summary = report['selected_three_summary']
+                    self.assertEqual((summary['primary_3_of_3_batches'], summary['actual_three_delivered_batches']), (1, 1))
+
+        check_reports('first', current=first_ids, withdrawn=[])
+        check_reports('latest', current=[], withdrawn=first_ids)
+        with patch.object(analysis_freeze, 'datetime', PrematchClock):
+            save({'batch_id': batch_id, 'top3': [*picks[:2], dict(picks[3], rank=3)]}, fixture,
+                 stage='prematch', track='top3-selection', root=self.root)
+        check_reports('latest', current=[*first_ids[:2], replacement_id], withdrawn=first_ids[2:])
+
+        pending = review_top3_selections(self.root, [], revision_policy='latest')
+        for formal in pending['formal_kpis'].values():
+            self.assertEqual([row['match_id'] for row in formal['matches']], first_ids)
+            self.assertEqual(formal['overall']['top1_evaluated_count'], 0)
 
     def test_display_evidence_must_bind_the_version_and_precede_batch_kickoff(self):
         _, _, pick, result = self._issue_model(6)
@@ -164,7 +246,7 @@ class SelectedThreeLedgerTests(unittest.TestCase):
                     'record_sha256': digest_value,
                     'dimension': {'status': 'PASS', 'evidence': {'sent_at': sent_at}, 'reasons': []},
                 }
-                with patch('runtime.single_model_review.resolve_first_display', return_value={pick['match_id']: receipt}):
+                with patch('runtime.single_model_review.DisplayReceiptResolver.first_display', return_value={pick['match_id']: receipt}):
                     report = review_top3_selections(self.root, [result])
                 slot = report['selected_three_batches'][0]['slots'][0]
                 self.assertEqual(slot['status'], SETTLED)
@@ -192,7 +274,7 @@ class SelectedThreeLedgerTests(unittest.TestCase):
             }
 
         displays = {pick['match_id']: make_display(pick, rank) for rank, pick in enumerate(picks, 1)}
-        with patch('runtime.single_model_review.resolve_first_display', return_value=displays):
+        with patch('runtime.single_model_review.DisplayReceiptResolver.first_display', return_value=displays):
             report = review_top3_selections(self.root, results)
             pending = review_top3_selections(self.root, [])
         batches = {batch['batch_id']: batch for batch in report['selected_three_batches']}
@@ -243,7 +325,7 @@ class SelectedThreeLedgerTests(unittest.TestCase):
             ('visible line changed', changed_line, 'FAIL', 'FIRST_DISPLAY_SELECTION_PICKS_MISMATCH'),
         ]
         for label, substitute, status, reason in cases:
-            with self.subTest(label=label), patch('runtime.single_model_review.resolve_first_display',
+            with self.subTest(label=label), patch('runtime.single_model_review.DisplayReceiptResolver.first_display',
                                                   return_value=dict(displays, **{mid: substitute})):
                 changed = review_top3_selections(self.root, results)
                 batch = next(b for b in changed['selected_three_batches'] if b['batch_id'] == 'original-batch')
@@ -255,7 +337,7 @@ class SelectedThreeLedgerTests(unittest.TestCase):
                 self.assertFalse(batch['actual_three_delivered'])
                 self.assertTrue(batch['primary_3_of_3'])
 
-        with patch('runtime.single_model_review.resolve_first_display',
+        with patch('runtime.single_model_review.DisplayReceiptResolver.first_display',
                    return_value=dict(displays, **{mid: before_other_kickoff, other_mid: shifted})):
             early_start = review_top3_selections(self.root, results)
         batch = next(b for b in early_start['selected_three_batches'] if b['batch_id'] == 'original-batch')

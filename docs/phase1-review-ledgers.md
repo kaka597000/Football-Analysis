@@ -42,6 +42,10 @@ python runtime/single_model_review.py --mode top3 --freeze-root "$FREEZES" --res
 
 同场已有更早的单场发布时，可用同一输入文件的 `selection_receipts[]` 提交独立精选首送回执。它带 `match_id`、`selection_binding`（`batch_id`、首版 `freeze_id`、`record_sha256`、`rank`），以及与单场相同的三份服务原件。`first_delivery.raw.slot` 使用 `first_display_evidence.selection_display_slot(selection, rank)` 生成；普通 `receipts[]` 仍独立认定该场的首次发布。两个批次使用同一场比赛时，各自核验消息中的首版批次和席位。
 
+复盘先核对整份授权回执包。同一渠道、房间和消息号须对应同一作者、发送时刻和正文哈希。即使另一份原件属于精选席位或未入选的比赛，冲突也会使受影响的首次展示凭证记为 `FAIL`。一条完整消息若确实包含多个逐场区块，可在相应席位复用。
+
+`--mode top3` 的两套正式逐场统计锁定各批首版登记的比赛 ID，跨批去重。查看 `latest` 时仍给这些比赛取赛果，包括不足三席的历史选单。精选所引综合稿的权威首选明确观望时，该席保留，胜平负和大小球独立结算。精选大小球须能在原模型冻结中核实所荐盘线的双边报价及原始响应。缺证时逐场与席位均标记 `SELECTED_TOTAL_LINE_NOT_IN_BOUND_QUOTE`，大小球有效分母排除该席。
+
 ## 大比分分层和大小球反转
 
 `market_diagnostics` 使用首次合格模型冻结。没有合格版本的比赛以首次冻结列入全批覆盖。全量、已知低中预警（`none/watch`）、高预警、未知预警分别给出四项命中率与覆盖率。冻结首选的单格概率按 `<10%`、`10%–<15%`、`15%–<20%`、`≥20%`、未知列示。分界固定用于分布描述，模型出分及精选入场规则沿用原版本。

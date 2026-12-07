@@ -19,7 +19,7 @@ from runtime import single_model_review
 from runtime.research import analysis_freeze as freezes
 from runtime.research import freeze_archive_review as review
 from runtime.research import test_freeze_archive_review as fixtures
-from runtime.research.test_first_display_evidence import make_display_receipts
+from runtime.research.test_first_display_evidence import make_display_receipts, make_selection_display_receipts
 from runtime.research.test_published_freeze_reference import make_published_freezes
 
 
@@ -100,7 +100,7 @@ class DualReviewLedgerTests(unittest.TestCase):
             self.assertEqual({ref['sha256'] for ref in row['qualification']['F']['evidence']},
                              {model['record_sha256'], target['record_sha256']})
 
-    def freeze_three(self):
+    def freeze_three(self, *, comprehensive_abstention=False):
         records, picks = [], []
         self.results = {}
         with patch.object(fixtures, 'datetime', Yesterday), patch.object(freezes, 'datetime', Yesterday):
@@ -108,10 +108,22 @@ class DualReviewLedgerTests(unittest.TestCase):
                 mid = f'espn:1080{rank}'
                 fixture = fixtures._make_fixture(mid, 'ita.1', 'Inter', 'Roma')
                 payload = fixtures._make_payload(primary='2-1', wdl='home', total_dir='over')
+                if comprehensive_abstention and rank == 1:
+                    payload['matrix'] = [[.1, .1, .1], [.1, .1, .1], [.1, .2, .1]]
                 ref = freezes.save(payload, fixture, stage='prematch', track=TRACK, root=self.root)
                 records.append(json.loads(Path(ref['path']).read_bytes()))
                 picks.append(dict(rank=rank, match_id=mid, single_model_reference=ref, primary='2-1',
                                   top3=payload['top3'], wdl='home', total_line=2.5, total_direction='over'))
+                if comprehensive_abstention and rank == 1:
+                    comp = {'primary': '2-1', 'displayed_output': {'primary': '观望'},
+                            'wdl': 'home', 'total_line': 2.5, 'total_direction': 'over',
+                            'single_model_reference': ref,
+                            'selection_evidence': {'compared_scores': ['2-1', '1-1']}}
+                    target = freezes.save(comp, dict(fixture, cutoff_at=ref['recorded_at']),
+                                          stage='prematch', track='comprehensive', root=self.root)
+                    records[-1] = json.loads(Path(target['path']).read_bytes())
+                    picks[-1].pop('single_model_reference')
+                    picks[-1]['comprehensive_reference'] = target
                 self.results[mid] = fixtures._ft(mid, 2, 1)
             batch = freezes.save({'batch_id': 'night', 'top3': picks},
                                  {'match_id': 'night', 'cutoff_at': ref['recorded_at'], 'kickoff_at': fixture['kickoff_at']},
@@ -160,6 +172,53 @@ class DualReviewLedgerTests(unittest.TestCase):
             self.assertEqual(report['selected_three_summary']['actual_three_delivered_batches'], 1)
             self.assertEqual(report['formal_kpis']['publication']['overall']['top1_hits'], 0)
             self.assertEqual(report['formal_kpis']['publication']['overall']['top1_evaluated_count'], 3)
+
+    def test_selected_abstention_preserves_other_markets_and_independent_publication(self):
+        for legacy in (False, True):
+            self.root = self.tmp / ('legacy-abstention' if legacy else 'comprehensive-abstention')
+            records, selection = self.freeze_three(comprehensive_abstention=not legacy)
+            if legacy:
+                selection['payload']['top3'][0]['displayed_output'] = {'primary': '观望'}
+                selection['payload'].pop('batch_id')
+                selection['selection_audit'].pop('slots')
+                selection['selection_audit'].pop('batch_id')
+                selection.pop('record_sha256')
+                selection['record_sha256'] = freezes.digest(selection)
+                scope = {key: selection[key] for key in ('match_id', 'stage', 'track')}
+                (self.root / freezes.digest(scope) / '000001.json').write_bytes(freezes.encoded(selection))
+
+            bundle = make_display_receipts(records[0], total='大 2.5')
+            bundle['receipts'] = [make_display_receipts(record, total='大 2.5')['receipts'][0]
+                                  for record in records]
+            for first_score in ('观望', '2-1'):
+                with self.subTest(legacy=legacy, first_score=first_score):
+                    faithful = first_score == '观望'
+                    selected = []
+                    for rank, record in enumerate(records, 1):
+                        abstention = rank == 1 and faithful
+                        options = {'primary': '观望', 'alternatives': ()} if abstention else {}
+                        receipt = make_selection_display_receipts(record, selection, rank, total='大 2.5', **options)
+                        selected.extend(receipt['selection_receipts'])
+                    for report in self.run_public({**bundle, 'selection_receipts': selected}, mode='top3'):
+                        summary = report['selected_three_summary']
+                        slot = report['selected_three_batches'][0]['slots'][0]
+                        self.assertIsNone(slot['predicted_primary'])
+                        self.assertEqual(slot['predicted_top3'], [])
+                        self.assertEqual(slot['status'], 'MISSING')
+                        self.assertEqual(slot['qualification']['F']['status'], 'PASS')
+                        self.assertEqual(slot['batch_delivery']['status'], 'PASS' if faithful else 'FAIL')
+                        if not faithful:
+                            self.assertEqual(slot['batch_delivery']['reasons'], ['FIRST_DISPLAY_SELECTION_PICKS_MISMATCH'])
+                        self.assertEqual((summary['primary_complete_batches'], summary['primary_3_of_3_batches']), (0, 0))
+                        self.assertEqual(summary['actual_three_delivered_batches'], int(faithful))
+                        for metric, hits, evaluated in (('primary', 2, 2), ('wdl', 3, 3)):
+                            stats = summary['metrics'][metric]
+                            self.assertEqual((stats['hits'], stats['evaluated_slots']), (hits, evaluated))
+                        totals = summary['metrics']['asian_total']
+                        self.assertEqual((totals['win'], totals['evaluated_slots']), (3, 3))
+                        for scope in ('model', 'publication'):
+                            stats = report['formal_kpis'][scope]['overall']
+                            self.assertEqual((stats['top1_hits'], stats['top1_evaluated_count']), (3, 3))
 
     def test_latest_result_fetch_still_settles_the_first_qualifying_model(self):
         self.freeze('2-1')
@@ -221,6 +280,43 @@ class DualReviewLedgerTests(unittest.TestCase):
             self.assertEqual((stats['top1_hits'], stats['eligible_settled_count']), (1, 1))
             self.assertEqual(stats['wdl_evaluated_count'], 0)
             self.assertEqual(stats['asian_total']['evaluated_count'], 0)
+
+    def test_selection_and_publication_require_the_original_total_line_in_both_clis(self):
+        self.results = {MID: fixtures._ft(MID, 2, 0)}
+        model = fixtures._make_payload(primary='2-1', wdl='home', total_line=2.5, total_dir='over')
+        model['matrix'] = [[.1, .1, .1], [.1, .1, .1], [.1, .2, .1]]
+        for line, expected_count in ((1.5, 0), (2.5, 1)):
+            with self.subTest(line=line), patch.object(freezes, 'datetime', Yesterday):
+                self.root = self.tmp / str(line)
+                picks = dict(primary='2-1', top3=model['top3'], wdl='home', total_line=line, total_direction='over')
+                _, target = make_published_freezes(
+                    self.root, self.fixture, model_payload=model, published_payload={
+                        **picks, 'selection_evidence': {'compared_scores': ['2-1', '2-0'], 'three_plus_path': 'synthetic'},
+                    },
+                )
+                scope = {key: target[key] for key in ('match_id', 'stage', 'track')}
+                reference = {'freeze_id': target['freeze_id'], 'sha256': target['record_sha256'],
+                             'path': str(self.root / freezes.digest(scope) / '000001.json')}
+                freezes.save({'top3': [dict(picks, match_id=MID, rank=1, comprehensive_reference=reference)]},
+                             {'match_id': 'quoted-line', 'cutoff_at': target['recorded_at'],
+                              'kickoff_at': self.fixture['kickoff_at']}, stage='prematch', track='top3-selection',
+                             root=self.root)
+                for report in self.run_public(make_display_receipts(target, total=f'大 {line}'), mode='top3'):
+                    slot = report['selected_three_batches'][0]['slots'][0]
+                    metrics = report['selected_three_summary']['metrics']
+                    self.assertEqual(metrics['asian_total']['evaluated_slots'], expected_count)
+                    self.assertEqual(metrics['asian_total']['win'], 0)
+                    self.assertEqual((metrics['primary']['evaluated_slots'], metrics['displayed_top3']['hits'],
+                                      metrics['wdl']['hits']), (1, 1, 1))
+                    self.assertEqual(report['overall']['asian_total']['evaluated_count'], expected_count)
+                    publication = report['formal_kpis']['publication']['overall']['asian_total']
+                    self.assertEqual((publication['evaluated_count'], publication['win']), (expected_count, 0))
+                    for row in (slot, report['matches'][0]):
+                        self.assertEqual(row['predicted_total_line'], line)
+                        self.assertEqual(row['qualification']['Q']['status'], 'PASS')
+                        self.assertEqual(row['asian_total_outcome'], 'loss' if expected_count else None)
+                        self.assertEqual(row.get('total_exclusion_reason'),
+                                         None if expected_count else 'SELECTED_TOTAL_LINE_NOT_IN_BOUND_QUOTE')
 
 
 if __name__ == '__main__':

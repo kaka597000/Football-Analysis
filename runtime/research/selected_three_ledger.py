@@ -224,6 +224,8 @@ def settle_slot(rank, item, *, target=None, original=None, row=None, error=None,
         'asian_total_outcome': None,
         'reasons': [],
     }
+    if row and row.get('total_exclusion_reason'):
+        slot['total_exclusion_reason'] = row['total_exclusion_reason']
     if error:
         slot['status'] = slot['top3_status'] = INELIGIBLE
         slot['reasons'] = [error]
@@ -441,7 +443,12 @@ def selected_three_markdown(report):
         lines += ['', '| 批次 | 首次精选冻结 | 第一席 | 第二席 | 第三席 |',
                   '| --- | --- | --- | --- | --- |']
         for batch in report['selected_three_batches']:
-            cells = [f"{slot['match_id'] or '—'}（{STATUS_LABELS[slot['status']]}）" for slot in batch['slots']]
+            cells = []
+            for slot in batch['slots']:
+                cell = f"{slot['match_id'] or '—'}（{STATUS_LABELS[slot['status']]}）"
+                if slot.get('total_exclusion_reason'):
+                    cell += f" 大小球缺原盘凭证 `{slot['total_exclusion_reason']}`"
+                cells.append(cell)
             lines.append(f"| {batch['batch_id']} | {batch['first_selection']['freeze_id']} | "
                          + ' | '.join(cells) + ' |')
     return [*lines, '']

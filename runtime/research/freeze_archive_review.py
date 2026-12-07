@@ -32,6 +32,7 @@ try:
     from runtime.quote_contract import (
         check_result_fixture_identity,
         has_proxy_time_metadata,
+        quote_audit,
         quote_time_authenticity,
         resolve_fixture_team_identities,
     )
@@ -54,6 +55,7 @@ except ModuleNotFoundError:
     from quote_contract import (
         check_result_fixture_identity,
         has_proxy_time_metadata,
+        quote_audit,
         quote_time_authenticity,
         resolve_fixture_team_identities,
     )
@@ -1583,8 +1585,22 @@ def _model_quote_reference(quote):
     return reference
 
 
+def _bound_total_matches(source, fixture, line):
+    """Verify the displayed line against the original match's frozen two-sided total quote."""
+    quote = source.get('total_quote')
+    if (type(line) not in (int, float) or not isinstance(quote, dict) or quote.get('line') != line
+            or source.get('match_id') != fixture.get('match_id')):
+        return False
+    if source is not fixture and check_result_fixture_identity(source, fixture):
+        return False
+    # Other markets cannot vouch for this line. Use the issuing fixture's cutoff, including
+    # when the quote and its original response were retained only in the model input.
+    proof = dict(source, cutoff_at=fixture.get('cutoff_at'), market_snapshots=[])
+    return quote_audit(proof)['eligible'] and quote_time_authenticity(proof, quote)['authentic']
+
+
 def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=None,
-                  verified_chain=False, display_dimension=None, picks_payload=None):
+                  verified_chain=False, display_dimension=None, picks_payload=None, publication=False):
     """Score a single set of picks using the original fixture and its certified result."""
     _guard_legacy_dual_model(rec, track=track)
     fixture = rec.get('fixture') or {}
@@ -1672,9 +1688,17 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
     )
     fav_side = _extract_favorite_side(payload)
 
-    original = (payload.get('model_output') or {}) if track == 'top3-selection' else _frozen_model(payload)
+    selection = track == 'top3-selection'
+    original = (payload.get('model_output') or {}) if selection and picks_payload is None else _frozen_model(payload)
     model_input = original.get('input') or payload.get('input') or {}
     raw_quote = model_input.get('total_quote') or fixture.get('total_quote') or {}
+    total_exclusion = None
+    if selection or publication:
+        quote_source = fixture if fixture.get('total_quote') is not None else model_input
+        raw_quote = quote_source.get('total_quote')
+        if total_line is not None and not _bound_total_matches(quote_source, fixture, total_line):
+            total_exclusion = ('SELECTED_TOTAL_LINE_NOT_IN_BOUND_QUOTE' if selection
+                               else 'PUBLISHED_TOTAL_LINE_NOT_IN_BOUND_QUOTE')
     original_total = original.get('full_win_total') or {}
     row = {
         'match_id': mid,
@@ -1737,6 +1761,8 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         'asian_total_outcome': None,
     }
 
+    if total_exclusion:
+        row['total_exclusion_reason'] = total_exclusion
     if res is not None:
         row['settled'] = True
         row['actual_score'] = res['score']
@@ -1761,7 +1787,7 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
                     for s in ('home', 'draw', 'away')
                 )
                 row['wdl_brier'] = round(brier, 6)
-            if total_line is not None and total_dir in ('over', 'under'):
+            if total_line is not None and total_dir in ('over', 'under') and not total_exclusion:
                 row['asian_total_outcome'] = settle_asian_total(res['total_goals'], total_line, total_dir)
     return row
 
@@ -1812,7 +1838,7 @@ def _publication_row(target, registered, receipt, archive, review):
 
     model, reasons = published_model_reference(target, archive)
     if model is None:
-        row = review(target, display_dimension=display, picks_payload=picks)
+        row = review(target, display_dimension=display, picks_payload=picks, publication_target=target)
         status = 'UNKNOWN' if all(code.endswith('_MISSING') for code in reasons) else 'FAIL'
         row['qualification']['Q'] = {'status': status, 'reasons': reasons,
                                      'evidence': row['qualification']['F']['evidence']}
@@ -1830,10 +1856,6 @@ def _publication_row(target, registered, receipt, archive, review):
         row['qualification']['F'] = {**combined, 'evidence': model_f['evidence'] + bound_f['evidence']}
         for field in ('freeze_id', 'revision', 'record_sha256', 'recorded_at'):
             row[field] = target[field]
-    line = row['predicted_total_line']
-    if line is not None and line != row['model_total_quote'].get('line'):
-        row['asian_total_outcome'] = None
-        row['total_exclusion_reason'] = 'PUBLISHED_TOTAL_LINE_NOT_IN_BOUND_QUOTE'
     return row
 
 
@@ -1933,7 +1955,7 @@ def _evaluate_review(
                 for obj in (target, target.get('payload') or {}, target.get('selection_audit') or {})
             )
         return _score_record(
-            rec, results_by_match_id, track=track, picks_payload=picks_payload,
+            rec, results_by_match_id, track=track, picks_payload=picks_payload, publication=publication_target is not None,
             verified_chain=bool(verified) and verified.get(rec.get('record_sha256')) == rec,
             display_dimension=display_dimension,
             batch_formal_kpi_eligible=False if vetoed else batch_formal_kpi_eligible,

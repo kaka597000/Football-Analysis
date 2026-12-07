@@ -21,7 +21,9 @@ Their channel first-slot event uses selection_display_slot for that seat.
 
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
+from functools import cached_property
 from hashlib import sha256
+from itertools import chain
 import json
 from pathlib import Path
 import re
@@ -35,6 +37,8 @@ from research.selected_three_ledger import PLANNED_SLOTS, ordered_selections, pr
 SCHEMA = 'WCPP-FIRST-DISPLAY-RECEIPTS-1'
 BEIJING = timezone(timedelta(hours=8))
 _DESTINATION_FIELDS = ('channel', 'room_id', 'author_id')
+_MESSAGE_KEY_FIELDS = ('channel', 'room_id', 'message_id')
+_SELECTION_BINDING_FIELDS = ('batch_id', 'freeze_id', 'record_sha256', 'rank')
 _FIXTURE_FIELDS = ('match_id', 'competition', 'home', 'away')
 _FIRST_IDENTITY_FIELDS = (*_DESTINATION_FIELDS, 'message_id', 'sent_at', 'body_sha256',
                           'track', 'freeze_id', 'revision', 'record_sha256')
@@ -76,7 +80,7 @@ def _json_object(pairs):
 
 def _index_bundle(bundle):
     if bundle is None:
-        return set(), {}
+        return set(), {}, ()
     if not isinstance(bundle, dict) or bundle.get('schema') != SCHEMA:
         raise ValueError(f'first-display receipts require schema {SCHEMA}')
     destinations, entries = bundle.get('authorized_destinations'), bundle.get('receipts')
@@ -94,7 +98,7 @@ def _index_bundle(bundle):
         if not isinstance(entry, dict) or not _nonempty_text(entry.get('match_id')):
             raise ValueError('missing match_id in first-display receipt')
         by_match[entry['match_id']].append(entry)
-    return allowed, by_match
+    return allowed, by_match, _selection_entries(bundle)
 
 
 def _selection_entries(bundle):
@@ -113,7 +117,6 @@ def load_display_receipts(path, *, expected_sha256=None):
     if bundle is None:
         raise ValueError(f'first-display receipts require schema {SCHEMA}')
     _index_bundle(bundle)
-    _selection_entries(bundle)
     reject_credentials(bundle)
     return bundle
 
@@ -235,6 +238,15 @@ def _selection_binding(selection, rank):
                 record_sha256=selection['record_sha256'], rank=rank)
 
 
+def _selection_binding_key(binding):
+    if not isinstance(binding, dict) or binding.keys() != set(_SELECTION_BINDING_FIELDS):
+        return None
+    key = tuple(binding[field] for field in _SELECTION_BINDING_FIELDS)
+    if all(isinstance(value, str) for value in key[:-1]) and isinstance(key[-1], (int, float)):
+        return key
+    return None
+
+
 def _selection_slot(binding):
     return digest(dict(binding, scope='top3-selection-first-display'))
 
@@ -242,6 +254,58 @@ def _selection_slot(binding):
 def selection_display_slot(selection, rank):
     """Return the channel first-event slot for an immutable selection seat."""
     return _selection_slot(_selection_binding(selection, rank))
+
+
+def _message_identity(message, sent, body_hash):
+    key = tuple(message[field] for field in _MESSAGE_KEY_FIELDS)
+    return key, (message['author_id'], sent, body_hash)
+
+
+def _original_identities(entry, destinations, as_of, *, selection):
+    """Read message identity from either available, authorized service original."""
+    invalid = (AttributeError, KeyError, OverflowError, TypeError, ValueError)
+    try:
+        raw, read_at = _artifact(entry, 'message_readback', as_of)
+        if raw is not None:
+            message, body, sent = _channel_message(raw, read_at, destinations)
+            if message is not None:
+                yield _message_identity(message, sent, sha256(body.encode('utf-8')).hexdigest())
+    except invalid:
+        pass  # Unusable artifacts are diagnosed when reviewing their own claim.
+
+    try:
+        raw, read_at = _artifact(entry, 'first_delivery', as_of)
+        match_id = entry.get('match_id')
+        if raw is None or not _nonempty_text(match_id):
+            return
+        if selection:
+            binding = entry.get('selection_binding')
+            key = _selection_binding_key(binding)
+            if key is None or type(key[-1]) is not int or not 1 <= key[-1] <= PLANNED_SLOTS:
+                return
+            slot = _selection_slot(binding)
+        else:
+            slot = display_slot(match_id)
+        first, sent = _first_event(raw, read_at, match_id, destinations, slot=slot)
+        yield _message_identity(first, sent, first['original_body_sha256'])
+    except invalid:
+        pass
+
+
+def _conflicting_receipts(by_match, selection_entries, destinations, as_of):
+    by_message = defaultdict(set)
+    ordinary_entries = chain.from_iterable(by_match.values())
+    for selection, entries in ((False, ordinary_entries), (True, selection_entries)):
+        for entry in entries:
+            for key, signature in _original_identities(entry, destinations, as_of, selection=selection):
+                by_message[key].add((id(entry), signature))
+
+    conflicts = set()
+    for claims in by_message.values():
+        entries = {entry_id for entry_id, _ in claims}
+        if len(entries) > 1 and len({signature for _, signature in claims}) > 1:
+            conflicts.update(entries)
+    return conflicts
 
 
 def _displayed_picks(body, record, recorded):
@@ -324,9 +388,13 @@ def _check_stage(staged, records, first, raw_message, at):
         raise _EvidenceProblem(reason) from exc
 
 
-def _review_receipt(entry, records, destinations, as_of, *, selection_binding=None, selection_window=None):
+def _review_receipt(entry, match_id, records, destinations, as_of, *, selection_binding=None, selection_window=None):
     evidence = {}
     try:
+        if selection_binding is not None:
+            declared = entry.get('selection_binding')
+            _require(entry.get('match_id') == match_id and declared == selection_binding
+                     and type(declared['rank']) is int, 'FIRST_DISPLAY_SELECTION_BINDING_MISMATCH')
         raw_first, first_read = _artifact(entry, 'first_delivery', as_of)
         raw_message, message_read = _artifact(entry, 'message_readback', as_of)
         raw_kickoff, kickoff_read = _artifact(entry, 'actual_kickoff', as_of)
@@ -335,9 +403,9 @@ def _review_receipt(entry, records, destinations, as_of, *, selection_binding=No
             message, body, message_sent = _channel_message(raw_message, message_read, destinations)
         if raw_first is None:
             raise _EvidenceProblem('FIRST_SLOT_PROOF_MISSING', status='UNKNOWN')
-        match_slot = display_slot(entry['match_id'])
+        match_slot = display_slot(match_id)
         slot = _selection_slot(selection_binding) if selection_binding is not None else match_slot
-        first, sent = _first_event(raw_first, first_read, entry['match_id'], destinations, slot=slot)
+        first, sent = _first_event(raw_first, first_read, match_id, destinations, slot=slot)
         public_ids = {key: _public_id(first[key]) for key in (*_DESTINATION_FIELDS, 'message_id',
                                                             'track', 'freeze_id')}
         evidence = dict(public_ids, slot=first['slot'], revision=first['revision'],
@@ -438,36 +506,6 @@ def _combine_claims(claims, *, message_conflict=False):
     return next((claim for claim in claims if claim['dimension']['status'] == 'PASS'), claims[0])
 
 
-def resolve_first_display(records, receipts=None, *, match_ids=None, as_of=None):
-    """Resolve one actual first display per match using the complete verified freeze archive.
-
-    Accept raw freeze dictionaries or the archive iterator's record wrappers.
-    The certified first event pins any revision, including a revision on a simple
-    model track. Missing evidence remains UNKNOWN and conflicting evidence fails
-    without falling forward to a later display.
-    """
-    destinations, by_match = _index_bundle(receipts)
-    as_of = _review_time(as_of)
-    by_id, known_matches = _index_records(records)
-    requested = dict.fromkeys(sorted(known_matches | by_match.keys()) if match_ids is None else match_ids)
-    attempts = {mid: [_review_receipt(entry, by_id, destinations, as_of) for entry in by_match.get(mid, ())]
-                for mid in requested}
-    by_message = defaultdict(list)
-    for mid, claims in attempts.items():
-        for claim in claims:
-            evidence = claim['dimension']['evidence']
-            if 'message_id' in evidence:
-                key = tuple(evidence[field] for field in ('channel', 'room_id', 'message_id'))
-                by_message[key].append((mid, evidence))
-    message_conflicts = set()
-    for claims in by_message.values():
-        signatures = {(e['author_id'], e['sent_at'], e['body_sha256']) for _, e in claims}
-        if len(signatures) > 1:
-            message_conflicts.update(mid for mid, _ in claims)
-
-    return {mid: _combine_claims(claims, message_conflict=mid in message_conflicts) for mid, claims in attempts.items()}
-
-
 def _selection_window(selection, rank, match_id):
     try:
         verify(selection)
@@ -484,43 +522,87 @@ def _selection_window(selection, rank, match_id):
         raise _EvidenceProblem('FIRST_DISPLAY_SELECTION_FREEZE_CONFLICT') from exc
 
 
-def resolve_selection_display(records, receipts=None, *, selection, rank, match_id, as_of=None):
-    """Resolve the independent channel first event for a first-version selection seat.
+class DisplayReceiptResolver:
+    """Share bundle-wide message checks and one review cutoff across both display scopes."""
 
-    Return None when the trusted export supplies no evidence for this seat.
-    Ordinary match first events stay in resolve_first_display.
+    def __init__(self, records, receipts=None, *, as_of=None):
+        self._records = records
+        self._as_of = _review_time(as_of)
+        self._destinations, self._by_match, self._selection_entries = _index_bundle(receipts)
+        self._conflicts = _conflicting_receipts(self._by_match, self._selection_entries, self._destinations, self._as_of)
+        self._ordinary_displays = {}
+        self._selection_refs = defaultdict(set)
+        for position, entry in enumerate(self._selection_entries):
+            declared = _selection_binding_key(entry.get('selection_binding'))
+            if declared is not None:
+                self._selection_refs[declared].add(position)
+            first = entry.get('first_delivery')
+            raw_first = first.get('raw') if isinstance(first, dict) else None
+            if isinstance(raw_first, dict) and isinstance(raw_first.get('slot'), str):
+                self._selection_refs[raw_first['slot']].add(position)
+
+    @cached_property
+    def _freezes(self):
+        return _index_records(self._records)
+
+    def _resolve_claims(self, match_id, entries, *, selection_binding=None, selection_window=None):
+        by_id, _ = self._freezes
+        attempts = [
+            _review_receipt(entry, match_id, by_id, self._destinations, self._as_of,
+                            selection_binding=selection_binding, selection_window=selection_window)
+            for entry in entries
+        ]
+        return _combine_claims(attempts, message_conflict=any(id(entry) in self._conflicts for entry in entries))
+
+    def first_display(self, *, match_ids=None):
+        """Resolve one actual first display per ordinary match."""
+        _, known_matches = self._freezes
+        requested = dict.fromkeys(sorted(known_matches | self._by_match.keys()) if match_ids is None else match_ids)
+        for mid in requested:
+            if mid not in self._ordinary_displays:
+                self._ordinary_displays[mid] = self._resolve_claims(mid, self._by_match.get(mid, ()))
+        return {mid: self._ordinary_displays[mid] for mid in requested}
+
+    def selection_display(self, *, selection, rank, match_id):
+        """Resolve a first-version selection seat, returning None if it has no receipt."""
+        if not self._selection_entries:
+            return None
+        binding = _selection_binding(selection, rank)
+        declared = self._selection_refs.get(_selection_binding_key(binding), set())
+        asserted = self._selection_refs.get(_selection_slot(binding), set())
+        if not (declared or asserted):
+            return None
+        try:
+            window = _selection_window(selection, rank, match_id)
+        except _EvidenceProblem as exc:
+            return _result(exc.status, [str(exc)])
+
+        entries = [self._selection_entries[position] for position in sorted(declared | asserted)]
+        return self._resolve_claims(match_id, entries, selection_binding=binding, selection_window=window)
+
+
+def _display_resolver(records, receipts, as_of):
+    if isinstance(receipts, DisplayReceiptResolver):
+        if as_of is not None and _review_time(as_of) != receipts._as_of:
+            raise ValueError('first-display resolver uses a different review time')
+        return receipts
+    return DisplayReceiptResolver(records, receipts, as_of=as_of)
+
+
+def resolve_first_display(records, receipts=None, *, match_ids=None, as_of=None):
+    """Resolve one actual first display per match using the complete verified freeze archive.
+
+    Accept raw freeze dictionaries or the archive iterator's record wrappers.
+    The certified first event can pin any revision. Missing evidence remains UNKNOWN,
+    and conflicting evidence fails without falling forward to a later display.
+    Pass a prepared resolver as receipts to reuse its archive and review cutoff.
     """
-    if receipts is None:
-        return None
-    if not isinstance(receipts, dict):
-        raise ValueError(f'first-display receipts require schema {SCHEMA}')
-    entries = _selection_entries(receipts)
-    if not entries:
-        return None
-    binding = _selection_binding(selection, rank)
-    slot = _selection_slot(binding)
-    relevant = []
-    for entry in entries:
-        first = entry.get('first_delivery')
-        raw_first = first.get('raw') if isinstance(first, dict) else None
-        if entry.get('selection_binding') == binding or isinstance(raw_first, dict) and raw_first.get('slot') == slot:
-            relevant.append(entry)
-    if not relevant:
-        return None
+    return _display_resolver(records, receipts, as_of).first_display(match_ids=match_ids)
 
-    try:
-        window = _selection_window(selection, rank, match_id)
-    except _EvidenceProblem as exc:
-        return _result(exc.status, [str(exc)])
-    destinations, _ = _index_bundle(receipts)
-    as_of = _review_time(as_of)
-    by_id, _ = _index_records(records)
-    claims = []
-    for entry in relevant:
-        declared = entry.get('selection_binding')
-        if (entry.get('match_id') != match_id or declared != binding or type(declared['rank']) is not int):
-            claims.append(_result('FAIL', ['FIRST_DISPLAY_SELECTION_BINDING_MISMATCH']))
-            continue
-        claims.append(_review_receipt(entry, by_id, destinations, as_of,
-                                      selection_binding=binding, selection_window=window))
-    return _combine_claims(claims)
+
+def resolve_selection_display(records, receipts=None, *, selection, rank, match_id, as_of=None):
+    """Resolve an independent selection first event using the same bundle-wide checks."""
+    if receipts is None or (isinstance(receipts, dict) and receipts.get('selection_receipts', []) == []):
+        return None
+    resolver = _display_resolver(records, receipts, as_of)
+    return resolver.selection_display(selection=selection, rank=rank, match_id=match_id)
