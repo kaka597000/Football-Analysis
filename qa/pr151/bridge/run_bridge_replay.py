@@ -21,6 +21,9 @@ PROVIDERS = ('the-odds-api', 'infersports')
 PATHS = ('directory', 'json_reuse', 'json_1x2_row_reuse')
 VALID = {'valid', 'legacy_valid'}
 POSITIVE_DRIFT = -0.18106019022144249
+DONOR_KINDS = ('secondary_file', 'cached_response')
+D1 = ['1-1', '2-2', '2-1']
+HEDGE = ['1-1', '2-2', '1-2']
 
 
 def environment():
@@ -70,6 +73,65 @@ def verify(rows):
     return counts
 
 
+def donor_identity(row):
+    return (row['provider'], row['path'], row['donor'], row['valid_bytes'])
+
+
+def verify_donors(rows, *, candidate):
+    expected = {(provider, path, donor, valid) for provider in PROVIDERS for path in PATHS
+                for donor in DONOR_KINDS for valid in (False, True)}
+    expected |= {(provider, 'directory', 'archive_source', valid) for provider in PROVIDERS for valid in (False, True)}
+    if len(rows) != len(expected) or {donor_identity(row) for row in rows} != expected:
+        raise ValueError('incomplete bridge donor matrix')
+    counts = {'valid_hedges': 0, 'invalid_donors_accepted': 0, 'invalid_blocked_at_timed_quote_proof': 0,
+              'invalid_blocked_at_bridge': 0}
+    for row in rows:
+        identity = donor_identity(row)
+        _, path, donor, valid = identity
+        archive_source = donor == 'archive_source'
+        expected_stage = ('unmodified_archive' if valid else 'archive_source_bytes_before_attachment') if archive_source else (
+            'normalized_directory_output_json_boundary' if path == 'directory' else 'prior_bridge_output_before_json_reload'
+        )
+        if (row['native_carrier'] is not (archive_source or path != 'directory')
+                or row['injection_stage'] != expected_stage):
+            raise ValueError(f'donor injection stage is mislabeled: {identity}')
+        if ((row['earlier_quote_sha256'] == row['donor_bytes_sha256']) is not valid
+                or any(row[field] is not True for field in ('formal_kpi_eligible', 'numeric_output_equal', 'high_scoring_equal'))
+                or row['d1'] != D1):
+            raise ValueError(f'donor fixture altered unaffected output or source identity: {identity}')
+        fires = valid or (not candidate and not archive_source)
+        if fires:
+            drift = row['drift']
+            if (not isinstance(drift, (int, float)) or not math.isclose(drift, POSITIVE_DRIFT, abs_tol=1e-12, rel_tol=0)
+                    or row['hedge'] != HEDGE or row['upset_level'] != 'high' or row['blocking_stage'] != 'not_blocked'
+                    or row['timed_quote_proof_calls'] != [{'accepted': True}]):
+                raise ValueError(f'expected drift and third seat were not observed: {identity}')
+            counts['valid_hedges' if valid else 'invalid_donors_accepted'] += 1
+        else:
+            if row['drift'] is not None or row['hedge'] != D1 or row['upset_level'] != 'none':
+                raise ValueError(f'negative donor affected drift or third seat: {identity}')
+            if archive_source:
+                if (row['blocking_stage'] != 'attach_market_bundle' or row['timed_quote_proof_calls']
+                        or not row['bridge_excluded'].get('INVALID_SNAPSHOT_OR_SOURCE_EVIDENCE')):
+                    raise ValueError(f'bad native archive was not rejected by the bridge: {identity}')
+                counts['invalid_blocked_at_bridge'] += 1
+            else:
+                if (row['blocking_stage'] != '_timed_quote_proof' or row['timed_quote_proof_calls'] != [
+                    {'accepted': False, 'error': 'raw quote source checksum mismatch'},
+                ]):
+                    raise ValueError(f'bad clock donor did not fail in _timed_quote_proof: {identity}')
+                counts['invalid_blocked_at_timed_quote_proof'] += 1
+    return counts
+
+
+def verify_stable_donor_projections(baseline, candidate):
+    fields = ('earlier_quote_sha256', 'donor_bytes_sha256', 'numeric_output_sha256', 'high_scoring_sha256', 'd1')
+    old = {donor_identity(row): [row[key] for key in fields] for row in baseline}
+    new = {donor_identity(row): [row[key] for key in fields] for row in candidate}
+    if old != new:
+        raise ValueError('donor inputs or protected output differ across revisions')
+
+
 def run(source_git, product_sha, output):
     if not re.fullmatch(r'[0-9a-f]{40}', product_sha):
         raise ValueError('--product-sha must be a full 40-character source commit SHA')
@@ -84,9 +146,11 @@ def run(source_git, product_sha, output):
             unpack(source_git, commits[label], tree)
         fixtures = sources['baseline'] / ORIGINAL_FIXTURES
         reports = {}
+        donor_reports = {}
         for label, tree in sources.items():
             command = [sys.executable, '-B', str(harness), '--source', str(tree), '--fixtures', str(fixtures)]
             reports[label] = subprocess.check_output(command, env=environment(), cwd=tree)
+            donor_reports[label] = subprocess.check_output([*command, '--donor-proofs'], env=environment(), cwd=tree)
         fixture_sha = hashlib.sha256(fixtures.read_bytes()).hexdigest()
 
     output.mkdir(parents=True)
@@ -95,10 +159,19 @@ def run(source_git, product_sha, output):
                'reports_sha256': {label: hashlib.sha256(report).hexdigest() for label, report in reports.items()}}
     for label, report in reports.items():
         (output / f'{label}.json').write_bytes(report)
+        (output / f'donor_{label}.json').write_bytes(donor_reports[label])
     try:
         summary['counts'] = {label: verify(json.loads(report)) for label, report in reports.items()}
         if reports['baseline'] != reports['candidate']:
             raise ValueError('the projected bridge outputs differ between the two revisions')
+        donors = {label: json.loads(report) for label, report in donor_reports.items()}
+        summary['donor_cases'] = {
+            'cases_per_revision': len(donors['baseline']),
+            'counts': {label: verify_donors(rows, candidate=label == 'candidate') for label, rows in donors.items()},
+            'reports_sha256': {label: hashlib.sha256(report).hexdigest() for label, report in donor_reports.items()},
+        }
+        verify_stable_donor_projections(donors['baseline'], donors['candidate'])
+        summary['donor_cases']['protected_outputs_and_input_bytes_equal'] = True
         summary.update(status='PASS', protected_core_and_high_scoring_equal=True, projected_reports_byte_identical=True)
     except ValueError as error:
         summary['error'] = str(error)

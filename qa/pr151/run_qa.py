@@ -206,7 +206,12 @@ def acceptance_receipts(target, pins):
                         for key, label in (('baseline', 'baseline'), ('parent', 'parent'), ('head', 'product'))}
     replay = read(target / 'replay' / 'summary.json')
     inputs = read(target / 'replay' / 'inputs' / 'fixed-input-verification.json')
-    require(bridge['status'] == 'PASS', 'bridge QA summary failed')
+    counts = bridge['donor_cases']['counts']
+    require(bridge['status'] == 'PASS' and bridge['donor_cases']['cases_per_revision'] == 28 and
+            counts['baseline']['invalid_donors_accepted'] == 12 and counts['candidate'] == {
+                'valid_hedges': 14, 'invalid_donors_accepted': 0,
+                'invalid_blocked_at_timed_quote_proof': 12, 'invalid_blocked_at_bridge': 2,
+            }, 'bridge donor controls disagree with the expected regression and fix')
     require(public['status'] == 'PASS' and public['input_kind'] == 'RECONSTRUCTED_SYNTHETIC' and
             (public['core_donor_cases'], public['bound_receipt_cases'], public['verified_delivered_first_prematch']) ==
             (7, 2, 18), 'public CLI QA verification receipt differs')

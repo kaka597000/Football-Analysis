@@ -18,27 +18,37 @@ def fingerprint(value):
     return sha256(encoded.encode('utf-8')).hexdigest()
 
 
-def run(source, fixtures):
+def fixture_helper(source, fixtures):
     sys.path.insert(0, str(source.resolve()))
     spec = importlib.util.spec_from_file_location('producer_fixture_data', fixtures)
     helper = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(helper)
-    from runtime.automation.market_bridge import attach_market_bundle
-    from runtime.prediction_service import run as predict
-    from runtime.quote_contract import digest
+    return helper.MarketBridgeTests()
 
+
+def fixtures_for(test_case):
     now = datetime(2026, 12, 7, 6, tzinfo=timezone.utc)
     kickoff = now + timedelta(hours=2) - timedelta(seconds=10)
     domestic = {'match_id': 'espn:1', 'cohort': 'eng.1', 'competition': 'eng.1', 'stage': 'regular',
                 'home': 'espn:10', 'away': 'espn:20', 'kickoff_at': kickoff.isoformat(),
                 'cutoff_at': now.isoformat(), 'score_basis': 'regulation_90'}
     nations = dict(domestic, cohort='uefa.nations:A:league-phase', competition='uefa.nations', stage='league-phase')
-    test_case = helper.MarketBridgeTests()
-    result = []
-    for provider, fixture, build in (
+    providers = (
         ('the-odds-api', domestic, test_case.certified_channel),
         ('infersports', nations, test_case.certified_infer_channel),
-    ):
+    )
+    return now, kickoff, providers
+
+
+def run(source, fixtures):
+    test_case = fixture_helper(source, fixtures)
+    from runtime.automation.market_bridge import attach_market_bundle
+    from runtime.prediction_service import run as predict
+    from runtime.quote_contract import digest
+
+    now, kickoff, providers = fixtures_for(test_case)
+    result = []
+    for provider, fixture, build in providers:
         cases = [('valid', None, None), ('late_odds_request', 'odds', 'request_started_at'),
                  ('conflicting_capture_alias', 'odds', 'query_time'),
                  ('late_identity_request', 'identity', 'request_started_at'), ('late_channel_creation', None, None),
@@ -106,5 +116,12 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path, required=True)
     parser.add_argument('--fixtures', type=Path, required=True)
+    parser.add_argument('--donor-proofs', action='store_true', help='run the separate donor-boundary acceptance matrix')
     args = parser.parse_args()
-    print(json.dumps(run(args.source, args.fixtures), ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False))
+    if args.donor_proofs:
+        from donor_cases import run_donor_cases
+
+        report = run_donor_cases(fixture_helper(args.source, args.fixtures))
+    else:
+        report = run(args.source, args.fixtures)
+    print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True, allow_nan=False))

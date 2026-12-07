@@ -1,0 +1,1038 @@
+[
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "archive_source",
+    "donor_bytes_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "unmodified_archive",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "4a3b34e5d9d8e0520d5c83fd09517e265370b46a24571d9410efcebe85e2dec5",
+    "drift": null,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "normalized_directory_output_json_boundary",
+    "native_carrier": false,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "normalized_directory_output_json_boundary",
+    "native_carrier": false,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "4a3b34e5d9d8e0520d5c83fd09517e265370b46a24571d9410efcebe85e2dec5",
+    "drift": null,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "normalized_directory_output_json_boundary",
+    "native_carrier": false,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "normalized_directory_output_json_boundary",
+    "native_carrier": false,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "4a3b34e5d9d8e0520d5c83fd09517e265370b46a24571d9410efcebe85e2dec5",
+    "drift": null,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_reuse",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_reuse",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "4a3b34e5d9d8e0520d5c83fd09517e265370b46a24571d9410efcebe85e2dec5",
+    "drift": null,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_reuse",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_reuse",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "4a3b34e5d9d8e0520d5c83fd09517e265370b46a24571d9410efcebe85e2dec5",
+    "drift": null,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_1x2_row_reuse",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_1x2_row_reuse",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "4a3b34e5d9d8e0520d5c83fd09517e265370b46a24571d9410efcebe85e2dec5",
+    "drift": null,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_1x2_row_reuse",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_1x2_row_reuse",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "attach_market_bundle",
+    "bridge_excluded": {
+      "INVALID_SNAPSHOT_OR_SOURCE_EVIDENCE": 1
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "archive_source",
+    "donor_bytes_sha256": "4a3b34e5d9d8e0520d5c83fd09517e265370b46a24571d9410efcebe85e2dec5",
+    "drift": null,
+    "earlier_quote_sha256": "8e703b4b4df0be39315fe3b80a61f272f6244d6517e14ea4354bc0c8fbba7b0f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": false,
+    "injection_stage": "archive_source_bytes_before_attachment",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "the-odds-api",
+    "timed_quote_proof_calls": [],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "archive_source",
+    "donor_bytes_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "unmodified_archive",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "77fea82a4412d820a10e9e043d22c64515204ce7d1d2237e5bdf3a3cb4568f1e",
+    "drift": null,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "normalized_directory_output_json_boundary",
+    "native_carrier": false,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "normalized_directory_output_json_boundary",
+    "native_carrier": false,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "77fea82a4412d820a10e9e043d22c64515204ce7d1d2237e5bdf3a3cb4568f1e",
+    "drift": null,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "normalized_directory_output_json_boundary",
+    "native_carrier": false,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {
+      "stale_current_evidence": 2
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "normalized_directory_output_json_boundary",
+    "native_carrier": false,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "77fea82a4412d820a10e9e043d22c64515204ce7d1d2237e5bdf3a3cb4568f1e",
+    "drift": null,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_reuse",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_reuse",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "77fea82a4412d820a10e9e043d22c64515204ce7d1d2237e5bdf3a3cb4568f1e",
+    "drift": null,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_reuse",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_reuse",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "77fea82a4412d820a10e9e043d22c64515204ce7d1d2237e5bdf3a3cb4568f1e",
+    "drift": null,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_1x2_row_reuse",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "secondary_file",
+    "donor_bytes_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_1x2_row_reuse",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "_timed_quote_proof",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "77fea82a4412d820a10e9e043d22c64515204ce7d1d2237e5bdf3a3cb4568f1e",
+    "drift": null,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_1x2_row_reuse",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": false,
+        "error": "raw quote source checksum mismatch"
+      }
+    ],
+    "upset_level": "none",
+    "valid_bytes": false
+  },
+  {
+    "blocking_stage": "not_blocked",
+    "bridge_excluded": {},
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "cached_response",
+    "donor_bytes_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "drift": -0.18106019022144249,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "1-2"
+    ],
+    "hedge_third": "1-2",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": true,
+    "injection_stage": "prior_bridge_output_before_json_reload",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "json_1x2_row_reuse",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [
+      {
+        "accepted": true
+      }
+    ],
+    "upset_level": "high",
+    "valid_bytes": true
+  },
+  {
+    "blocking_stage": "attach_market_bundle",
+    "bridge_excluded": {
+      "INVALID_SNAPSHOT_OR_SOURCE_EVIDENCE": 1
+    },
+    "d1": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "donor": "archive_source",
+    "donor_bytes_sha256": "77fea82a4412d820a10e9e043d22c64515204ce7d1d2237e5bdf3a3cb4568f1e",
+    "drift": null,
+    "earlier_quote_sha256": "85a4d959b558e285817f06717eba2620dc4f71eb9c6ed872ab529a6982a1fa7f",
+    "formal_kpi_eligible": true,
+    "hedge": [
+      "1-1",
+      "2-2",
+      "2-1"
+    ],
+    "hedge_third": "2-1",
+    "high_scoring_equal": true,
+    "high_scoring_sha256": "ef3e6dd9a14c0ce4180fd5e39f0c89f4b550ce0120d0b00948b79543696dc457",
+    "historical_capture_retained": false,
+    "injection_stage": "archive_source_bytes_before_attachment",
+    "native_carrier": true,
+    "numeric_output_equal": true,
+    "numeric_output_sha256": "9620d24b9cfdf5f272b0313ab667796ef9c31d2623b35dbb9fbd2c5938f142f0",
+    "path": "directory",
+    "provider": "infersports",
+    "timed_quote_proof_calls": [],
+    "upset_level": "none",
+    "valid_bytes": false
+  }
+]

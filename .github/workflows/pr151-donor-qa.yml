@@ -6,6 +6,8 @@ on:
     paths:
       - '.github/workflows/pr151-donor-qa.yml'
       - 'qa/pr151/pins.json'
+      - 'qa/pr151/run_qa.py'
+      - 'qa/pr151/bridge/*.py'
 
 permissions:
   contents: read
