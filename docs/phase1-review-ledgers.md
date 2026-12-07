@@ -51,3 +51,5 @@ python runtime/single_model_review.py --mode top3 --freeze-root "$FREEZES" --res
 `market_diagnostics` 使用首次合格模型冻结。没有合格版本的比赛以首次冻结列入全批覆盖。全量、已知低中预警（`none/watch`）、高预警、未知预警分别给出四项命中率与覆盖率。冻结首选的单格概率按 `<10%`、`10%–<15%`、`15%–<20%`、`≥20%`、未知列示。分界固定用于分布描述，模型出分及精选入场规则沿用原版本。
 
 四分之一盘仅在原冻结显式标记 `quarter_line_asymmetry_flip=true`、可核验报价与两种方向属于同场同线且赛果通过 90 分钟认证时形成一对。报告对 `strict_full_win_direction` 与 `legacy_net_direction` 分别展示五档结算和全赢率，并给出配对覆盖、缺失原因及同场全赢净场次。样本为空时保留配对分母 0。
+
+同一份报告的 `market_diagnostics.shadow_top3_arms` 逐场列出原冻结三选与冷门对冲、结构多样化两种三选的改对、改错及样本覆盖。规则和复算命令见[冷门预警与三选对照](phase1-upset-alert-shadow.md)。

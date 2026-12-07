@@ -22,6 +22,7 @@ try:
         ESPN_PROXY_HOSTS,
         PROXY_QUOTE_TIME_MARKERS,
         aware,
+        capture_receipt_fields,
         has_proxy_time_metadata,
         is_certified_quote_host,
         is_espn_host,
@@ -37,6 +38,7 @@ except ModuleNotFoundError:
         ESPN_PROXY_HOSTS,
         PROXY_QUOTE_TIME_MARKERS,
         aware,
+        capture_receipt_fields,
         has_proxy_time_metadata,
         is_certified_quote_host,
         is_espn_host,
@@ -398,6 +400,8 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
                                     'url': odds_meta['url'], 'query_time': odds_meta['captured_at'],
                                     'request_started_at': odds_meta.get('requested_at'),
                                     'identity_verified': True}}
+                if key == 'h2h':
+                    row['evidence']['capture_receipt'] = capture_receipt_fields(odds_meta)
                 if alias_evidence:
                     row['identity_alias_review'] = alias_evidence
                 try:

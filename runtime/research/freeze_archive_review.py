@@ -1509,9 +1509,7 @@ def _bucket_breakdown(rows, key_fn, *, require_formal_kpi=True):
     }
 
 
-def _extract_favorite_side(payload):
-    alerts = payload.get('match_alerts') or {}
-    upset = alerts.get('upset_alert') or {}
+def _extract_favorite_side(payload, upset):
     fav = upset.get('favorite_side')
     if fav in ('home', 'away'):
         return fav
@@ -1661,9 +1659,15 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
     tier = payload.get('market_quality_tier') or 'unknown'
     comp = payload.get('competition') or fixture.get('competition') or 'unknown'
 
-    alerts = payload.get('match_alerts') or {}
-    hs_alert = alerts.get('high_scoring_alert') or {}
-    up_alert = alerts.get('upset_alert') or {}
+    alerts = payload.get('match_alerts')
+    if not isinstance(alerts, dict):
+        alerts = {}
+    hs_alert = alerts.get('high_scoring_alert')
+    if not isinstance(hs_alert, dict):
+        hs_alert = {}
+    up_alert = alerts.get('upset_alert')
+    if not isinstance(up_alert, dict):
+        up_alert = {}
     hs_level = hs_alert.get('level') if hs_alert.get('status') == 'AVAILABLE' else 'unavailable'
     up_level = up_alert.get('level') if up_alert.get('status') in ('AVAILABLE', 'NO_CLEAR_FAVORITE') else 'unavailable'
 
@@ -1686,7 +1690,7 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         None if _is_abstain_value(raw_total_dir)
         else _TOTAL_DIR_MAP.get(str(raw_total_dir).strip().casefold(), _TOTAL_DIR_MAP.get(str(raw_total_dir).strip()))
     )
-    fav_side = _extract_favorite_side(payload)
+    fav_side = _extract_favorite_side(payload, up_alert)
 
     selection = track == 'top3-selection'
     original = (payload.get('model_output') or {}) if selection and picks_payload is None else _frozen_model(payload)
@@ -1997,7 +2001,7 @@ def _evaluate_review(
         'legacy_dual_model_archive_tag': LEGACY_ARCHIVE_TAG,
         'overall': _summarize_rows(rows, require_formal_kpi=True),
         'formal_kpis': formal_kpis,
-        'market_diagnostics': review_market_diagnostics(formal_kpis['model']['matches']),
+        'market_diagnostics': review_market_diagnostics(formal_kpis['model']['matches'], frozen_records=verified),
         'informal_research': _summarize_rows(informal_rows, require_formal_kpi=False),
         'buckets': {
             'formal_kpi_eligibility': eligibility_buckets,

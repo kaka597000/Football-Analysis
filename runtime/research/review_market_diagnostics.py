@@ -2,7 +2,17 @@
 from bisect import bisect_right
 from collections import Counter
 
+from .alert_aware_top3 import (
+    ARM_NAMES,
+    SHARP_MODEL_VERSION,
+    VERSION as SHADOW_TOP3_VERSION,
+    valid_top3,
+    validate_score_matrix,
+)
 
+
+# This shadow rule version is bound to the registered Sharp score support.
+SHADOW_SHARP_SCORE_SHAPE = (21, 21)
 PRIMARY_PROBABILITY_CUTS = (0.10, 0.15, 0.20)
 PRIMARY_PROBABILITY_BUCKETS = ('lt_10_pct', '10_to_15_pct', '15_to_20_pct', 'gte_20_pct', 'unknown')
 HS_BUCKETS = {
@@ -17,6 +27,29 @@ MISSING_PAIR_LABELS = {
     'MISSING_OR_INCONSISTENT_FROZEN_DIRECTIONS': '冻结方向缺失或冲突',
     'MISSING_VERIFIED_MODEL_QUOTE': '原模型报价缺少核验证据',
     'MODEL_QUOTE_LINE_MISMATCH': '原模型盘线与报价不一致',
+    'NO_CERTIFIED_REGULATION_RESULT': '缺少经核验的 90 分钟赛果',
+}
+SHADOW_ARM_LABELS = {
+    'upset_hedge_top3': '冷门对冲',
+    'diversified_top3': '情景多样化',
+}
+SHADOW_EXCLUSION_LABELS = {
+    'MODEL_UNAVAILABLE': '原模型未出预测',
+    'NO_VERIFIED_PREMATCH_FREEZE': '赛前冻结链或时点未通过核验',
+    'NO_FROZEN_SHADOW_ARMS': '原冻结缺少影子方案',
+    'INVALID_FROZEN_SHADOW_ARMS': '冻结影子方案字段无效',
+    'UNSUPPORTED_SHADOW_ARMS_VERSION': '冻结影子方案版本不适用',
+    'FROZEN_SHADOW_ARMS_UNAVAILABLE': '影子方案在冻结时不可用',
+    'MISSING_FROZEN_SHARP_VERSION': '原冻结缺少 Sharp 模型版本',
+    'UNSUPPORTED_FROZEN_SHARP_VERSION': '原冻结 Sharp 模型版本不适用',
+    'CONFLICTING_FROZEN_SHARP_VERSION': '原冻结 Sharp 模型版本标记冲突',
+    'FROZEN_SHARP_MATCH_ID_MISMATCH': '原冻结模型与比赛身份不一致',
+    'MISSING_FROZEN_SHARP_MATRIX': '原冻结缺少模型矩阵',
+    'INVALID_FROZEN_SHARP_MATRIX': '原冻结模型矩阵无效',
+    'INVALID_FROZEN_D1': '原冻结 D1 三比分缺失或无效',
+    'FROZEN_D1_MISMATCH': '影子对照与原冻结 D1 不一致',
+    'INVALID_FROZEN_SHADOW_ARM': '该版三比分缺失或无效',
+    'FROZEN_SHADOW_ARM_CHANGED_FIRST_TWO': '该版改动了 D1 前两项',
     'NO_CERTIFIED_REGULATION_RESULT': '缺少经核验的 90 分钟赛果',
 }
 
@@ -152,8 +185,155 @@ def _flip_summary(matches, flag_counts, safe_rate):
     }
 
 
-def review_market_diagnostics(rows):
-    """Summarize existing scored rows using only the frozen line, quote and flags."""
+def _frozen_shadow_top3(row, record):
+    if row['status'] != 'AVAILABLE':
+        return None, 'MODEL_UNAVAILABLE'
+    freeze = row.get('qualification', {}).get('F', {})
+    if (freeze.get('status') != 'PASS' or record is None
+            or record.get('record_sha256') != row.get('record_sha256')
+            or record.get('match_id') != row['match_id']):
+        return None, 'NO_VERIFIED_PREMATCH_FREEZE'
+
+    payload = record['payload']
+    alerts = payload.get('match_alerts')
+    if not isinstance(alerts, dict) or 'shadow_top3_arms' not in alerts:
+        return None, 'NO_FROZEN_SHADOW_ARMS'
+    arms = alerts['shadow_top3_arms']
+    if not isinstance(arms, dict):
+        return None, 'INVALID_FROZEN_SHADOW_ARMS'
+    if arms.get('version') != SHADOW_TOP3_VERSION:
+        return None, 'UNSUPPORTED_SHADOW_ARMS_VERSION'
+    if arms.get('status') == 'UNAVAILABLE':
+        return None, 'FROZEN_SHADOW_ARMS_UNAVAILABLE'
+    if arms.get('status') != 'AVAILABLE':
+        return None, 'INVALID_FROZEN_SHADOW_ARMS'
+
+    # The service keeps the kernel output inside its envelope and the alerts at payload level.
+    model = payload.get('model', payload)
+    if not isinstance(model, dict):
+        return None, 'INVALID_FROZEN_D1'
+    if model.get('status', row['status']) != 'AVAILABLE':
+        return None, 'MODEL_UNAVAILABLE'
+    if 'version' not in model:
+        return None, 'MISSING_FROZEN_SHARP_VERSION'
+    if model['version'] != SHARP_MODEL_VERSION:
+        return None, 'UNSUPPORTED_FROZEN_SHARP_VERSION'
+    if any(obj.get('model_version', SHARP_MODEL_VERSION) != SHARP_MODEL_VERSION for obj in (payload, model)):
+        return None, 'CONFLICTING_FROZEN_SHARP_VERSION'
+    if any(obj.get('match_id', row['match_id']) != row['match_id'] for obj in (payload, model)):
+        return None, 'FROZEN_SHARP_MATCH_ID_MISMATCH'
+    raw_matrix = model.get('matrix')
+    if raw_matrix is None:
+        return None, 'MISSING_FROZEN_SHARP_MATRIX'
+    matrix = validate_score_matrix(raw_matrix)
+    if matrix is None:
+        return None, 'INVALID_FROZEN_SHARP_MATRIX'
+    rows, columns = matrix.shape
+    max_rows, max_columns = SHADOW_SHARP_SCORE_SHAPE
+    score_shape = (min(rows, max_rows), min(columns, max_columns))
+    primary, d1 = model.get('primary'), model.get('decoupled_top3')
+    if not valid_top3(d1, primary=primary, matrix_shape=score_shape):
+        return None, 'INVALID_FROZEN_D1'
+    baseline = arms.get('baseline_d1')
+    if not valid_top3(baseline, primary=primary) or list(baseline) != list(d1):
+        return None, 'FROZEN_D1_MISMATCH'
+    return (arms, score_shape), None
+
+
+def _settle_shadow_arm(alternative, d1, score_shape, actual_score, exclusion):
+    scores = None
+    if exclusion is None:
+        if not valid_top3(alternative, primary=d1[0], matrix_shape=score_shape):
+            exclusion = 'INVALID_FROZEN_SHADOW_ARM'
+        elif list(alternative[:2]) != d1[:2]:
+            exclusion = 'FROZEN_SHADOW_ARM_CHANGED_FIRST_TWO'
+        else:
+            scores = list(alternative)
+    if exclusion is None and actual_score is None:
+        exclusion = 'NO_CERTIFIED_REGULATION_RESULT'
+    return {
+        'status': exclusion or 'paired',
+        'scores': scores,
+        'changed': scores != d1 if scores is not None else None,
+        'baseline_hit': actual_score in d1 if exclusion is None else None,
+        'arm_hit': actual_score in scores if exclusion is None else None,
+    }
+
+
+def _settle_shadow_match(row, record):
+    frozen, exclusion = _frozen_shadow_top3(row, record)
+    arms, score_shape = frozen if frozen is not None else ({}, None)
+    d1 = list(arms['baseline_d1']) if arms else None
+    result = row.get('qualification', {}).get('R', {})
+    actual_score = row.get('actual_score')
+    if row['settled'] is not True or result.get('status') != 'PASS' or not isinstance(actual_score, str):
+        actual_score = None
+    return {
+        'match_id': row['match_id'],
+        'freeze_id': row.get('freeze_id'),
+        'record_sha256': row.get('record_sha256'),
+        'revision': row.get('revision'),
+        'high_scoring_alert_level': row.get('high_scoring_alert_level'),
+        'formal_kpi_eligible': row['formal_kpi_eligible'] is True and row['status'] == 'AVAILABLE',
+        'baseline_d1': d1,
+        'actual_score': actual_score,
+        'arms': {
+            name: _settle_shadow_arm(arms.get(name), d1, score_shape, actual_score, exclusion)
+            for name in ARM_NAMES[1:]
+        },
+    }
+
+
+def _shadow_arm_summary(arms, cohort_count, batch_count, safe_rate):
+    paired = [arm for arm in arms if arm['status'] == 'paired']
+    count = len(paired)
+    baseline_hits = sum(arm['baseline_hit'] for arm in paired)
+    arm_hits = sum(arm['arm_hit'] for arm in paired)
+    net_hits = arm_hits - baseline_hits
+    missing = Counter(arm['status'] for arm in arms if arm['status'] != 'paired')
+    return {
+        'scope_count': len(arms),
+        'cohort_count': cohort_count,
+        'batch_count': batch_count,
+        'frozen_arm_count': sum(arm['scores'] is not None for arm in arms),
+        'paired_count': count,
+        'scope_coverage': safe_rate(count, len(arms)),
+        'cohort_coverage': safe_rate(count, cohort_count),
+        'batch_coverage': safe_rate(count, batch_count),
+        'baseline_hits': baseline_hits,
+        'baseline_rate': safe_rate(baseline_hits, count),
+        'arm_hits': arm_hits,
+        'arm_rate': safe_rate(arm_hits, count),
+        'changed_count': sum(arm['changed'] for arm in paired),
+        'gained_count': sum(arm['arm_hit'] and not arm['baseline_hit'] for arm in paired),
+        'lost_count': sum(arm['baseline_hit'] and not arm['arm_hit'] for arm in paired),
+        'net_hits': net_hits if count else None,
+        'rate_delta': safe_rate(net_hits, count),
+        'missing_evidence_counts': dict(sorted(missing.items())),
+    }
+
+
+def _shadow_top3_diagnostics(rows, frozen_records, safe_rate):
+    matches = [_settle_shadow_match(row, frozen_records.get(row.get('record_sha256'))) for row in rows]
+    groups = {
+        'full_batch': matches,
+        'low_mid': [match for match in matches if match['high_scoring_alert_level'] in ('none', 'watch')],
+    }
+    cohorts = {}
+    for group, members in groups.items():
+        scopes = {'all': members, 'formal': [m for m in members if m['formal_kpi_eligible']]}
+        cohorts[group] = {
+            scope: {
+                name: _shadow_arm_summary([m['arms'][name] for m in scope_members], len(members), len(matches), safe_rate)
+                for name in ARM_NAMES[1:]
+            }
+            for scope, scope_members in scopes.items()
+        }
+    return {'version': SHADOW_TOP3_VERSION, 'cohorts': cohorts, 'matches': matches}
+
+
+def review_market_diagnostics(rows, *, frozen_records=None):
+    """Summarize scored model rows and look up shadow arms in the verified original freezes."""
     # The archive evaluator imports this module to attach diagnostics to its report.
     from .freeze_archive_review import _safe_rate, _summarize_rows, settle_asian_total
 
@@ -205,6 +385,7 @@ def review_market_diagnostics(rows):
             ),
             'matches': flip_matches,
         },
+        'shadow_top3_arms': _shadow_top3_diagnostics(alert_groups['full_batch'], frozen_records or {}, _safe_rate),
     }
 
 
@@ -238,8 +419,51 @@ def _cohort_table(groups, labels, fmt_pct):
     return lines
 
 
+def _shadow_top3_markdown(section, fmt_pct):
+    lines = [
+        '',
+        '### 冻结影子三比分同场对照',
+        '',
+        '按首个符合报价和赛前冻结资格的 Sharp 版本锁定同场 D1 和影子方案。缺少合格版本的比赛以首次冻结留在全批覆盖。'
+        '配对使用该版的有效比分矩阵与同一份认证的 90 分钟赛果。正式口径要求报价、赛前冻结和赛果资格均通过。'
+        'HS 低中仅含 `none` 与 `watch`。',
+        '',
+        '| 分组 | 口径 | 影子方案 | 已冻结方案 | 配对覆盖（口径 / 分组 / 全批） | D1 命中 | 影子命中 | 改分 / 改对 / 改错 | 净增与命中率差 |',
+        '| --- | --- | --- | --- | --- | --- | --- | --- | --- |',
+    ]
+    missing = []
+    for group, group_label in (('full_batch', '全批'), ('low_mid', 'HS 低中')):
+        for scope, scope_label in (('all', '全部可评'), ('formal', '正式')):
+            for name, arm_label in SHADOW_ARM_LABELS.items():
+                stats = section['cohorts'][group][scope][name]
+                count = stats['paired_count']
+                coverage = ' / '.join(
+                    f"{count}/{stats[f'{key}_count']}（{fmt_pct(stats[f'{key}_coverage'])}）"
+                    for key in ('scope', 'cohort', 'batch')
+                )
+                change = (
+                    f"{stats['net_hits']:+d}（{stats['rate_delta'] * 100:+.1f} 个百分点）"
+                    if count else '证据不足'
+                )
+                lines.append(
+                    f"| {group_label} | {scope_label} | {arm_label} | {stats['frozen_arm_count']}/{stats['scope_count']} "
+                    f"| {coverage} | {stats['baseline_hits']}/{count}（{fmt_pct(stats['baseline_rate'])}） "
+                    f"| {stats['arm_hits']}/{count}（{fmt_pct(stats['arm_rate'])}） "
+                    f"| {stats['changed_count']} / {stats['gained_count']} / {stats['lost_count']} | {change} |"
+                )
+                if stats['missing_evidence_counts']:
+                    reasons = '、'.join(
+                        f'{SHADOW_EXCLUSION_LABELS[reason]} {total} 场'
+                        for reason, total in stats['missing_evidence_counts'].items()
+                    )
+                    missing.append(f'- {group_label} · {scope_label} · {arm_label}未配对包括{reasons}。')
+    if missing:
+        lines.extend(['', *missing])
+    return lines
+
+
 def market_diagnostics_markdown(diagnostics):
-    """Render HS, probability and same-quote total diagnostics in Chinese Markdown."""
+    """Render frozen alert, score and total diagnostics in Chinese Markdown."""
     from .freeze_archive_review import _fmt_pct
 
     lines = [
@@ -305,4 +529,6 @@ def market_diagnostics_markdown(diagnostics):
             missing_evidence.append(f'- {label}未配对包括{reasons}。')
     if missing_evidence:
         lines.extend(['', *missing_evidence])
+    if 'shadow_top3_arms' in diagnostics:
+        lines.extend(_shadow_top3_markdown(diagnostics['shadow_top3_arms'], _fmt_pct))
     return lines
