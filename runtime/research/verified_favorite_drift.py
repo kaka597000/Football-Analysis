@@ -5,16 +5,18 @@ from datetime import datetime, timedelta, timezone
 
 try:
     from runtime.quote_contract import (
-        _infer_quote_rows, _odds_api_quote_rows, _retained_quote_response,
+        CAPTURE_CLOCK_FIELDS, _infer_quote_rows, _odds_api_quote_rows, _retained_quote_response,
         aware, canonical_bookmaker, has_proxy_time_metadata, normalize_host, quote_time_authenticity,
+        retained_capture_time,
     )
     from runtime.sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE, SIDES, collect_valid_market_snapshots, power_devig, resolve_valid_1x2_book_quotes,
     )
 except ModuleNotFoundError:
     from quote_contract import (
-        _infer_quote_rows, _odds_api_quote_rows, _retained_quote_response,
+        CAPTURE_CLOCK_FIELDS, _infer_quote_rows, _odds_api_quote_rows, _retained_quote_response,
         aware, canonical_bookmaker, has_proxy_time_metadata, normalize_host, quote_time_authenticity,
+        retained_capture_time,
     )
     from sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE, SIDES, collect_valid_market_snapshots, power_devig, resolve_valid_1x2_book_quotes,
@@ -55,19 +57,24 @@ def _snapshot_rows(rows):
 
 
 def _collect_history(fixture, rows):
+    # Reuse the core shape, scope, URL, and clock checks. Bind the original raw
+    # identity evidence later, at each endpoint's own availability cutoff.
+    projected = [dict(row, source_evidence=None, evidence=None) for row in rows]
+    originals = {id(candidate): row for candidate, row in zip(projected, rows)}
+    fixture = dict(fixture, quote_source_evidence={})
     try:
-        return collect_valid_market_snapshots(dict(fixture, market_snapshots=rows), max_age=LOOKBACK)
+        eligible = collect_valid_market_snapshots(dict(fixture, market_snapshots=projected), max_age=LOOKBACK)
     except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
-        # A malformed retained response must not discard independent source rows.
-        eligible = defaultdict(list)
-        for row in rows:
+        eligible = {}
+        for row in projected:
             try:
                 validated = collect_valid_market_snapshots(dict(fixture, market_snapshots=[row]), max_age=LOOKBACK)
             except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
                 continue
             for book, markets in validated.items():
-                eligible[book].extend(markets['1x2'])
-        return {book: {'1x2': entries} for book, entries in eligible.items()}
+                eligible.setdefault(book, {'1x2': []})['1x2'].extend(markets['1x2'])
+    return {book: {'1x2': [originals[id(row)] for row in markets['1x2']]}
+            for book, markets in eligible.items()}
 
 
 def _effective_captures(prediction, fixture):
@@ -101,26 +108,130 @@ def _source_quote_is_unambiguous(row, capture, proof):
     return versions == {(capture.quoted_at, capture.prices)}
 
 
+def _bound_clock(receipt, sha, url, cutoff, *, expected=None):
+    if (not isinstance(receipt, dict) or receipt.get('sha256') != sha or receipt.get('url') != url
+            or has_proxy_time_metadata(receipt)):
+        raise ValueError('capture receipt does not identify the retained response')
+    return retained_capture_time(receipt, cutoff=cutoff, expected=expected)
+
+
+def _has_capture_clock(proof):
+    return isinstance(proof, dict) and any(key in proof for key in (*CAPTURE_CLOCK_FIELDS, 'capture_receipt'))
+
+
+def _cached_capture_time(proof, sha, url):
+    # A byte-addressed cache may carry a receipt for a different fetch. First check
+    # its own chronology before deciding whether it can attest this observation.
+    if _has_capture_clock(proof):
+        return _bound_clock({'sha256': sha, **proof}, sha, url, datetime.max.replace(tzinfo=timezone.utc))
+    return None
+
+
+def _timed_quote_proof(row, retained, capture, cutoff):
+    sha, url = capture.source_sha256, row['source_url']
+    attached = [row[key] for key in ('source_evidence', 'evidence') if row.get(key) is not None]
+    cached = retained.get(sha)
+    proof = attached[0] if attached else cached
+    if not isinstance(proof, dict):
+        raise ValueError('missing retained quote response')
+    retained_capture_time(row, cutoff=cutoff, expected=capture.query_time)
+    receipt = row.get('capture_receipt')
+    for original in attached:
+        if not isinstance(original, dict) or original.get('sha256', sha) != sha or original.get('url', url) != url:
+            raise ValueError('inline evidence disagrees with the quote source')
+        if _has_capture_clock(original):
+            _bound_clock({'sha256': sha, **original}, sha, url, cutoff, expected=capture.query_time)
+            receipt = original
+
+    # The cache is indexed by response bytes. A valid later fetch of identical bytes is
+    # separate evidence, while a contradiction within this capture must still veto it.
+    cached_at = _cached_capture_time(cached, sha, url)
+    if cached_at is not None:
+        if cached_at == capture.query_time:
+            receipt = receipt or cached
+        elif receipt is None:
+            raise ValueError('cached response was fetched at a different time')
+    if receipt is None or proof.get('sha256', sha) != sha or proof.get('url', url) != url:
+        raise ValueError('quote response lacks a matching independent capture receipt')
+    if receipt is proof:
+        return proof
+    # Use this fetch's clocks with the retained bytes. Preserve other response metadata
+    # for the normal source/proxy checks and never infer a receipt from normalized odds.
+    scoped = {key: value for key, value in proof.items() if key not in (*CAPTURE_CLOCK_FIELDS, 'capture_receipt')}
+    return {**scoped, **{key: receipt[key] for key in ('url', 'sha256', *CAPTURE_CLOCK_FIELDS, 'capture_receipt')
+                         if key in receipt}}
+
+
+def _timed_identity_context(fixture, row, retained, cutoff):
+    # The byte cache may contain the same scoreboard or provider response from multiple
+    # captures. A bound per-capture receipt identifies the clock for this particular row.
+    scoped = dict(fixture)
+    item = dict(row)
+    usable = {}
+    for sha, entry in retained.items():
+        try:
+            retained_capture_time(entry, cutoff=cutoff)
+        except (TypeError, ValueError):
+            continue
+        usable[sha] = entry
+    scoped['quote_source_evidence'] = usable
+    for key, receipt_key in (('identity_evidence', 'identity_receipt'),
+                             ('provider_event_evidence', 'provider_event_receipt'),
+                             ('event_evidence', None)):
+        if key in scoped:
+            try:
+                retained_capture_time(scoped[key], cutoff=cutoff)
+            except (TypeError, ValueError):
+                del scoped[key]
+        if receipt_key is not None and receipt_key in row:
+            receipt = row[receipt_key]
+            sha = receipt['sha256']
+            raw = row[key] if key in row else retained[sha]
+            url = raw['url'] if key in row else receipt['url']
+            stamp = _bound_clock(receipt, sha, url, cutoff)
+            if raw.get('sha256', sha) != sha:
+                raise ValueError('auxiliary capture receipt checksum differs from retained source')
+            if key in row:
+                retained_capture_time(raw, cutoff=cutoff, expected=stamp)
+            else:
+                _cached_capture_time(raw, sha, url)
+            # The receipt contains the request clocks; take only the raw bytes from the cache.
+            raw_key = 'payload' if 'payload' in raw else 'file'
+            item[key] = {**receipt, raw_key: raw[raw_key]}
+            _retained_quote_response(item[key], sha)
+            usable[sha] = item[key]
+        elif key in row:
+            retained_capture_time(row[key], cutoff=cutoff)
+            _retained_quote_response(row[key], row[key]['sha256'])
+    return scoped, item
+
+
 def _verified_availability(fixture, row, capture, cutoff):
     try:
         # Retained channel history may carry the original snapshot's availability clock.
         available_at = capture.query_time
-        if any(key in row for key in ('origin_cutoff_at', 'origin_created_at', 'origin_market_max_age_seconds')):
+        origin_cutoff = cutoff
+        if any(key in row for key in ('origin_cutoff_at', 'origin_created_at', 'origin_market_max_age_seconds',
+                                      'origin_snapshot_sha256', 'origin_channel_created_at')):
             origin_cutoff = aware(row['origin_cutoff_at'])
-            available_at = aware(row['origin_created_at'])
+            created = aware(row['origin_created_at'])
+            available_at = aware(row.get('origin_channel_created_at', row['origin_created_at']))
             age = row.get('origin_market_max_age_seconds', MAXIMUM_QUOTE_AGE.total_seconds())
-            if (not capture.query_time <= origin_cutoff <= available_at <= cutoff
+            if 'origin_snapshot_sha256' in row:
+                sha = row['origin_snapshot_sha256']
+                if not isinstance(sha, str) or len(sha) != 64 or any(c not in '0123456789abcdef' for c in sha):
+                    return None
+            if (not capture.query_time <= origin_cutoff <= created <= available_at <= cutoff
                     or type(age) not in (int, float) or not 0 <= age <= MAXIMUM_QUOTE_AGE.total_seconds()
                     or origin_cutoff - capture.quoted_at > timedelta(seconds=age)):
                 return None
-            fixture = dict(fixture, cutoff_at=row['origin_cutoff_at'])
+        fixture = dict(fixture, cutoff_at=origin_cutoff.isoformat())
         retained = fixture.get('quote_source_evidence')
-        proof = row.get('source_evidence', row.get('evidence'))
-        if proof is None and isinstance(retained, dict):
-            proof = retained.get(capture.source_sha256)
-        if isinstance(proof, dict) and 'captured_at' in proof and aware(proof['captured_at']) != capture.query_time:
-            return None
-        if (quote_time_authenticity(fixture, row, require_quote_evidence=True)['authentic']
+        retained = retained if isinstance(retained, dict) else {}
+        proof = _timed_quote_proof(row, retained, capture, origin_cutoff)
+        context, item = _timed_identity_context(fixture, row, retained, origin_cutoff)
+        item['source_evidence'] = proof
+        if (quote_time_authenticity(context, item, require_quote_evidence=True)['authentic']
                 and _source_quote_is_unambiguous(row, capture, proof)):
             return available_at
     except (AttributeError, KeyError, OSError, OverflowError, TypeError, ValueError):
@@ -199,33 +310,37 @@ def evaluate(prediction, fixture, favorite_side):
 
     # Authenticate quotes individually so unrelated market evidence cannot change a series.
     quote_context = dict(fixture, market_snapshots=[], total_quote=None)
-    verified = {}
+    anchors_by_series = {}
     anchor_hosts = defaultdict(set)
     for (bookmaker, host, event), candidates in sorted(series.items()):
-        if len(quote_times[bookmaker, event]) < 2 or not any(is_anchor for _, _, is_anchor in candidates):
+        if len(quote_times[bookmaker, event]) < 2:
             continue
-        captures = {}
         anchors = set()
         for row, capture, is_anchor in candidates:
-            available_at = _verified_availability(quote_context, row, capture, cutoff)
-            if available_at is None:
-                continue
-            captures[capture] = min(captures.get(capture, available_at), available_at)
-            if is_anchor:
+            if is_anchor and _verified_availability(quote_context, row, capture, cutoff) is not None:
                 anchors.add(capture)
                 anchor_hosts[bookmaker, event, capture].add(host)
-        verified[bookmaker, host, event] = captures, anchors
+        if anchors:
+            anchors_by_series[bookmaker, host, event] = anchors
 
     favorite_index = SIDES.index(favorite_side)
     change, evidence = None, None
-    for (bookmaker, host, event), (captures, anchors) in verified.items():
+    for (bookmaker, host, event), anchors in anchors_by_series.items():
         anchors = [capture for capture in anchors if len(anchor_hosts[bookmaker, event, capture]) == 1]
-        if not anchors or not _history_is_consistent(captures):
+        if not anchors:
             continue
         last = max(anchors)
-        earlier = [capture for capture, available_at in captures.items()
-                   if capture.quoted_at < last.quoted_at and capture.query_time < last.query_time
-                   and available_at <= last.query_time]
+        # A later archive or identity capture cannot qualify (or invalidate) an earlier
+        # comparison. Check all evidence that was knowable at the selected endpoint.
+        comparable = {last}
+        for row, capture, _ in series[bookmaker, host, event]:
+            if (capture not in comparable and capture.query_time <= last.query_time
+                    and _verified_availability(quote_context, row, capture, last.query_time) is not None):
+                comparable.add(capture)
+        if not _history_is_consistent(comparable):
+            continue
+        earlier = [capture for capture in comparable
+                   if capture.quoted_at < last.quoted_at and capture.query_time < last.query_time]
         if not earlier:
             continue
         first = min(earlier)

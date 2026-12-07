@@ -55,9 +55,22 @@ class MarketBridgeTests(unittest.TestCase):
         path = root/'market-channel.json'; path.write_text(json.dumps(data))
         return path, data
 
-    def certified_channel(self, root, fixture, quote_at, prices, *, event_id='fixture-1', bookmaker='pinnacle'):
+    def retained_metadata(self, root, name, payload, url, captured_at, changes):
+        raw = json.dumps(payload).encode()
+        (root / f'{name}.json').write_bytes(raw)
+        return {
+            'file': f'{name}.json', 'sha256': hashlib.sha256(raw).hexdigest(), 'url': url,
+            'captured_at': captured_at.isoformat(),
+            'query_time': captured_at.astimezone(timezone(timedelta(hours=8))).isoformat(),
+            'requested_at': (captured_at - timedelta(seconds=3)).isoformat(),
+            'request_started_at': (captured_at - timedelta(seconds=2)).isoformat(),
+            **changes.get(name, {}),
+        }
+
+    def certified_channel(self, root, fixture, quote_at, prices, *, event_id='fixture-1', bookmaker='pinnacle',
+                          clock_changes=None, capture_delay_seconds=5, total_line=2.5):
         root.mkdir()
-        captured_at = quote_at + timedelta(seconds=5)
+        captured_at = quote_at + timedelta(seconds=capture_delay_seconds)
         frozen_at = captured_at + timedelta(seconds=2)
         identity = {
             'leagues': [{'slug': 'eng.1'}],
@@ -79,23 +92,61 @@ class MarketBridgeTests(unittest.TestCase):
                     {'name': side.title(), 'price': price} for side, price in prices.items()
                 ]},
                 {'key': 'totals', 'last_update': quote_at.isoformat(), 'outcomes': [
-                    {'name': 'Over', 'point': 2.5, 'price': 1.9},
-                    {'name': 'Under', 'point': 2.5, 'price': 2.0},
+                    {'name': 'Over', 'point': total_line, 'price': 1.9},
+                    {'name': 'Under', 'point': total_line, 'price': 2.0},
                 ]},
             ]}],
         }]
-        metadata = []
-        for name, payload, url in (
-            ('odds.json', odds, 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds'),
-            ('identity.json', identity, 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard'),
-        ):
-            raw = json.dumps(payload).encode()
-            (root / name).write_bytes(raw)
-            metadata.append({'file': name, 'sha256': hashlib.sha256(raw).hexdigest(), 'url': url,
-                             'captured_at': captured_at.isoformat()})
+        sources = (
+            ('odds', odds, 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds'),
+            ('identity', identity, 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard'),
+        )
+        metadata = [self.retained_metadata(root, name, payload, url, captured_at, clock_changes or {})
+                    for name, payload, url in sources]
         channel = build_odds_channel(root, *metadata, cutoff=frozen_at.isoformat(), now=frozen_at,
                                      competition='eng.1', market_max_age_seconds=3600)
         self.assertEqual(channel['verified_quote_count'], 2, channel['excluded'])
+        (root / 'source-metadata.json').write_text(json.dumps(dict(zip(('odds', 'identity'), metadata))), encoding='utf-8')
+        (root / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
+        return channel
+
+    def certified_infer_channel(self, root, fixture, quote_at, prices, *, clock_changes=None, total_line=2.5):
+        root.mkdir()
+        captured_at = quote_at + timedelta(seconds=5)
+        frozen_at = captured_at + timedelta(seconds=2)
+        identity = {'leagues': [{'slug': 'uefa.nations'}], 'events': [{
+            'id': '1', 'date': fixture['kickoff_at'], 'season': {'slug': 'league-phase', 'type': {'id': '1'}},
+            'status': {'type': {'state': 'pre', 'completed': False}}, 'competitions': [
+                {'group': {'name': 'Group A1'}, 'competitors': [
+                    {'homeAway': side, 'team': {'id': number, 'displayName': side.title()}}
+                    for side, number in (('home', '10'), ('away', '20'))
+                ]},
+            ],
+        }]}
+        provider_events = {'data': [{
+            'id': 'evt_SYNTHETIC', 'sport': 'football', 'league': {'id': 'lg_BEJAVP29', 'name': 'UEFANLA'},
+            'home_team': {'id': 'tm_HOME', 'name': 'Home'}, 'away_team': {'id': 'tm_AWAY', 'name': 'Away'},
+            'scheduled_at': fixture['kickoff_at'], 'status': 'scheduled',
+        }], 'page': {'next_cursor': None}}
+        odds = {'event_id': 'evt_SYNTHETIC', 'stale': False, 'odds': [
+            {'bookmaker': 'pinnacle', 'market_type': 'h2h', 'period': 'full_time', 'prices': prices,
+             'format': 'decimal', 'status': 'open', 'as_of': quote_at.isoformat()},
+            {'bookmaker': 'pinnacle', 'market_type': 'totals', 'period': 'full_time', 'line': total_line,
+             'prices': {'over': 1.9, 'under': 2.0}, 'format': 'decimal', 'status': 'open', 'as_of': quote_at.isoformat()},
+        ]}
+        events_meta, odds_meta, identity_meta = [
+            self.retained_metadata(root, name, payload, url, captured_at, clock_changes or {})
+            for name, payload, url in (
+                ('events', provider_events, 'https://api.infersports.dev/v1/events'),
+                ('odds', odds, 'https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds'),
+                ('identity', identity, 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard'),
+            )
+        ]
+        channel = build_infer_channel(root, events_meta, [odds_meta], identity_meta, cutoff=frozen_at.isoformat(),
+                                      now=frozen_at, fixtures=[fixture])
+        self.assertEqual(channel['verified_quote_count'], 2, channel['excluded'])
+        (root / 'source-metadata.json').write_text(json.dumps({'identity': identity_meta, 'events': [events_meta],
+                                                              'odds': [odds_meta]}), encoding='utf-8')
         (root / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
         return channel
 
@@ -104,12 +155,14 @@ class MarketBridgeTests(unittest.TestCase):
         fixture = dict(self.fixture, competition='eng.1', score_basis='regulation_90', kickoff_at=kickoff.isoformat())
         return fixture, kickoff
 
-    def assert_same_live_prediction(self, baseline, with_history):
+    def assert_same_live_prediction(self, baseline, with_history, *, compare_movement=True):
         for key in ('matrix', 'matrix_hash', 'consensus_matrix_sha256', 'kernel_matrix_sha256',
                     'primary', 'primary_probability', 'top3', 'wdl', 'wdl_probabilities',
                     'full_win_total', 'implied_means', 'formal_kpi_eligible', 'market_quality_tier',
-                    'book_provenance', 'market_movement'):
+                    'book_provenance'):
             self.assertEqual(baseline[key], with_history[key], key)
+        if compare_movement:
+            self.assertEqual(baseline['market_movement'], with_history['market_movement'])
         self.assertEqual(baseline['match_alerts']['high_scoring_alert'],
                          with_history['match_alerts']['high_scoring_alert'])
 
@@ -219,57 +272,259 @@ class MarketBridgeTests(unittest.TestCase):
     def test_infer_history_retains_independent_provider_event_evidence(self):
         fixture, kickoff = self.alert_fixture()
         fixture.update(competition='uefa.nations', cohort='uefa.nations:A:league-phase', stage='league-phase')
-        board = {'leagues': [{'slug': 'uefa.nations'}], 'events': [{
-            'id': '1', 'date': fixture['kickoff_at'], 'season': {'slug': 'league-phase', 'type': {'id': '1'}},
-            'status': {'type': {'state': 'pre', 'completed': False}}, 'competitions': [
-                {'group': {'name': 'Group A1'}, 'competitors': [
-                    {'homeAway': side, 'team': {'id': number, 'displayName': side.title()}}
-                    for side, number in (('home', '10'), ('away', '20'))
-                ]},
-            ],
-        }]}
-        provider_events = {'data': [{
-            'id': 'evt_SYNTHETIC', 'sport': 'football', 'league': {'id': 'lg_BEJAVP29', 'name': 'UEFANLA'},
-            'home_team': {'id': 'tm_HOME', 'name': 'Home'}, 'away_team': {'id': 'tm_AWAY', 'name': 'Away'},
-            'scheduled_at': fixture['kickoff_at'], 'status': 'scheduled',
-        }], 'page': {'next_cursor': None}}
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
             for name, hours, home in (('earlier', 12, 1.40), ('live', 2, 1.80)):
-                channel_dir = root / name
-                channel_dir.mkdir()
-                quote_at = kickoff - timedelta(hours=hours)
-                capture_at = quote_at + timedelta(seconds=5)
-                frozen_at = capture_at + timedelta(seconds=2)
-                odds = {'event_id': 'evt_SYNTHETIC', 'stale': False, 'odds': [{
-                    'bookmaker': 'pinnacle', 'market_type': 'h2h', 'period': 'full_time',
-                    'prices': {'home': home, 'draw': 3.75, 'away': 4.80}, 'format': 'decimal',
-                    'status': 'open', 'as_of': quote_at.isoformat(),
-                }]}
-                metadata = []
-                for source, payload, url in (
-                    ('events.json', provider_events, 'https://api.infersports.dev/v1/events'),
-                    ('odds.json', odds, 'https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds'),
-                    ('identity.json', board, 'https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard'),
-                ):
-                    raw = json.dumps(payload).encode()
-                    (channel_dir / source).write_bytes(raw)
-                    metadata.append({'file': source, 'sha256': hashlib.sha256(raw).hexdigest(),
-                                     'url': url, 'captured_at': capture_at.isoformat()})
-                events, odds, identity = metadata
-                channel = build_infer_channel(channel_dir, events, [odds], identity, cutoff=frozen_at.isoformat(),
-                                              now=frozen_at, fixtures=[fixture])
-                self.assertEqual(channel['verified_quote_count'], 1, channel['excluded'])
-                (channel_dir / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
+                self.certified_infer_channel(root / name, fixture, kickoff - timedelta(hours=hours),
+                                             {'home': home, 'draw': 3.75, 'away': 4.80})
 
             attached, _ = attach_market_bundle(fixture, root, now=self.now)
             earlier, = attached['source_evidence']['alert_history_1x2']
             proof = earlier['provider_event_evidence']
-            self.assertEqual(json.loads(proof['payload']), provider_events)
+            self.assertEqual(proof['payload'].encode(), (root / 'earlier' / 'events.json').read_bytes())
             self.assertEqual(proof['sha256'], hashlib.sha256(proof['payload'].encode()).hexdigest())
             self.assertTrue(quote_time_authenticity(fixture, earlier)['authentic'])
             del earlier['provider_event_evidence']
             self.assertFalse(quote_time_authenticity(fixture, earlier)['authentic'])
+
+    def test_original_capture_clocks_agree_between_directory_and_serialized_history(self):
+        fixture, kickoff = self.alert_fixture()
+        earlier_quote = kickoff - timedelta(hours=12)
+        late_alias = (earlier_quote + timedelta(seconds=6)).isoformat()
+        nations = dict(fixture, competition='uefa.nations', cohort='uefa.nations:A:league-phase', stage='league-phase')
+        for build, match in ((self.certified_channel, fixture), (self.certified_infer_channel, nations)):
+            variations = (None, ('odds', 'request_started_at'), ('odds', 'query_time'),
+                          ('identity', 'request_started_at'))
+            if build == self.certified_infer_channel:
+                variations += (('events', 'request_started_at'),)
+            else:
+                variations += (('odds', 'requested_at'),)
+            for variation in variations:
+                with self.subTest(provider=build.__name__, variation=variation), tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    early_dir, live_dir = root / 'earlier', root / 'live'
+                    changes = {variation[0]: {variation[1]: late_alias}} if variation else {}
+                    origin = build(early_dir, match, earlier_quote, {'home': 1.36, 'draw': 5.30, 'away': 9.50},
+                                   clock_changes=changes, total_line=3.0)
+                    origin_time = origin['created_at']
+                    early_input = dict(match, cutoff_at=origin_time)
+                    early, _ = attach_market_bundle(early_input, early_dir, now=datetime.fromisoformat(origin_time))
+                    early_row = next(row for row in early['market_snapshots'] if row['market'] == '1x2')
+                    self.assertTrue(run_prediction(early)['formal_kpi_eligible'])
+
+                    saved = origin['snapshots'][0]
+                    upstream = next(row for row in saved['observations'] if row['value']['market'] == 'h2h')
+                    saved_receipt = upstream['evidence']['capture_receipt']
+                    self.assertEqual(saved_receipt['captured_at'], upstream['observed_at'])
+                    self.assertTrue(saved_receipt['query_time'].endswith('+08:00') or variation == ('odds', 'query_time'))
+                    self.assertTrue(saved_receipt['requested_at'])
+                    self.assertTrue(saved_receipt['request_started_at'])
+                    if variation:
+                        field = {'odds': 'evidence', 'identity': 'identity_evidence', 'events': 'provider_event_evidence'}
+                        metadata = upstream[field[variation[0]]]
+                        self.assertEqual(metadata.get('capture_receipt', metadata)[variation[1]], late_alias)
+                        self.assertIsNone(early_row['capture_receipt'])
+                    else:
+                        self.assertEqual(early_row['capture_receipt'], saved_receipt)
+                        self.assertEqual(early_row['origin_channel_created_at'], origin_time)
+                        self.assertEqual(early_row['origin_snapshot_sha256'], saved['snapshot_sha256'])
+                        self.assertEqual(early_row['origin_market_max_age_seconds'], 3600)
+                        self.assertEqual(set(early['quote_source_evidence'][early_row['source_sha256']]), {'payload'})
+
+                    build(live_dir, match, kickoff - timedelta(hours=2), {'home': 1.80, 'draw': 3.75, 'away': 4.80})
+                    clean, _ = attach_market_bundle(match, live_dir, now=self.now)
+                    directory_path, _ = attach_market_bundle(match, root, now=self.now)
+                    serialized = json.loads(json.dumps(early))
+                    serialized['cutoff_at'] = match['cutoff_at']
+                    reused, _ = attach_market_bundle(serialized, live_dir, now=self.now)
+                    self.assertEqual(clean['total_quote'], reused['total_quote'])
+                    self.assertEqual(clean['market_snapshots'], directory_path['market_snapshots'])
+                    baseline = run_prediction(clean)
+                    self.assertTrue(baseline['formal_kpi_eligible'])
+                    details = []
+                    for path, compare_movement in ((directory_path, True), (reused, False)):
+                        output = run_prediction(path)
+                        self.assert_same_live_prediction(baseline, output, compare_movement=compare_movement)
+                        details.append(output['match_alerts']['upset_alert']['signals_detail'])
+                    self.assertEqual(*details)
+                    if variation:
+                        self.assertIsNone(details[0]['favorite_drift_change'])
+                        self.assertNotIn('source_evidence', directory_path)
+                    else:
+                        self.assertLess(details[0]['favorite_drift_change'], -0.04)
+                        earlier, = directory_path['source_evidence']['alert_history_1x2']
+                        for key in ('capture_receipt', 'identity_receipt', 'origin_channel_created_at'):
+                            self.assertEqual(earlier[key], early_row[key])
+                        aux_key = 'identity_receipt'
+                        early_aux = early_row[aux_key]
+                        last_row = next(row for row in clean['market_snapshots'] if row['market'] == '1x2')
+                        self.assertEqual(early_aux['sha256'], last_row[aux_key]['sha256'])
+                        self.assertNotEqual(early_aux['captured_at'], last_row[aux_key]['captured_at'])
+
+    def test_channel_creation_after_latest_capture_prevents_reuse_as_earlier_history(self):
+        fixture, kickoff = self.alert_fixture()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            early_dir, live_dir = root / 'earlier', root / 'live'
+            origin = self.certified_channel(early_dir, fixture, kickoff - timedelta(hours=2, minutes=15),
+                                            {'home': 1.36, 'draw': 5.30, 'away': 9.50})
+            after_live_capture = self.now - timedelta(seconds=1)
+            origin['created_at'] = after_live_capture.isoformat()
+            (early_dir / 'market-channel.json').write_text(json.dumps(origin), encoding='utf-8')
+            early_fixture = dict(fixture, cutoff_at=origin['created_at'])
+            early, _ = attach_market_bundle(early_fixture, early_dir, now=after_live_capture)
+            normalized = json.loads(json.dumps(early))
+            earlier, = [row for row in normalized['market_snapshots'] if row['market'] == '1x2']
+            self.assertEqual(earlier['origin_channel_created_at'], after_live_capture.isoformat())
+            self.assertEqual(earlier['origin_created_at'], origin['snapshots'][0]['created_at'])
+            self.assertIsInstance(earlier['capture_receipt'], dict)
+            self.certified_channel(live_dir, fixture, kickoff - timedelta(hours=2),
+                                   {'home': 1.80, 'draw': 3.75, 'away': 4.80})
+            directory, _ = attach_market_bundle(fixture, root, now=self.now)
+            reused, _ = attach_market_bundle(dict(fixture, market_snapshots=[earlier],
+                                                  quote_source_evidence=normalized['quote_source_evidence']),
+                                             live_dir, now=self.now)
+            self.assertNotIn('source_evidence', directory)
+            for path in (directory, reused):
+                output = run_prediction(path)
+                self.assertTrue(output['formal_kpi_eligible'])
+                self.assertIsNone(output['match_alerts']['upset_alert']['signals_detail']['favorite_drift_change'])
+
+    def test_legacy_channel_reconciles_independent_adjacent_capture_metadata(self):
+        fixture, kickoff = self.alert_fixture()
+        nations = dict(fixture, competition='uefa.nations', cohort='uefa.nations:A:league-phase', stage='league-phase')
+        for build, match in ((self.certified_channel, fixture), (self.certified_infer_channel, nations)):
+            for case in ('valid', 'late_request', 'unreadable', 'ambiguous', 'wrong_checksum'):
+                with self.subTest(provider=build.__name__, case=case), tempfile.TemporaryDirectory() as folder:
+                    root = Path(folder)
+                    earlier_dir, live_dir = root / 'earlier', root / 'live'
+                    first_quote = kickoff - timedelta(hours=12)
+                    changes = {'odds': {'request_started_at': (first_quote + timedelta(seconds=6)).isoformat()}}
+                    origin = build(earlier_dir, match, first_quote, {'home': 1.36, 'draw': 5.30, 'away': 9.50},
+                                   total_line=3.0, clock_changes=changes if case == 'late_request' else None)
+                    saved = origin['snapshots'][0]
+                    for row in saved['observations']:
+                        row['evidence'].pop('capture_receipt', None)
+                    saved['snapshot_sha256'] = digest({k: v for k, v in saved.items() if k != 'snapshot_sha256'})
+                    (earlier_dir / 'market-channel.json').write_text(json.dumps(origin), encoding='utf-8')
+                    manifest_path = earlier_dir / 'source-metadata.json'
+                    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+                    odds_meta = manifest['odds'][0] if isinstance(manifest['odds'], list) else manifest['odds']
+                    if case == 'ambiguous':
+                        manifest['odds'] = [odds_meta, odds_meta]
+                    elif case == 'wrong_checksum':
+                        odds_meta['sha256'] = '0' * 64
+                    manifest_path.write_text('{' if case == 'unreadable' else json.dumps(manifest), encoding='utf-8')
+
+                    origin_time = origin['created_at']
+                    early, _ = attach_market_bundle(dict(match, cutoff_at=origin_time), earlier_dir,
+                                                     now=datetime.fromisoformat(origin_time))
+                    early_row = next(row for row in early['market_snapshots'] if row['market'] == '1x2')
+                    self.assertTrue(run_prediction(early)['formal_kpi_eligible'])
+                    if case == 'valid':
+                        self.assertEqual(early_row['capture_receipt'], {k: v for k, v in odds_meta.items() if k != 'file'})
+                    else:
+                        self.assertIsNone(early_row['capture_receipt'])
+                    build(live_dir, match, kickoff - timedelta(hours=2), {'home': 1.80, 'draw': 3.75, 'away': 4.80})
+                    clean, _ = attach_market_bundle(match, live_dir, now=self.now)
+                    both, _ = attach_market_bundle(match, root, now=self.now)
+                    serial = json.loads(json.dumps(early))
+                    serial['cutoff_at'] = match['cutoff_at']
+                    reused, _ = attach_market_bundle(serial, live_dir, now=self.now)
+                    baseline = run_prediction(clean)
+                    for candidate in (both, reused):
+                        output = run_prediction(candidate)
+                        self.assert_same_live_prediction(baseline, output, compare_movement=False)
+                        drift = output['match_alerts']['upset_alert']['signals_detail']['favorite_drift_change']
+                        if case == 'valid':
+                            self.assertLess(drift, -0.04)
+                        else:
+                            self.assertIsNone(drift)
+
+    def test_same_response_bytes_keep_independent_live_capture_receipts(self):
+        fixture, kickoff = self.alert_fixture()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            early_dir, live_dir = root / 'earlier', root / 'live'
+            quoted_at = kickoff - timedelta(hours=2, seconds=15)
+            prices = {'home': 1.80, 'draw': 3.75, 'away': 4.80}
+            origin = self.certified_channel(early_dir, fixture, quoted_at, prices)
+            early, _ = attach_market_bundle(dict(fixture, cutoff_at=origin['created_at']), early_dir,
+                                             now=datetime.fromisoformat(origin['created_at']))
+            serial = json.loads(json.dumps(early))
+            self.certified_channel(live_dir, fixture, quoted_at, prices, capture_delay_seconds=20)
+            attached, _ = attach_market_bundle(dict(fixture, market_snapshots=serial['market_snapshots'],
+                                                    quote_source_evidence=serial['quote_source_evidence']),
+                                               live_dir, now=self.now)
+            first, last = [row for row in attached['market_snapshots'] if row['market'] == '1x2']
+            sha = first['source_sha256']
+            self.assertEqual(sha, last['source_sha256'])
+            self.assertEqual(set(attached['quote_source_evidence'][sha]), {'payload'})
+            self.assertNotEqual(first['query_time'], last['query_time'])
+            for row in (first, last):
+                self.assertEqual(row['capture_receipt']['sha256'], sha)
+                self.assertEqual(row['capture_receipt']['captured_at'], row['query_time'])
+            prediction = run_prediction(attached)
+            self.assertTrue(prediction['formal_kpi_eligible'])
+            self.assertIsNone(prediction['match_alerts']['upset_alert']['signals_detail']['favorite_drift_change'])
+
+    def test_reattach_restores_only_compatible_exact_live_capture_provenance(self):
+        fixture, kickoff = self.alert_fixture()
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.certified_channel(root / 'earlier', fixture, kickoff - timedelta(hours=12),
+                                   {'home': 1.36, 'draw': 5.30, 'away': 9.50})
+            live_dir = root / 'live'
+            self.certified_channel(live_dir, fixture, kickoff - timedelta(hours=2),
+                                   {'home': 1.80, 'draw': 3.75, 'away': 4.80})
+            live, _ = attach_market_bundle(fixture, live_dir, now=self.now)
+            original = next(row for row in live['market_snapshots'] if row['market'] == '1x2')
+            clean, _ = attach_market_bundle(fixture, root, now=self.now)
+            baseline = run_prediction(clean)
+            expected = baseline['match_alerts']['upset_alert']['signals_detail']['favorite_drift_change']
+            self.assertLess(expected, -0.04)
+            legacy = json.loads(json.dumps(live))
+            anchor = next(row for row in legacy['market_snapshots'] if row['market'] == '1x2')
+            for key in ('capture_receipt', 'identity_receipt', 'provider_event_receipt'):
+                anchor.pop(key, None)
+            for key in list(anchor):
+                if key.startswith('origin_'):
+                    del anchor[key]
+
+            for case in ('missing', 'explicit_invalid', 'conflicting_receipt', 'conflicting_source',
+                         'conflicting_source_with_receipt', 'other_valid_fetch', 'conflicting_identity', 'different_url'):
+                with self.subTest(case=case):
+                    prior = deepcopy(live if case in ('conflicting_source_with_receipt', 'other_valid_fetch') else legacy)
+                    prior_row = next(row for row in prior['market_snapshots'] if row['market'] == '1x2')
+                    if case == 'explicit_invalid':
+                        prior_row['capture_receipt'] = None
+                    elif case == 'conflicting_receipt':
+                        prior_row['capture_receipt'] = dict(original['capture_receipt'], requested_at=self.now.isoformat())
+                    elif case in ('conflicting_source', 'conflicting_source_with_receipt'):
+                        proof = prior['quote_source_evidence'][anchor['source_sha256']]
+                        proof.update(captured_at=anchor['query_time'], request_started_at=self.now.isoformat())
+                    elif case == 'other_valid_fetch':
+                        proof = prior['quote_source_evidence'][anchor['source_sha256']]
+                        earlier_capture = datetime.fromisoformat(anchor['query_time']) - timedelta(seconds=1)
+                        proof.update(captured_at=earlier_capture.isoformat(), request_started_at=earlier_capture.isoformat())
+                    elif case == 'conflicting_identity':
+                        identity = original['identity_receipt']
+                        raw = prior['quote_source_evidence'][identity['sha256']]['payload']
+                        prior_row['identity_evidence'] = dict(identity, payload=raw, captured_at=self.now.isoformat())
+                    elif case == 'different_url':
+                        prior_row['source_url'] += '?bookmakers=pinnacle'
+                    result, _ = attach_market_bundle(prior, root, now=self.now)
+                    attached, = [row for row in result['market_snapshots'] if row['market'] == '1x2']
+                    prediction = run_prediction(result)
+                    self.assert_same_live_prediction(baseline, prediction)
+                    drift = prediction['match_alerts']['upset_alert']['signals_detail']['favorite_drift_change']
+                    if case in ('missing', 'other_valid_fetch'):
+                        self.assertEqual(attached, original)
+                        self.assertEqual(drift, expected)
+                    else:
+                        expected_row = dict(prior_row, capture_receipt=None) if case.startswith('conflicting_source') else prior_row
+                        self.assertEqual(attached, expected_row)
+                        self.assertIsNone(drift)
 
     def test_bad_alert_history_cannot_veto_a_live_quote_or_change_other_diagnostics(self):
         fixture, kickoff = self.alert_fixture()

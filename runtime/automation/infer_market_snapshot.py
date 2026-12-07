@@ -23,6 +23,7 @@ try:
     from runtime.automation.market_snapshot import _is_regular_season_event
     from runtime.quote_contract import (
         aware,
+        capture_receipt_fields,
         digest,
         has_proxy_time_metadata,
         is_certified_quote_host,
@@ -37,6 +38,7 @@ except ModuleNotFoundError:
     from automation.market_snapshot import _is_regular_season_event
     from quote_contract import (
         aware,
+        capture_receipt_fields,
         digest,
         has_proxy_time_metadata,
         is_certified_quote_host,
@@ -242,6 +244,8 @@ def build(root, events_meta, odds_meta, identity_meta, *, cutoff, now=None, fixt
                    'identity_evidence': identity_meta, 'provider_event_evidence': source_meta,
                    'evidence': {'file': meta['file'], 'sha256': meta['sha256'], 'url': meta['url'],
                                 'query_time': meta['captured_at'], 'identity_verified': True}}
+            if market == 'h2h':
+                row['evidence']['capture_receipt'] = capture_receipt_fields(meta)
             if aliases:
                 row['identity_alias_reviews'] = aliases
             try:

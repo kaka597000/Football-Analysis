@@ -527,6 +527,39 @@ def aware(value):
     return d
 
 
+CAPTURE_CLOCK_FIELDS = ('captured_at', 'query_time', 'requested_at', 'request_started_at')
+
+
+def capture_receipt_fields(metadata):
+    """Keep the original source identity and clocks for a single fetch of these bytes."""
+    return {key: metadata[key] for key in ('sha256', 'url', *CAPTURE_CLOCK_FIELDS) if key in metadata}
+
+
+def retained_capture_time(evidence, *, cutoff, expected=None):
+    """Read the response receipt's own clock and check it against the consuming observation."""
+    if not isinstance(evidence, dict):
+        raise ValueError('retained capture receipt required')
+    clocks = {aware(evidence[key]) for key in ('captured_at', 'query_time') if key in evidence}
+    if 'capture_receipt' in evidence:
+        original = evidence['capture_receipt']
+        checksum = evidence.get('sha256', evidence.get('source_sha256'))
+        url = evidence.get('url', evidence.get('source_url'))
+        if (not isinstance(original, dict) or 'capture_receipt' in original or not checksum or not url
+                or original.get('sha256') != checksum or original.get('url') != url
+                or has_proxy_time_metadata(original)):
+            raise ValueError('capture receipt does not identify the retained source')
+        clocks.add(retained_capture_time(original, cutoff=cutoff, expected=expected))
+    if len(clocks) != 1:
+        raise ValueError('missing or conflicting retained capture time')
+    captured = clocks.pop()
+    if captured > cutoff or (expected is not None and captured != expected):
+        raise ValueError('retained capture time differs from the observation or exceeds its cutoff')
+    for key in ('requested_at', 'request_started_at'):
+        if evidence.get(key) is not None and aware(evidence[key]) > captured:
+            raise ValueError('retained request starts after capture')
+    return captured
+
+
 def digest(value):
     return hashlib.sha256(
         json.dumps(

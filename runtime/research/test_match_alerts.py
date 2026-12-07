@@ -1,9 +1,12 @@
 """Regression tests for the read-only high-scoring and upset alerts."""
 import copy
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import subprocess
 import sys
+import tempfile
 import unittest
 
 import numpy as np
@@ -15,6 +18,7 @@ if str(RUNTIME_DIR) not in sys.path:
 
 from prediction_service import run as run_prediction
 from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, quote_time_authenticity
+from research.analysis_freeze import verify as verify_freeze
 from research.market_movement import analyze as analyze_movement
 from research.match_alerts import VERSION, analyze, classify_upset_signals, upset_thresholds
 
@@ -783,6 +787,165 @@ class VerifiedFavoriteDriftTests(unittest.TestCase):
         alert = analyze(self.prediction, self.fixture)['upset_alert']
         self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
 
+    def test_payload_only_legacy_row_needs_an_independent_bound_capture_receipt(self):
+        earlier = self.history()
+        proof = earlier.pop('source_evidence')
+        self.fixture['quote_source_evidence'][earlier['source_sha256']] = {'payload': proof['payload']}
+        earlier['captured_at'] = earlier['query_time']
+        earlier['request_started_at'] = earlier['quoted_at']
+        self.fixture['market_snapshots'].append(earlier)
+        self.assertNoDrift()
+
+        receipt = dict(sha256=earlier['source_sha256'], url=earlier['source_url'],
+                       captured_at=earlier['query_time'], requested_at=earlier['query_time'])
+        for invalid in (None, {}, dict(receipt, sha256='a' * 64), dict(receipt, url='https://example.org/'),
+                        dict(receipt, captured_at=None), dict(receipt, requested_at='not-a-clock'),
+                        dict(receipt, request_started_at='2026-11-30T02:00:00'),
+                        dict(receipt, query_time='2026-11-30T02:05:01Z'),
+                        dict(receipt, request_started_at='2026-11-30T02:05:01Z')):
+            with self.subTest(receipt=invalid):
+                earlier['capture_receipt'] = invalid
+                self.assertNoDrift()
+        earlier['capture_receipt'] = receipt
+        alert = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+        self.assertEqual(alert['signals_detail']['favorite_drift_evidence']['first_source_sha256'], receipt['sha256'])
+
+    def test_history_and_actual_market_anchor_keep_their_inclusive_age_limits(self):
+        self.fixture['cutoff_at'] = '2026-11-30T13:00:00Z'
+        edge = self.history(quoted_at='2026-11-29T13:00:00Z', query_time='2026-11-29T13:05:00Z')
+        self.fixture['source_evidence']['alert_history_1x2'] = [edge]
+        alert = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+        expired = self.history(quoted_at='2026-11-29T12:59:59Z', query_time='2026-11-29T13:05:00Z')
+        self.fixture['source_evidence']['alert_history_1x2'] = [expired]
+        self.assertNoDrift()
+        self.fixture['source_evidence']['alert_history_1x2'] = [self.history()]
+        self.fixture['cutoff_at'] = '2026-11-30T13:00:01Z'
+        self.assertNoDrift()
+
+    def test_history_receipt_binds_the_original_url_and_sha(self):
+        row = self.history()
+        raw = row['source_evidence']
+        for override in ({'url': None}, {'url': 'https://example.org/same-bytes'},
+                         {'sha256': 'f' * 64}):
+            with self.subTest(override=override):
+                self.fixture['source_evidence']['alert_history_1x2'] = [dict(row, source_evidence={**raw, **override})]
+                self.assertNoDrift()
+        without_url = {key: value for key, value in raw.items() if key != 'url'}
+        self.fixture['source_evidence']['alert_history_1x2'] = [dict(row, source_evidence=without_url)]
+        self.assertNoDrift()
+
+    def test_two_fetches_of_the_same_bytes_need_distinct_positive_receipts(self):
+        row = self.history()
+        original = row.pop('source_evidence')
+        receipt = {key: original[key] for key in ('sha256', 'url', 'query_time')}
+        self.fixture['quote_source_evidence'][receipt['sha256']] = dict(original, query_time='2026-11-30T12:06:00Z')
+        for evidence in ({'source_evidence': original}, {'capture_receipt': receipt}):
+            with self.subTest(source=list(evidence)):
+                self.fixture['source_evidence']['alert_history_1x2'] = [dict(row, **evidence)]
+                alert = analyze(self.prediction, self.fixture)['upset_alert']
+                self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+                self.assertEqual(alert['signals_detail']['favorite_drift_evidence']['first_source_sha256'],
+                                 receipt['sha256'])
+        self.fixture['source_evidence']['alert_history_1x2'] = [row]
+        self.assertNoDrift()
+
+    def test_shared_identity_bytes_cannot_hide_a_contradictory_request_clock(self):
+        row = self.history()
+        payload = '{"events":[]}'
+        sha = hashlib.sha256(payload.encode()).hexdigest()
+        receipt = dict(url='https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                       sha256=sha, captured_at=row['query_time'])
+        row['identity_receipt'] = receipt
+        self.fixture['source_evidence']['alert_history_1x2'] = [row]
+        cache = self.fixture['quote_source_evidence']
+        cache[sha] = dict(receipt, payload=payload, captured_at='2026-11-30T12:06:00Z')
+        alert = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+        cache[sha] = dict(receipt, payload=payload, requested_at='2026-11-30T02:05:01Z')
+        self.assertNoDrift()
+
+    def test_valid_receipt_does_not_mask_a_conflicting_request_on_another_copy(self):
+        earlier = self.history()
+        proof = earlier['source_evidence']
+        receipt = {key: proof[key] for key in ('sha256', 'url', 'query_time')}
+        bad = dict(receipt, requested_at='2026-11-30T02:05:01Z')
+        for field in ('source_evidence', 'evidence', 'capture_receipt', 'normalized', 'cached', 'nested'):
+            with self.subTest(field=field):
+                row = dict(earlier, capture_receipt=receipt)
+                if field == 'normalized':
+                    row['request_started_at'] = bad['requested_at']
+                elif field == 'cached':
+                    self.fixture['quote_source_evidence'][receipt['sha256']] = dict(proof, **bad)
+                elif field == 'nested':
+                    row['source_evidence'] = dict(proof, capture_receipt=bad)
+                else:
+                    row[field] = dict(proof, **bad) if field != 'capture_receipt' else bad
+                self.fixture['source_evidence']['alert_history_1x2'] = [row]
+                self.assertNoDrift()
+                self.fixture['quote_source_evidence'].pop(receipt['sha256'], None)
+
+    def test_only_evidence_available_at_the_actual_anchor_enters_the_series(self):
+        first = self.history()
+        self.fixture['source_evidence']['alert_history_1x2'] = [first]
+        original = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', original['triggered_signals'])
+        # The later capture disagrees at the first quote's instant, after the actual endpoint.
+        conflict = self.history(query_time='2026-11-30T12:05:01Z', decimal_odds=self.live['decimal_odds'])
+        self.fixture['source_evidence']['alert_history_1x2'].append(conflict)
+        self.assertEqual(analyze(self.prediction, self.fixture)['upset_alert'], original)
+        # An otherwise valid quote cannot borrow identity or archive evidence arriving this late.
+        for extra in (
+            {'identity_evidence': {'captured_at': conflict['query_time']}},
+            {'origin_cutoff_at': first['query_time'], 'origin_created_at': first['query_time'],
+             'origin_channel_created_at': conflict['query_time']},
+            {'origin_cutoff_at': first['query_time'], 'origin_created_at': first['query_time'],
+             'origin_snapshot_sha256': 'not-a-snapshot-sha'},
+        ):
+            with self.subTest(extra=extra):
+                self.fixture['source_evidence']['alert_history_1x2'] = [dict(first, **extra)]
+                self.assertNoDrift()
+
+    def test_invalid_history_preserves_an_independent_fragile_favorite_signal(self):
+        prediction = _base_prediction(1.5, 0.9)
+        prediction['wdl_probabilities'] = {'home': 0.60, 'draw': 0.22, 'away': 0.18}
+        original = analyze(prediction, self.fixture)
+        self.assertEqual(original['upset_alert']['triggered_signals'], ['LOW_TOTAL_FRAGILE_FAVORITE'])
+        self.assertEqual(original['upset_alert']['level'], 'watch')
+        earlier = self.history()
+        earlier['source_evidence']['request_started_at'] = self.live['query_time']
+        self.fixture['source_evidence']['alert_history_1x2'] = [earlier]
+        self.assertEqual(analyze(prediction, self.fixture), original)
+
+    def test_identity_response_after_both_origin_cutoffs_cannot_veto_drift(self):
+        self.fixture.update(cohort='uefa.nations', competition='uefa.nations', home='England', away='Italy')
+        url = 'https://api.infersports.dev/v1/events/evt-777001/odds'
+        self.live.update(source_url=url, origin_cutoff_at='2026-11-30T12:06:00Z',
+                         origin_created_at='2026-11-30T12:06:00Z')
+        _retain_drift_capture(self.fixture, self.live)
+        earlier = self.history(source_url=url, origin_cutoff_at='2026-11-30T02:06:00Z',
+                               origin_created_at='2026-11-30T02:07:00Z')
+        self.fixture['source_evidence']['alert_history_1x2'] = [earlier]
+        prediction = dict(self.prediction, effective_h2h_quotes={'pinnacle': self.live})
+        baseline = analyze(prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', baseline['triggered_signals'])
+
+        later_event = json.dumps({
+            'id': self.live['provider_match_id'],
+            'sport': 'football',
+            'league': {'id': 'lg_BEJAVP29', 'name': 'UEFANLA'},
+            'home_team': {'name': 'France'},
+            'away_team': {'name': self.fixture['away']},
+            'scheduled_at': self.fixture['kickoff_at'],
+        })
+        self.fixture['quote_source_evidence'][hashlib.sha256(later_event.encode()).hexdigest()] = {
+            'payload': later_event,
+            'captured_at': '2026-11-30T12:10:00Z',
+            'url': 'https://api.infersports.dev/v1/events',
+        }
+        self.assertEqual(analyze(prediction, self.fixture)['upset_alert'], baseline)
+
     def test_conflicting_alias_in_a_single_authenticated_response_is_rejected(self):
         self.live['bookmaker'] = 'Betfair Exchange'
         _retain_drift_capture(self.fixture, self.live)
@@ -849,6 +1012,111 @@ class VerifiedFavoriteDriftTests(unittest.TestCase):
             for order in ([earlier, conflict], [conflict, earlier]):
                 self.fixture['source_evidence']['alert_history_1x2'] = order
                 self.assertNoDrift()
+
+
+def _capture_clock_fixtures(now):
+    live_capture = now - timedelta(minutes=4)
+    early_capture = live_capture - timedelta(hours=10)
+    fixture = dict(match_id='espn:777001', competition='eng.1', stage='regular',
+                   home='Arsenal', away='Brentford', score_basis='regulation_90',
+                   cutoff_at=(now - timedelta(minutes=1)).isoformat(),
+                   kickoff_at=(now + timedelta(hours=1)).isoformat(),
+                   source_evidence={'alert_history_1x2': []})
+    live = _snapshot('Pinnacle', '1x2', {'home': 1.72, 'draw': 4.00, 'away': 4.80},
+                     quoted_at=(live_capture - timedelta(seconds=5)).isoformat(),
+                     query_time=live_capture.isoformat())
+    totals = dict(live, market='totals', line=3.75, decimal_odds={'over': 1.82, 'under': 2.06})
+    live_sha = _retain_drift_capture(fixture, live, totals)
+    fixture['quote_source_evidence'][live_sha]['captured_at'] = live['query_time']
+    fixture['market_snapshots'] = [live, totals]
+    fixture['total_quote'] = dict(totals, market='asian_total', verified=True, over_odds=1.82, under_odds=2.06)
+
+    history = _snapshot('Pinnacle', '1x2', {'home': 1.32, 'draw': 5.80, 'away': 9.50},
+                        quoted_at=(early_capture - timedelta(seconds=5)).isoformat(),
+                        query_time=early_capture.isoformat())
+    history.update(origin_cutoff_at=(early_capture + timedelta(seconds=2)).isoformat(),
+                   origin_created_at=(early_capture + timedelta(seconds=3)).isoformat(),
+                   origin_market_max_age_seconds=3600)
+    _retain_drift_capture(fixture, history, inline=True)
+    history['source_evidence']['captured_at'] = history['query_time']
+    fixtures = {'no_history': fixture}
+    late_request = (live_capture + timedelta(minutes=1)).isoformat()
+    for name, clocks in (
+        ('valid_history', {}),
+        ('captured_at_conflict', {'captured_at': (early_capture + timedelta(seconds=1)).isoformat()}),
+        ('request_started_at_conflict', {'request_started_at': late_request}),
+        ('requested_at_conflict', {'requested_at': late_request}),
+    ):
+        case = copy.deepcopy(fixture)
+        row = copy.deepcopy(history)
+        row['source_evidence'].update(clocks)
+        case['source_evidence']['alert_history_1x2'] = [row]
+        fixtures[name] = case
+    return fixtures
+
+
+class PublicCaptureClockTests(unittest.TestCase):
+    def test_history_clock_conflicts_cannot_change_the_first_prematch_hedge(self):
+        start = datetime.now(timezone.utc)
+        fixtures = _capture_clock_fixtures(start)
+        predictions = {}
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, fixture in fixtures.items():
+                with self.subTest(case=name):
+                    case = Path(tmp) / name
+                    case.mkdir()
+                    fixture_path = case / 'fixture.json'
+                    output_path = case / 'prediction.json'
+                    freeze_root = case / 'freezes'
+                    fixture_path.write_text(json.dumps(fixture), encoding='utf-8')
+                    completed = subprocess.run(
+                        [sys.executable, RUNTIME_DIR / 'predict_active.py', fixture_path, '--out', output_path,
+                         '--freeze-root', freeze_root], capture_output=True, text=True, cwd=RUNTIME_DIR.parent,
+                    )
+                    self.assertEqual(completed.returncode, 0, completed.stderr)
+                    output = json.loads(output_path.read_bytes())
+                    receipt = output.pop('freeze_receipt')
+                    record = verify_freeze(json.loads(Path(receipt['path']).read_bytes()))
+                    self.assertEqual(record['record_sha256'], receipt['sha256'])
+                    self.assertEqual((record['revision'], record['evaluation_slot']), (1, 'FIRST_PREMATCH'))
+                    self.assertEqual(record['fixture'], fixture)
+                    self.assertEqual(record['payload'], output)
+                    self.assertTrue(output['formal_kpi_eligible'])
+                    generated = datetime.fromisoformat(output['generated_at'])
+                    recorded = datetime.fromisoformat(record['recorded_at'])
+                    self.assertLessEqual(start, generated)
+                    self.assertLessEqual(generated, recorded)
+                    self.assertLessEqual(recorded, datetime.now(timezone.utc))
+                    predictions[name] = output
+
+        self.assertEqual(predictions.keys(), fixtures.keys())
+        baseline = predictions['no_history']
+        core_fields = ('primary', 'primary_probability', 'top3', 'decoupled_top3', 'consensus_top3', 'kernel_top3',
+                       'wdl', 'wdl_probabilities', 'full_win_total', 'matrix', 'matrix_hash', 'market_movement',
+                       'pooled_h2h_books', 'book_provenance', 'consensus_matrix_sha256', 'kernel_matrix_sha256')
+        d1 = baseline['decoupled_top3']
+        self.assertEqual(d1, ['1-1', '2-2', '2-1'])
+        baseline_alerts = baseline['match_alerts']
+        self.assertEqual(baseline_alerts['upset_alert']['level'], 'none')
+        for name, output in predictions.items():
+            with self.subTest(case=name):
+                for field in core_fields:
+                    self.assertEqual(output[field], baseline[field], field)
+                self.assertEqual(output['model']['effective_h2h_quotes'], baseline['model']['effective_h2h_quotes'])
+                alerts = output['match_alerts']
+                self.assertEqual(json.dumps(alerts['high_scoring_alert']),
+                                 json.dumps(baseline_alerts['high_scoring_alert']))
+                upset = alerts['upset_alert']
+                arms = alerts['shadow_top3_arms']
+                self.assertEqual(arms['baseline_d1'], d1)
+                if name == 'valid_history':
+                    self.assertEqual(upset['level'], 'high')
+                    self.assertEqual(upset['triggered_signals'], ['FAVORITE_DRIFT_MOVEMENT'])
+                    self.assertLess(upset['signals_detail']['favorite_drift_change'], -.04)
+                    self.assertEqual(arms['upset_hedge_top3'], [*d1[:2], '1-2'])
+                else:
+                    self.assertEqual(upset, baseline_alerts['upset_alert'])
+                    self.assertEqual(arms['upset_hedge_top3'], d1)
 
 
 if __name__ == '__main__':
