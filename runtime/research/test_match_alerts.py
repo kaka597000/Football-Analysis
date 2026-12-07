@@ -851,6 +851,61 @@ class VerifiedFavoriteDriftTests(unittest.TestCase):
         self.fixture['source_evidence']['alert_history_1x2'] = [row]
         self.assertNoDrift()
 
+    def test_clock_donor_must_authenticate_its_own_payload_or_file(self):
+        earlier = self.history()
+        original = earlier['source_evidence']
+        primary = {key: value for key, value in original.items() if key != 'query_time'}
+        receipt = {key: original[key] for key in ('sha256', 'url', 'query_time')}
+        with tempfile.TemporaryDirectory() as temp:
+            good = Path(temp) / 'quote.json'
+            bad = Path(temp) / 'different.json'
+            good.write_bytes(original['payload'].encode('utf-8'))
+            bad.write_bytes(b'[]')
+            cases = (
+                ({}, True), ({'payload': original['payload']}, True), ({'file': str(good)}, True),
+                ({'payload': '[]'}, False), ({'file': str(bad)}, False),
+                ({'payload': original['payload'], 'file': str(bad)}, False),
+                ({'payload': '[]', 'file': str(good)}, False),
+                ({'file': str(Path(temp) / 'missing.json')}, False),
+            )
+            for carrier in ('evidence', 'cache', 'capture_receipt', 'nested_receipt'):
+                for raw, valid in cases:
+                    with self.subTest(carrier=carrier, representation=list(raw), valid=valid):
+                        row = dict(earlier, source_evidence=primary)
+                        cache = self.fixture['quote_source_evidence']
+                        donor = dict(receipt, **raw)
+                        if carrier == 'cache':
+                            cache[receipt['sha256']] = donor
+                        elif carrier == 'nested_receipt':
+                            row['source_evidence'] = dict(primary, capture_receipt=donor)
+                        else:
+                            row[carrier] = donor
+                        self.fixture['source_evidence']['alert_history_1x2'] = [row]
+                        if valid:
+                            alert = analyze(self.prediction, self.fixture)['upset_alert']
+                            self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+                            self.assertEqual(alert['signals_detail']['favorite_drift_evidence']['first_source_sha256'],
+                                             receipt['sha256'])
+                        else:
+                            self.assertNoDrift()
+                        cache.pop(receipt['sha256'], None)
+
+    def test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes(self):
+        earlier = self.history()
+        original = earlier['source_evidence']
+        receipt = {key: original[key] for key in ('sha256', 'url', 'query_time')}
+        for bad_field in ('source_evidence', 'evidence', 'capture_receipt', 'cache'):
+            with self.subTest(bad_field=bad_field):
+                row = dict(earlier, evidence=original, capture_receipt=receipt)
+                bad = dict(original, payload='[]')
+                if bad_field == 'cache':
+                    self.fixture['quote_source_evidence'][receipt['sha256']] = bad
+                else:
+                    row[bad_field] = bad
+                self.fixture['source_evidence']['alert_history_1x2'] = [row]
+                self.assertNoDrift()
+                self.fixture['quote_source_evidence'].pop(receipt['sha256'], None)
+
     def test_shared_identity_bytes_cannot_hide_a_contradictory_request_clock(self):
         row = self.history()
         payload = '{"events":[]}'

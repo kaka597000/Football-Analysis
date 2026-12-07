@@ -127,6 +127,18 @@ def _cached_capture_time(proof, sha, url):
     return None
 
 
+def _verify_clock_donor_bytes(donor, sha):
+    if not _has_capture_clock(donor):
+        return
+    # A receipt can attest a separate retained response. If it supplies its own
+    # bytes, each declared representation must match the same source checksum.
+    for response in (donor, donor.get('capture_receipt')):
+        if isinstance(response, dict):
+            for field in ('payload', 'file'):
+                if field in response:
+                    _retained_quote_response({field: response[field]}, sha)
+
+
 def _timed_quote_proof(row, retained, capture, cutoff):
     sha, url = capture.source_sha256, row['source_url']
     attached = [row[key] for key in ('source_evidence', 'evidence') if row.get(key) is not None]
@@ -153,6 +165,8 @@ def _timed_quote_proof(row, retained, capture, cutoff):
             raise ValueError('cached response was fetched at a different time')
     if receipt is None or proof.get('sha256', sha) != sha or proof.get('url', url) != url:
         raise ValueError('quote response lacks a matching independent capture receipt')
+    for donor in (*attached, cached, row.get('capture_receipt')):
+        _verify_clock_donor_bytes(donor, sha)
     if receipt is proof:
         return proof
     # Use this fetch's clocks with the retained bytes. Preserve other response metadata
