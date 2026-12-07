@@ -30,6 +30,7 @@ for _p in (str(ROOT_DIR), str(RUNTIME_DIR)):
         sys.path.insert(0, _p)
 
 try:
+    from runtime.research import first_display_evidence
     from runtime.research.analysis_freeze import DEFAULT_TRACK, verify
     from runtime.research.freeze_archive_review import (
         ABSTAIN_MARKERS,
@@ -37,7 +38,7 @@ try:
         REVOKED_STATUSES,
         _batch_manifest_vetoes,
         _score_record,
-        _select_records,
+        _batch_result_targets,
         archive_review_report,
         collect_certified_results,
         evaluate_freezes,
@@ -54,10 +55,11 @@ try:
         validate_top3_recommendation_reference, validate_top3_reference_window,
     )
     from runtime.research.selected_three_ledger import (
-        PLANNED_SLOTS, build_batch, display_dimension_for_slot, ordered_selections, prematch_window,
+        PLANNED_SLOTS, batch_display_deadline, build_batch, display_dimension_for_slot, ordered_selections, prematch_window,
         reference_identity, selection_batch_id, settle_slot, summarize_batches,
     )
 except ModuleNotFoundError:
+    from research import first_display_evidence
     from research.analysis_freeze import DEFAULT_TRACK, verify
     from research.freeze_archive_review import (
         ABSTAIN_MARKERS,
@@ -65,7 +67,7 @@ except ModuleNotFoundError:
         REVOKED_STATUSES,
         _batch_manifest_vetoes,
         _score_record,
-        _select_records,
+        _batch_result_targets,
         archive_review_report,
         collect_certified_results,
         evaluate_freezes,
@@ -82,7 +84,7 @@ except ModuleNotFoundError:
         validate_top3_recommendation_reference, validate_top3_reference_window,
     )
     from research.selected_three_ledger import (
-        PLANNED_SLOTS, build_batch, display_dimension_for_slot, ordered_selections, prematch_window,
+        PLANNED_SLOTS, batch_display_deadline, build_batch, display_dimension_for_slot, ordered_selections, prematch_window,
         reference_identity, selection_batch_id, settle_slot, summarize_batches,
     )
 
@@ -454,8 +456,8 @@ def _score_selection_view(selection, view, normalized_results, *, index, display
     model, target, projection = (view[key] for key in ('model', 'target', 'projection'))
     if model is None or target is None or projection is None or not isinstance(model.get('payload'), dict):
         return None, None
-    delivery = display_dimension_for_slot(displays.get(model['match_id']), target,
-                                          _selection_fixture(selection).get('kickoff_at'))
+    match_display = display_dimension_for_slot(displays.get(model['match_id']), target,
+                                               _selection_fixture(selection).get('kickoff_at'))
     veto_all, vetoed_ids = manifest_veto
     payload = projection['payload']
     selection_veto = 'BATCH_OR_SELECTION_FORMAL_KPI_VETOED' in (payload.get('formal_kpi_ineligible_reasons') or [])
@@ -466,7 +468,7 @@ def _score_selection_view(selection, view, normalized_results, *, index, display
         model, normalized_results, track=DEFAULT_TRACK, picks_payload=payload,
         batch_formal_kpi_eligible=False if vetoed else None,
         verified_chain=index.get(model['record_sha256']) == model,
-        display_dimension=delivery,
+        display_dimension=match_display,
     )
     row['display_contract_error'] = projection.get('display_contract_error') or row['display_contract_error']
     if view['error'] is not None:
@@ -475,7 +477,7 @@ def _score_selection_view(selection, view, normalized_results, *, index, display
     elif index.get(target['record_sha256']) != target:
         row['qualification']['F'] = {'status': 'UNKNOWN', 'reasons': ['TOP3_REFERENCE_CHAIN_UNVERIFIED'],
                                      'evidence': row['qualification']['F']['evidence']}
-    return row, delivery
+    return row, match_display
 
 
 def review_top3_selections(freeze_root, results, *, revision_policy='first', display_receipts=None):
@@ -522,16 +524,33 @@ def review_top3_selections(freeze_root, results, *, revision_policy='first', dis
     ledger = []
     for rec in first:
         sha = rec['record_sha256']
+        batch_views = views[sha]
+        match_ids = {view['rank']: view['model']['match_id'] for view in batch_views
+                     if view['model'] is not None and view['error'] is None}
+        batch_displays = {}
+        for rank, mid in match_ids.items():
+            batch_displays[rank] = displays.get(mid)
+            if receipts and receipts.get('selection_receipts'):
+                independent = first_display_evidence.resolve_selection_display(
+                    index.values(), receipts, selection=rec, rank=rank, match_id=mid,
+                )
+                if independent is not None:
+                    batch_displays[rank] = independent
+        match_displays = [displays.get(mid) for mid in match_ids.values()]
+        deadline = batch_display_deadline(rec, [*batch_displays.values(), *match_displays])
         slots = []
-        for view in views[sha]:
-            original_score, delivery = scores[sha, view['rank']]
-            slots.append(settle_slot(view['rank'], view['item'], target=view['target'], original=view['model'],
-                                     row=original_score, error=view['error'], delivery=delivery))
+        for view in batch_views:
+            rank = view['rank']
+            original_score, match_display = scores[sha, rank]
+            slots.append(settle_slot(rank, view['item'], target=view['target'], original=view['model'],
+                                     row=original_score, error=view['error'], match_display=match_display,
+                                     batch_display=batch_displays.get(rank), selection=rec, delivery_deadline=deadline))
         history = [dict(reference_identity(rev), revoked=_selection_revoked(rev),
                         ordered_match_ids=[p.get('match_id') if isinstance(p, dict) else None
                                            for p in _slate_picks(rev) or []])
                    for rev in batches[rec['match_id']][1:]]
-        ledger.append(build_batch(rec, slots, batch_id=rec['match_id'], revision_history=history))
+        ledger.append(build_batch(rec, slots, batch_id=rec['match_id'], revision_history=history,
+                                  delivery_deadline=deadline))
 
     # The normal model and publication ledgers keep their own per-match versions.
     # The ordered selection above settles each seat against its exact original reference.
@@ -585,7 +604,7 @@ def main(argv=None):
     else:
         if args.fetch_espn:
             verified = iter_freeze_records(args.freeze_root, stage=args.stage, track=args.track)
-            selected = _select_records(verified, revision_policy=args.revision_policy)
+            selected = _batch_result_targets(verified, revision_policy=args.revision_policy)
             results.merge(fetch_espn_results(selected))
         if args.results:
             results.merge(load_results(args.results))

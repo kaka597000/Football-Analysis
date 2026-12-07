@@ -106,6 +106,7 @@ def _valid_match_item(item):
 
 
 def display_dimension_for_slot(display, target, batch_kickoff):
+    """Check the referenced match version's first display evidence."""
     empty = {'status': 'UNKNOWN', 'reasons': ['FIRST_DISPLAY_EVIDENCE_NOT_AVAILABLE'], 'evidence': {}}
     if not display:
         return empty
@@ -126,16 +127,87 @@ def display_dimension_for_slot(display, target, batch_kickoff):
     return dimension
 
 
-def settle_slot(rank, item, *, target=None, original=None, row=None, error=None, delivery=None):
+def batch_display_deadline(selection, displays):
+    """Use the declared batch deadline and any earlier verified kickoff."""
+    fixture = selection.get('fixture')
+    if not isinstance(fixture, dict):
+        return None
+    try:
+        deadline = _instant(fixture.get('kickoff_at'))
+    except ValueError:
+        return None
+    for display in displays:
+        if not display or display['dimension']['status'] != 'PASS':
+            continue
+        actual = display['dimension']['evidence'].get('actual_kickoff_at')
+        if actual:
+            try:
+                deadline = min(deadline, _instant(actual))
+            except ValueError:
+                return None
+    return deadline
+
+
+def batch_delivery_for_slot(display, *, target, selection, rank, row, frozen, deadline):
+    """Prove that the first visible match block delivered this exact selection seat."""
+    fixture = selection.get('fixture') if selection else None
+    kickoff = fixture.get('kickoff_at') if isinstance(fixture, dict) else None
+    dimension = display_dimension_for_slot(display, target, kickoff)
+    if dimension['status'] != 'PASS':
+        return dimension
+    evidence = dict(dimension['evidence'])
+    if not frozen:
+        return {'status': 'FAIL', 'reasons': ['SELECTED_SLOT_FREEZE_UNVERIFIED'], 'evidence': evidence}
+    binding = (display or {}).get('selection_binding')
+    if binding is None:
+        return {'status': 'UNKNOWN', 'reasons': ['FIRST_DISPLAY_SELECTION_BINDING_MISSING'], 'evidence': evidence}
+    evidence['selection_binding'] = binding
+    expected = {'batch_id': selection['match_id'], 'freeze_id': selection.get('freeze_id'),
+                'record_sha256': selection.get('record_sha256'), 'rank': rank}
+    if binding != expected or type(binding.get('rank')) is not int:
+        reason = 'FIRST_DISPLAY_SELECTION_BINDING_MISMATCH'
+    else:
+        sent = _instant(evidence.get('sent_at'))
+        recorded = _instant(selection.get('recorded_at'))
+        if sent <= recorded:
+            reason = 'FIRST_DISPLAY_AT_OR_BEFORE_SELECTION_FREEZE'
+        elif deadline is None:
+            reason = 'FIRST_BATCH_KICKOFF_TIME_UNVERIFIED'
+        elif sent >= deadline:
+            reason = 'FIRST_DISPLAY_AT_OR_AFTER_BATCH_KICKOFF'
+        else:
+            line = row['predicted_total_line']
+            direction = row['predicted_total_direction']
+            if line is None or direction is None:
+                line = direction = None
+            picks = {
+                'primary': row['predicted_primary'], 'top3': row['predicted_top3'], 'wdl': row['predicted_wdl'],
+                'total_line': line, 'total_direction': direction,
+            }
+            reason = ('FIRST_DISPLAY_SELECTION_PICKS_MISMATCH'
+                      if row['display_contract_error'] or display.get('picks') != picks else None)
+    return {'status': 'FAIL', 'reasons': [reason], 'evidence': evidence} if reason else {
+        'status': 'PASS', 'reasons': ['SELECTION_FIRST_DELIVERY_CONFIRMED'], 'evidence': evidence,
+    }
+
+
+def settle_slot(rank, item, *, target=None, original=None, row=None, error=None, match_display=None,
+                batch_display=None, selection=None, delivery_deadline=None):
     """Score a slot using the certified result and the actual frozen selection values."""
     mid = item.get('match_id') if _valid_match_item(item) else None
-    delivery = delivery or display_dimension_for_slot(None, None, None)
+    match_display = match_display or display_dimension_for_slot(None, None, None)
+    frozen = mid is not None and not error and row is not None and row['qualification']['F']['status'] == 'PASS'
+    batch_delivery = batch_delivery_for_slot(batch_display, target=target, selection=selection, rank=rank,
+                                             row=row, frozen=frozen, deadline=delivery_deadline)
     slot = {
         'rank': rank,
         'match_id': mid,
         'reference': reference_identity(target),
         'model_reference': reference_identity(original),
-        'delivery': delivery,
+        'frozen_seat_verified': frozen,
+        'match_display': match_display,
+        'delivery': match_display,
+        'batch_delivery': batch_delivery,
         'qualification': row['qualification'] if row else None,
         'high_scoring_alert_level': row.get('high_scoring_alert_level') if row else None,
         'result_status': row.get('result_status') if row else None,
@@ -199,11 +271,16 @@ def _batch_outcomes(slots):
     states = {slot['status'] for slot in slots}
     complete = states == {SETTLED}
     displayed_top3_complete = all(slot['top3_status'] == SETTLED for slot in slots)
+    frozen_three = len(slots) == PLANNED_SLOTS and all(
+        slot['frozen_seat_verified'] and slot['status'] != HS_EXCLUDED for slot in slots
+    )
     status = next(s for s in (INELIGIBLE, MISSING, PENDING, HS_EXCLUDED, SETTLED) if s in states)
     return {
         'status': status,
         'primary_complete': complete,
         'primary_3_of_3': all(slot['exact_primary_hit'] is True for slot in slots) if complete else None,
+        'frozen_three_complete': frozen_three,
+        'actual_three_delivered': frozen_three and all(slot['batch_delivery']['status'] == 'PASS' for slot in slots),
         'displayed_top3_complete': displayed_top3_complete,
         'displayed_top3_3_of_3': all(slot['top3_hit'] is True for slot in slots) if displayed_top3_complete else None,
     }
@@ -225,7 +302,7 @@ def summarize_batches(batches):
     return summary
 
 
-def build_batch(first_selection, slots, *, batch_id, revision_history):
+def build_batch(first_selection, slots, *, batch_id, revision_history, delivery_deadline):
     fixture = first_selection.get('fixture')
     kickoff = fixture.get('kickoff_at') if isinstance(fixture, dict) else None
     excluded_ranks = [slot['rank'] for slot in slots if slot['high_scoring_alert_level'] == 'high']
@@ -233,6 +310,7 @@ def build_batch(first_selection, slots, *, batch_id, revision_history):
         'batch_id': batch_id,
         'first_selection': reference_identity(first_selection),
         'batch_kickoff_at': _beijing_timestamp(kickoff),
+        'batch_delivery_deadline_at': delivery_deadline.astimezone(SHANGHAI_TZ).isoformat() if delivery_deadline else None,
         'subsequent_selections': revision_history,
         'slots': slots,
         **_batch_outcomes(slots),
@@ -251,7 +329,10 @@ def _summarize_slots(batches):
     primary_sweeps = sum(item['primary_3_of_3'] is True for item in outcomes)
     top3_complete = sum(item['displayed_top3_complete'] for item in outcomes)
     top3_sweeps = sum(item['displayed_top3_3_of_3'] is True for item in outcomes)
-    delivered = sum(slot['delivery']['status'] == 'PASS' and slot['status'] != HS_EXCLUDED for slot in slots)
+    match_displays = sum(slot['match_display']['status'] == 'PASS' and slot['status'] != HS_EXCLUDED for slot in slots)
+    batch_displays = sum(slot['batch_delivery']['status'] == 'PASS' and slot['status'] != HS_EXCLUDED for slot in slots)
+    frozen_three = sum(item['frozen_three_complete'] for item in outcomes)
+    actual_three = sum(item['actual_three_delivered'] for item in outcomes)
     selected = sum(slot['match_id'] is not None and slot['status'] != HS_EXCLUDED for slot in slots)
     metrics = {}
     for name, field in (('primary', 'exact_primary_hit'), ('displayed_top3', 'top3_hit'), ('wdl', 'wdl_hit')):
@@ -276,8 +357,16 @@ def _summarize_slots(batches):
         'planned_slots': n_slots,
         'selected_slots': selected,
         'selection_coverage': _rate(selected, n_slots),
-        'delivery_confirmed_slots': delivered,
-        'delivery_coverage': _rate(delivered, n_slots),
+        'match_display_confirmed_slots': match_displays,
+        'match_display_coverage': _rate(match_displays, n_slots),
+        'delivery_confirmed_slots': match_displays,
+        'delivery_coverage': _rate(match_displays, n_slots),
+        'batch_delivery_confirmed_slots': batch_displays,
+        'batch_delivery_coverage': _rate(batch_displays, n_slots),
+        'frozen_three_complete_batches': frozen_three,
+        'frozen_three_coverage': _rate(frozen_three, n_batches),
+        'actual_three_delivered_batches': actual_three,
+        'actual_three_delivery_coverage': _rate(actual_three, n_batches),
         'primary_complete_batches': primary_complete,
         'primary_3_of_3_batches': primary_sweeps,
         'primary_3_of_3_rate_complete': _rate(primary_sweeps, primary_complete),
@@ -306,20 +395,32 @@ def selected_three_markdown(report):
     lines = [
         '## 首次精选三场账本',
         '',
-        '| 口径 | 登记批次 | 首选完整批次 | 首选三场全中 / 完整批次 | 首选三场全中 / 全部登记 | 入选席位 | 实际展示确认席位 | 三选三场全中 / 三选完整批次 |',
-        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+        '| 口径 | 登记批次 | 首选完整批次 | 首选三场全中 / 完整批次 | 首选三场全中 / 全部登记 | 三选三场全中 / 三选完整批次 |',
+        '| --- | ---: | ---: | ---: | ---: | ---: |',
     ]
     for label, stats in (('原首次精选', summary), ('排除 HS high（原席留空）', summary['hs_high_exclusion'])):
         wins, complete, registered = (stats[key] for key in (
             'primary_3_of_3_batches', 'primary_complete_batches', 'registered_batches',
         ))
-        selected = _fmt_rate(stats['selected_slots'], stats['planned_slots'])
-        delivered = _fmt_rate(stats['delivery_confirmed_slots'], stats['planned_slots'])
         top3 = _fmt_rate(stats['displayed_top3_3_of_3_batches'], stats['displayed_top3_complete_batches'])
         lines.append(f'| {label} | {registered} | {complete} | {_fmt_rate(wins, complete)} | '
-                     f'{_fmt_rate(wins, registered)} | {selected} | {delivered} | {top3} |')
+                     f'{_fmt_rate(wins, registered)} | {top3} |')
+    lines += [
+        '',
+        '| 口径 | 入选席位 / 计划席位 | 单场首展确认席位 / 计划席位 | 精选选席实发 / 计划席位 | 三席冻结批次 / 登记批次 | 三席实发批次 / 登记批次 |',
+        '| --- | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    for label, stats in (('原首次精选', summary), ('排除 HS high', summary['hs_high_exclusion'])):
+        slots, batches = stats['planned_slots'], stats['registered_batches']
+        cells = [_fmt_rate(stats[key], slots) for key in ('selected_slots', 'match_display_confirmed_slots',
+                                                         'batch_delivery_confirmed_slots')]
+        cells += [_fmt_rate(stats[key], batches) for key in ('frozen_three_complete_batches', 'actual_three_delivered_batches')]
+        lines.append(f'| {label} | ' + ' | '.join(cells) + ' |')
     counts = summary['batches_with_slot_status']
     lines += [
+        '',
+        '单场首展核验比赛引用版本的首次可见内容。精选选席实发还要求原文绑定本批首版及席位，'
+        '且展示内容与原选席一致，发送时间严格介于首版冻结和首场开球之间。',
         '',
         f"含缺席或缺项的批次 {counts[MISSING]}，含待结算席位的批次 {counts[PENDING]}，"
         f"含证据不合格席位的批次 {counts[INELIGIBLE]}。同一批次可有多种席位状态。",

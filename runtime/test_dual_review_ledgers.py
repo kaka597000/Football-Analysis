@@ -1,6 +1,8 @@
 """Exercise qualification and first delivery through both public review commands."""
+from contextlib import redirect_stdout
+import io
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 import subprocess
 import sys
@@ -13,6 +15,7 @@ for path in (str(ROOT), str(ROOT / 'runtime')):
     if path not in sys.path:
         sys.path.insert(0, path)
 
+from runtime import single_model_review
 from runtime.research import analysis_freeze as freezes
 from runtime.research import freeze_archive_review as review
 from runtime.research import test_freeze_archive_review as fixtures
@@ -50,14 +53,14 @@ class DualReviewLedgerTests(unittest.TestCase):
             receipt = freezes.save(payload, self.fixture, stage='prematch', track=TRACK, root=self.root)
         return json.loads(Path(receipt['path']).read_bytes())
 
-    def run_public(self, receipts):
+    def run_public(self, receipts, *, mode='batch'):
         result = self.tmp / 'result.json'
         channel = self.tmp / 'channel.json'
         out, md = self.tmp / 'report.json', self.tmp / 'report.md'
         result.write_text(json.dumps(list(self.results.values())), encoding='utf-8')
         channel.write_text(json.dumps(receipts), encoding='utf-8')
         for entry in ([ROOT / 'scripts/archive_and_review.py', 'review'], [ROOT / 'runtime/single_model_review.py']):
-            cli = subprocess.run([sys.executable, *entry, '--mode', 'batch', '--freeze-root', self.root,
+            cli = subprocess.run([sys.executable, *entry, '--mode', mode, '--freeze-root', self.root,
                                   '--results', result, '--display-receipts', channel, '--out', out, '--markdown-out', md],
                                  text=True, capture_output=True)
             self.assertEqual(cli.returncode, 0, cli.stderr)
@@ -96,6 +99,83 @@ class DualReviewLedgerTests(unittest.TestCase):
             self.assertEqual((published['overall']['top1_hits'], published['overall']['top1_evaluated_count']), (1, 1))
             self.assertEqual({ref['sha256'] for ref in row['qualification']['F']['evidence']},
                              {model['record_sha256'], target['record_sha256']})
+
+    def freeze_three(self):
+        records, picks = [], []
+        self.results = {}
+        with patch.object(fixtures, 'datetime', Yesterday), patch.object(freezes, 'datetime', Yesterday):
+            for rank in (1, 2, 3):
+                mid = f'espn:1080{rank}'
+                fixture = fixtures._make_fixture(mid, 'ita.1', 'Inter', 'Roma')
+                payload = fixtures._make_payload(primary='2-1', wdl='home', total_dir='over')
+                ref = freezes.save(payload, fixture, stage='prematch', track=TRACK, root=self.root)
+                records.append(json.loads(Path(ref['path']).read_bytes()))
+                picks.append(dict(rank=rank, match_id=mid, single_model_reference=ref, primary='2-1',
+                                  top3=payload['top3'], wdl='home', total_line=2.5, total_direction='over'))
+                self.results[mid] = fixtures._ft(mid, 2, 1)
+            batch = freezes.save({'batch_id': 'night', 'top3': picks},
+                                 {'match_id': 'night', 'cutoff_at': ref['recorded_at'], 'kickoff_at': fixture['kickoff_at']},
+                                 stage='prematch', track='top3-selection', root=self.root)
+        return records, json.loads(Path(batch['path']).read_bytes())
+
+    @staticmethod
+    def selection_message(record, selection, rank, *, batch_id='night', independent=False):
+        from runtime.research.first_display_evidence import selection_display_slot
+        sample = make_display_receipts(record, total='大 2.5')
+        body = sample['receipts'][0]['message_readback']['raw']['message']['content']['text']
+        binding = dict(batch_id=batch_id, freeze_id=selection['freeze_id'], record_sha256=selection['record_sha256'], rank=rank)
+        marker = f"精选批次 {batch_id} / {binding['freeze_id']} / {binding['record_sha256']} / 席位 {rank}"
+        entry = make_display_receipts(record, body=body + '\n' + marker, message_id=f'selected-{rank}')['receipts'][0]
+        if independent:
+            entry['selection_binding'] = binding
+            first = entry['first_delivery']
+            first['raw']['slot'] = selection_display_slot(selection, rank)
+            first['raw']['selection_binding'] = binding
+            first['sha256'] = freezes.digest(first['raw'])
+        return entry
+
+    def test_three_actual_slots_require_the_same_frozen_batch_in_both_clis(self):
+        records, selection = self.freeze_three()
+        bundle = make_display_receipts(records[0])
+        for last_batch, expected in (('night', 1), ('different-batch', 0)):
+            entries = [self.selection_message(record, selection, rank, batch_id=last_batch if rank == 3 else 'night')
+                       for rank, record in enumerate(records, 1)]
+            for report in self.run_public({**bundle, 'receipts': entries}, mode='top3'):
+                summary = report['selected_three_summary']
+                self.assertEqual(summary['registered_batches'], 1)
+                self.assertEqual(summary['frozen_three_complete_batches'], 1)
+                self.assertEqual(summary['actual_three_delivered_batches'], expected)
+                self.assertEqual(summary['primary_3_of_3_batches'], 1)
+                self.assertEqual(report['formal_kpis']['publication']['overall']['top1_hits'], 3)
+
+    def test_later_batch_delivery_preserves_the_earlier_single_match_in_both_clis(self):
+        records, selection = self.freeze_three()
+        singles, selected = [], []
+        for rank, record in enumerate(records, 1):
+            early = freezes.aware(record['recorded_at']) + timedelta(minutes=1)
+            bundle = make_display_receipts(record, primary='1-1', alternatives=('0-0', '1-0'), sent_at=early)
+            singles += bundle['receipts']
+            selected.append(self.selection_message(record, selection, rank, independent=True))
+        for report in self.run_public({**bundle, 'receipts': singles, 'selection_receipts': selected}, mode='top3'):
+            self.assertEqual(report['selected_three_summary']['actual_three_delivered_batches'], 1)
+            self.assertEqual(report['formal_kpis']['publication']['overall']['top1_hits'], 0)
+            self.assertEqual(report['formal_kpis']['publication']['overall']['top1_evaluated_count'], 3)
+
+    def test_latest_result_fetch_still_settles_the_first_qualifying_model(self):
+        self.freeze('2-1')
+        with patch.object(freezes, 'datetime', Yesterday):
+            freezes.save({'status': 'REVOKED', 'revoked': True}, self.fixture, stage='prematch', track=TRACK, root=self.root)
+        for module, args in ((review, ['review']), (single_model_review, [])):
+            output = self.tmp / 'fetched.json'
+            def fetch(records):
+                self.assertIn(MID, {r['match_id'] for r in records})
+                return self.results
+            with patch.object(module, 'fetch_espn_results', side_effect=fetch), redirect_stdout(io.StringIO()):
+                self.assertEqual(module.main([*args, '--mode', 'batch', '--revision-policy', 'latest', '--fetch-espn',
+                                              '--freeze-root', str(self.root), '--out', str(output)]), 0)
+            report = json.loads(output.read_bytes())
+            self.assertEqual(report['overall']['total_batch_count'], 0)
+            self.assertEqual(report['formal_kpis']['model']['overall']['top1_hits'], 1)
 
     def test_first_qualified_revision_is_fixed_before_results_or_revision_option(self):
         self.freeze('1-1', eligible=False)

@@ -106,6 +106,8 @@ class SelectedThreeLedgerTests(unittest.TestCase):
         self.assertEqual(summary['primary_3_of_3_batches'], 1)
         self.assertEqual(summary['primary_3_of_3_rate_complete'], 0.5)
         self.assertEqual(summary['delivery_confirmed_slots'], 0)
+        self.assertEqual(summary['frozen_three_complete_batches'], 2)
+        self.assertEqual(summary['actual_three_delivered_batches'], 0)
         self.assertEqual(summary['metrics']['primary']['hits'], 5)
         self.assertEqual(summary['metrics']['displayed_top3']['hits'], 6)
         self.assertEqual(summary['metrics']['wdl']['evaluated_slots'], 6)
@@ -167,7 +169,98 @@ class SelectedThreeLedgerTests(unittest.TestCase):
                 slot = report['selected_three_batches'][0]['slots'][0]
                 self.assertEqual(slot['status'], SETTLED)
                 self.assertEqual(slot['delivery']['status'], expected)
+                self.assertEqual(slot['match_display']['status'], expected)
                 self.assertEqual(report['selected_three_summary']['delivery_confirmed_slots'], int(expected == 'PASS'))
+
+    def test_batch_delivery_requires_the_first_selection_binding_and_exact_visible_picks(self):
+        issued = [self._issue_model(index) for index in (1, 2, 3)]
+        picks, results = [item[2] for item in issued], [item[3] for item in issued]
+        first = self._issue_selection('original-batch', picks)
+        other = self._issue_selection('other-batch', picks)
+        recorded = datetime.fromisoformat(first['recorded_at'])
+        sent = (datetime.fromisoformat(other['recorded_at']) + timedelta(seconds=1)).isoformat()
+        start = datetime.fromisoformat(self.kickoff)
+
+        def make_display(pick, rank):
+            return {
+                'record_sha256': pick['single_model_reference']['sha256'],
+                'dimension': {'status': 'PASS', 'evidence': {'sent_at': sent, 'actual_kickoff_at': self.kickoff}, 'reasons': []},
+                'selection_binding': {'batch_id': 'original-batch', 'freeze_id': first['freeze_id'],
+                                      'record_sha256': first['sha256'], 'rank': rank},
+                'picks': {'primary': pick['primary'], 'top3': pick['top3'], 'wdl': pick['wdl'],
+                          'total_line': pick['total_line'], 'total_direction': pick['total_direction']},
+            }
+
+        displays = {pick['match_id']: make_display(pick, rank) for rank, pick in enumerate(picks, 1)}
+        with patch('runtime.single_model_review.resolve_first_display', return_value=displays):
+            report = review_top3_selections(self.root, results)
+            pending = review_top3_selections(self.root, [])
+        batches = {batch['batch_id']: batch for batch in report['selected_three_batches']}
+        self.assertTrue(batches['original-batch']['actual_three_delivered'])
+        self.assertFalse(batches['other-batch']['actual_three_delivered'])
+        for slot in batches['other-batch']['slots']:
+            self.assertEqual(slot['match_display']['status'], 'PASS')
+            self.assertEqual(slot['batch_delivery']['reasons'], ['FIRST_DISPLAY_SELECTION_BINDING_MISMATCH'])
+        summary = report['selected_three_summary']
+        self.assertEqual(summary['frozen_three_complete_batches'], 2)
+        self.assertEqual(summary['frozen_three_coverage'], 1.0)
+        self.assertEqual(summary['match_display_confirmed_slots'], 6)
+        self.assertEqual(summary['batch_delivery_confirmed_slots'], 3)
+        self.assertEqual(summary['actual_three_delivered_batches'], 1)
+        self.assertEqual(summary['actual_three_delivery_coverage'], 0.5)
+        self.assertEqual(summary['primary_3_of_3_batches'], 2)
+        self.assertEqual(pending['selected_three_summary']['primary_complete_batches'], 0)
+        self.assertEqual(pending['selected_three_summary']['actual_three_delivered_batches'], 1)
+
+        mid = picks[0]['match_id']
+        normal = displays[mid]
+        no_binding = dict(normal, selection_binding=None)
+        wrong_rank = dict(normal, selection_binding=dict(normal['selection_binding'], rank=2))
+        wrong_version = dict(normal, selection_binding=dict(normal['selection_binding'], record_sha256='b' * 64))
+        at_freeze = dict(normal, dimension=dict(normal['dimension'], evidence={'sent_at': recorded.isoformat()}))
+        early_time = (recorded - timedelta(microseconds=1)).isoformat()
+        too_early = dict(normal, dimension=dict(normal['dimension'], evidence={'sent_at': early_time}))
+        changed_primary = dict(normal, picks=dict(normal['picks'], primary='9-8', top3=['9-8', '9-7', '9-6']))
+        changed_line = dict(normal, picks=dict(normal['picks'], total_line=2.25))
+        very_early_kickoff = (datetime.fromisoformat(sent) - timedelta(microseconds=1)).isoformat()
+        before_other_kickoff = dict(normal, dimension=dict(normal['dimension'], evidence={
+            'sent_at': sent, 'actual_kickoff_at': start.isoformat(),
+        }))
+        other_mid = picks[1]['match_id']
+        other_display = displays[other_mid]
+        shifted = dict(other_display, dimension=dict(other_display['dimension'], evidence={
+            'sent_at': (datetime.fromisoformat(sent) - timedelta(microseconds=2)).isoformat(),
+            'actual_kickoff_at': very_early_kickoff,
+        }))
+        cases = [
+            ('receipt absent', None, 'UNKNOWN', 'FIRST_DISPLAY_EVIDENCE_NOT_AVAILABLE'),
+            ('only individual display', no_binding, 'UNKNOWN', 'FIRST_DISPLAY_SELECTION_BINDING_MISSING'),
+            ('wrong rank', wrong_rank, 'FAIL', 'FIRST_DISPLAY_SELECTION_BINDING_MISMATCH'),
+            ('wrong revision', wrong_version, 'FAIL', 'FIRST_DISPLAY_SELECTION_BINDING_MISMATCH'),
+            ('equal freeze timestamp', at_freeze, 'FAIL', 'FIRST_DISPLAY_AT_OR_BEFORE_SELECTION_FREEZE'),
+            ('before selection', too_early, 'FAIL', 'FIRST_DISPLAY_AT_OR_BEFORE_SELECTION_FREEZE'),
+            ('visible score changed', changed_primary, 'FAIL', 'FIRST_DISPLAY_SELECTION_PICKS_MISMATCH'),
+            ('visible line changed', changed_line, 'FAIL', 'FIRST_DISPLAY_SELECTION_PICKS_MISMATCH'),
+        ]
+        for label, substitute, status, reason in cases:
+            with self.subTest(label=label), patch('runtime.single_model_review.resolve_first_display',
+                                                  return_value=dict(displays, **{mid: substitute})):
+                changed = review_top3_selections(self.root, results)
+                batch = next(b for b in changed['selected_three_batches'] if b['batch_id'] == 'original-batch')
+                slot = batch['slots'][0]
+                self.assertEqual(slot['batch_delivery']['status'], status)
+                self.assertEqual(slot['batch_delivery']['reasons'], [reason])
+                self.assertEqual(slot['match_display']['status'], 'UNKNOWN' if substitute is None else 'PASS')
+                self.assertTrue(batch['frozen_three_complete'])
+                self.assertFalse(batch['actual_three_delivered'])
+                self.assertTrue(batch['primary_3_of_3'])
+
+        with patch('runtime.single_model_review.resolve_first_display',
+                   return_value=dict(displays, **{mid: before_other_kickoff, other_mid: shifted})):
+            early_start = review_top3_selections(self.root, results)
+        batch = next(b for b in early_start['selected_three_batches'] if b['batch_id'] == 'original-batch')
+        self.assertEqual(batch['slots'][0]['batch_delivery']['reasons'], ['FIRST_DISPLAY_AT_OR_AFTER_BATCH_KICKOFF'])
+        self.assertEqual(batch['slots'][1]['batch_delivery']['status'], 'PASS')
 
     def test_manifest_veto_reaches_both_original_slot_and_legacy_formal_score(self):
         _, _, pick, result = self._issue_model(1)

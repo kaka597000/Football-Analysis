@@ -14,6 +14,9 @@ to the UTF-8 message body hash. Its visible fixture block starts with `赛事
 <match_id>` and includes the `冻结` line with the freeze ID and Beijing recording
 time. Recommendations use the literal `第一比分`, `备选一`, `备选二`, `胜平负`
 and `实际大小球` labels. An authored batch may supply its existing staged plan.
+Optional selection_receipts use the same three originals with a selection_binding
+containing the batch ID, first selection freeze ID and hash, and the seat rank.
+Their channel first-slot event uses selection_display_slot for that seat.
 """
 
 from collections import defaultdict
@@ -26,6 +29,7 @@ import re
 from research.analysis_freeze import aware, digest, reject_credentials, verify
 from research.chat_display_readback import first_delivery_lookup
 from research.display_delivery import ABSTAIN_TEXT, delivery_request, display_slot
+from research.selected_three_ledger import PLANNED_SLOTS, ordered_selections, prematch_window, selection_batch_id
 
 
 SCHEMA = 'WCPP-FIRST-DISPLAY-RECEIPTS-1'
@@ -93,6 +97,13 @@ def _index_bundle(bundle):
     return allowed, by_match
 
 
+def _selection_entries(bundle):
+    entries = bundle.get('selection_receipts', [])
+    if not isinstance(entries, list) or any(not isinstance(entry, dict) for entry in entries):
+        raise ValueError('selection_receipts must be a list of first-display receipt objects')
+    return entries
+
+
 def load_display_receipts(path, *, expected_sha256=None):
     """Load an explicitly supplied offline export from a trusted verifier."""
     raw = Path(path).read_bytes()
@@ -102,6 +113,7 @@ def load_display_receipts(path, *, expected_sha256=None):
     if bundle is None:
         raise ValueError(f'first-display receipts require schema {SCHEMA}')
     _index_bundle(bundle)
+    _selection_entries(bundle)
     reject_credentials(bundle)
     return bundle
 
@@ -159,11 +171,10 @@ def _freeze(records, first):
     return record
 
 
-def _first_event(raw, read_at, match_id, destinations):
+def _first_event(raw, read_at, match_id, destinations, *, slot):
     reason = 'FIRST_SLOT_IDENTITY_CONFLICT'
     _destination(raw, destinations)
-    _require(raw.get('status') == 'DELIVERED' and raw.get('match_id') == match_id
-             and raw.get('slot') == display_slot(match_id), reason)
+    _require(raw.get('status') == 'DELIVERED' and raw.get('match_id') == match_id and raw.get('slot') == slot, reason)
     _require(all(_nonempty_text(raw.get(field)) for field in ('message_id', 'track', 'freeze_id'))
              and type(raw.get('revision')) is int and raw['revision'] > 0
              and raw.get('first_visible_verified', True) is True, reason)
@@ -205,6 +216,32 @@ def _result(status, reasons, *, evidence=None, picks=None):
     return dict(dimension=dict(status=status, reasons=reasons, evidence=evidence or {}),
                 record_sha256=evidence.get('record_sha256') if status == 'PASS' else None,
                 picks=picks if picks is not None else _empty_picks())
+
+
+def _visible_selection_binding(block):
+    lines = [line for line in block.splitlines() if line.startswith('精选批次 ')]
+    if len(lines) != 1:
+        return None
+    marker = re.fullmatch(r'精选批次 (.+) / ([a-f0-9]{16}-v[0-9]{6,}) / ([0-9a-f]{64}) / 席位 ([123])', lines[0])
+    if marker is None:
+        return None
+    return {'batch_id': marker[1], 'freeze_id': marker[2], 'record_sha256': marker[3], 'rank': int(marker[4])}
+
+
+def _selection_binding(selection, rank):
+    if type(rank) is not int or not 1 <= rank <= PLANNED_SLOTS:
+        raise ValueError('first-display selection rank must name a planned seat')
+    return dict(batch_id=selection['match_id'], freeze_id=selection['freeze_id'],
+                record_sha256=selection['record_sha256'], rank=rank)
+
+
+def _selection_slot(binding):
+    return digest(dict(binding, scope='top3-selection-first-display'))
+
+
+def selection_display_slot(selection, rank):
+    """Return the channel first-event slot for an immutable selection seat."""
+    return _selection_slot(_selection_binding(selection, rank))
 
 
 def _displayed_picks(body, record, recorded):
@@ -287,7 +324,7 @@ def _check_stage(staged, records, first, raw_message, at):
         raise _EvidenceProblem(reason) from exc
 
 
-def _review_receipt(entry, records, destinations, as_of):
+def _review_receipt(entry, records, destinations, as_of, *, selection_binding=None, selection_window=None):
     evidence = {}
     try:
         raw_first, first_read = _artifact(entry, 'first_delivery', as_of)
@@ -298,7 +335,9 @@ def _review_receipt(entry, records, destinations, as_of):
             message, body, message_sent = _channel_message(raw_message, message_read, destinations)
         if raw_first is None:
             raise _EvidenceProblem('FIRST_SLOT_PROOF_MISSING', status='UNKNOWN')
-        first, sent = _first_event(raw_first, first_read, entry['match_id'], destinations)
+        match_slot = display_slot(entry['match_id'])
+        slot = _selection_slot(selection_binding) if selection_binding is not None else match_slot
+        first, sent = _first_event(raw_first, first_read, entry['match_id'], destinations, slot=slot)
         public_ids = {key: _public_id(first[key]) for key in (*_DESTINATION_FIELDS, 'message_id',
                                                             'track', 'freeze_id')}
         evidence = dict(public_ids, slot=first['slot'], revision=first['revision'],
@@ -314,6 +353,10 @@ def _review_receipt(entry, records, destinations, as_of):
                         planned_kickoff_at=planned.astimezone(BEIJING).isoformat())
         _require(cutoff <= recorded < sent, 'DISPLAY_SENT_BEFORE_OR_AT_FREEZE')
         _require(sent < planned, 'DISPLAY_SENT_AT_OR_AFTER_PLANNED_KICKOFF')
+        if selection_window is not None:
+            selection_recorded, batch_deadline = selection_window
+            _require(selection_recorded < sent, 'FIRST_DISPLAY_AT_OR_BEFORE_SELECTION_FREEZE')
+            _require(sent < batch_deadline, 'FIRST_DISPLAY_AT_OR_AFTER_BATCH_KICKOFF')
 
         if raw_kickoff is not None:
             _require(all(_nonempty_text(fixture.get(key)) and raw_kickoff.get(key) == fixture[key]
@@ -341,14 +384,58 @@ def _review_receipt(entry, records, destinations, as_of):
                  and first.get('ordered_scores', ordered_scores) == ordered_scores
                  and ('request_sha256' not in first or request is not None
                       and first['request_sha256'] == digest(request)), 'FIRST_SLOT_DISPLAY_CONTENT_CONFLICT')
-        _check_stage(entry.get('staged'), records, first, raw_message, as_of)
+        visible_binding = _visible_selection_binding(block)
+        if selection_binding is not None:
+            asserted = first.get('selection_binding', selection_binding)
+            _require(visible_binding == selection_binding and asserted == selection_binding
+                     and type(asserted['rank']) is int, 'FIRST_DISPLAY_SELECTION_BINDING_MISMATCH')
+        # The existing staged-body verifier addresses the original authored match block.
+        _check_stage(entry.get('staged'), records, dict(first, slot=match_slot), raw_message, as_of)
         if raw_kickoff is None:
             raise _EvidenceProblem('ACTUAL_KICKOFF_PROOF_MISSING', status='UNKNOWN')
-        return _result('PASS', [], evidence=evidence, picks=picks)
+        return {**_result('PASS', ['FIRST_DISPLAY_CONFIRMED'], evidence=evidence, picks=picks),
+                'selection_binding': visible_binding}
     except _EvidenceProblem as exc:
         return _result(exc.status, [str(exc)], evidence=evidence)
     except (AttributeError, KeyError, OverflowError, TypeError, ValueError):
         return _result('FAIL', ['INVALID_FIRST_DISPLAY_EVIDENCE'], evidence=evidence)
+
+
+def _review_time(as_of):
+    if isinstance(as_of, str):
+        as_of = aware(as_of)
+    if as_of is None:
+        as_of = datetime.now(timezone.utc)
+    if not isinstance(as_of, datetime) or as_of.utcoffset() is None:
+        raise ValueError('first-display review time must be timezone-aware')
+    return as_of
+
+
+def _index_records(records):
+    by_id = defaultdict(list)
+    known_matches = set()
+    for item in records:
+        record = item.get('record', item)
+        if _nonempty_text(record.get('freeze_id')) and _nonempty_text(record.get('match_id')):
+            by_id[record['freeze_id']].append(record)
+            known_matches.add(record['match_id'])
+    return by_id, known_matches
+
+
+def _combine_claims(claims, *, message_conflict=False):
+    if not claims:
+        return _result('UNKNOWN', ['FIRST_DISPLAY_RECEIPT_MISSING'])
+    dimensions = [claim['dimension'] for claim in claims]
+    originals = [dimension['evidence'] for dimension in dimensions if 'message_id' in dimension['evidence']]
+    firsts = {tuple(original[key] for key in _FIRST_IDENTITY_FIELDS) for original in originals}
+    actual_starts = {original['actual_kickoff_at'] for original in originals if 'actual_kickoff_at' in original}
+    if message_conflict or len(firsts) > 1 or len(actual_starts) > 1:
+        return _result('FAIL', ['CONFLICTING_FIRST_DISPLAY_RECEIPTS'], evidence={'claims': originals})
+    failed = [dimension for dimension in dimensions if dimension['status'] == 'FAIL']
+    if failed:
+        return _result('FAIL', list(dict.fromkeys(reason for term in failed for reason in term['reasons'])),
+                       evidence=failed[0]['evidence'])
+    return next((claim for claim in claims if claim['dimension']['status'] == 'PASS'), claims[0])
 
 
 def resolve_first_display(records, receipts=None, *, match_ids=None, as_of=None):
@@ -360,21 +447,9 @@ def resolve_first_display(records, receipts=None, *, match_ids=None, as_of=None)
     without falling forward to a later display.
     """
     destinations, by_match = _index_bundle(receipts)
-    if isinstance(as_of, str):
-        as_of = aware(as_of)
-    if as_of is None:
-        as_of = datetime.now(timezone.utc)
-    if as_of.utcoffset() is None:
-        raise ValueError('first-display review time must be timezone-aware')
-    by_id = defaultdict(list)
-    known_matches = set(by_match)
-    for item in records:
-        record = item.get('record', item)
-        if _nonempty_text(record.get('freeze_id')) and _nonempty_text(record.get('match_id')):
-            by_id[record['freeze_id']].append(record)
-            known_matches.add(record['match_id'])
-
-    requested = dict.fromkeys(sorted(known_matches) if match_ids is None else match_ids)
+    as_of = _review_time(as_of)
+    by_id, known_matches = _index_records(records)
+    requested = dict.fromkeys(sorted(known_matches | by_match.keys()) if match_ids is None else match_ids)
     attempts = {mid: [_review_receipt(entry, by_id, destinations, as_of) for entry in by_match.get(mid, ())]
                 for mid in requested}
     by_message = defaultdict(list)
@@ -390,22 +465,62 @@ def resolve_first_display(records, receipts=None, *, match_ids=None, as_of=None)
         if len(signatures) > 1:
             message_conflicts.update(mid for mid, _ in claims)
 
-    result = {}
-    for mid, claims in attempts.items():
-        if not claims:
-            result[mid] = _result('UNKNOWN', ['FIRST_DISPLAY_RECEIPT_MISSING'])
+    return {mid: _combine_claims(claims, message_conflict=mid in message_conflicts) for mid, claims in attempts.items()}
+
+
+def _selection_window(selection, rank, match_id):
+    try:
+        verify(selection)
+        payload, fixture = selection['payload'], selection['fixture']
+        item, error = ordered_selections(payload.get('top3'))[rank - 1]
+        _require(selection.get('track') == 'top3-selection' and type(selection.get('revision')) is int
+                 and selection['revision'] == 1 and selection.get('previous_sha256') is None
+                 and selection_batch_id(payload, fixture) == selection['match_id']
+                 and not error and item is not None and item['match_id'] == match_id,
+                 'FIRST_DISPLAY_SELECTION_FREEZE_CONFLICT')
+        _, deadline = prematch_window(selection)
+        return aware(selection['recorded_at']), deadline
+    except (AttributeError, KeyError, TypeError, ValueError) as exc:
+        raise _EvidenceProblem('FIRST_DISPLAY_SELECTION_FREEZE_CONFLICT') from exc
+
+
+def resolve_selection_display(records, receipts=None, *, selection, rank, match_id, as_of=None):
+    """Resolve the independent channel first event for a first-version selection seat.
+
+    Return None when the trusted export supplies no evidence for this seat.
+    Ordinary match first events stay in resolve_first_display.
+    """
+    if receipts is None:
+        return None
+    if not isinstance(receipts, dict):
+        raise ValueError(f'first-display receipts require schema {SCHEMA}')
+    entries = _selection_entries(receipts)
+    if not entries:
+        return None
+    binding = _selection_binding(selection, rank)
+    slot = _selection_slot(binding)
+    relevant = []
+    for entry in entries:
+        first = entry.get('first_delivery')
+        raw_first = first.get('raw') if isinstance(first, dict) else None
+        if entry.get('selection_binding') == binding or isinstance(raw_first, dict) and raw_first.get('slot') == slot:
+            relevant.append(entry)
+    if not relevant:
+        return None
+
+    try:
+        window = _selection_window(selection, rank, match_id)
+    except _EvidenceProblem as exc:
+        return _result(exc.status, [str(exc)])
+    destinations, _ = _index_bundle(receipts)
+    as_of = _review_time(as_of)
+    by_id, _ = _index_records(records)
+    claims = []
+    for entry in relevant:
+        declared = entry.get('selection_binding')
+        if (entry.get('match_id') != match_id or declared != binding or type(declared['rank']) is not int):
+            claims.append(_result('FAIL', ['FIRST_DISPLAY_SELECTION_BINDING_MISMATCH']))
             continue
-        dimensions = [claim['dimension'] for claim in claims]
-        originals = [dimension['evidence'] for dimension in dimensions if 'message_id' in dimension['evidence']]
-        firsts = {tuple(original[key] for key in _FIRST_IDENTITY_FIELDS) for original in originals}
-        actual_starts = {original['actual_kickoff_at'] for original in originals if 'actual_kickoff_at' in original}
-        if mid in message_conflicts or len(firsts) > 1 or len(actual_starts) > 1:
-            result[mid] = _result('FAIL', ['CONFLICTING_FIRST_DISPLAY_RECEIPTS'], evidence={'claims': originals})
-            continue
-        failed = [dimension for dimension in dimensions if dimension['status'] == 'FAIL']
-        if failed:
-            result[mid] = _result('FAIL', list(dict.fromkeys(reason for term in failed for reason in term['reasons'])),
-                                  evidence=failed[0]['evidence'])
-            continue
-        result[mid] = next((claim for claim in claims if claim['dimension']['status'] == 'PASS'), claims[0])
-    return result
+        claims.append(_review_receipt(entry, by_id, destinations, as_of,
+                                      selection_binding=binding, selection_window=window))
+    return _combine_claims(claims)

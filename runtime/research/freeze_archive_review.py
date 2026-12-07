@@ -1297,6 +1297,15 @@ def _select_records(verified_items, *, revision_policy='first'):
     return selected
 
 
+def _batch_result_targets(verified, *, revision_policy):
+    chosen = _select_records(verified, revision_policy=revision_policy)
+    if revision_policy == 'latest':
+        # The formal ledger still settles the first qualified freeze when the latest view withdraws it.
+        # The result adapter deduplicates scoreboard queries by competition and match date.
+        chosen.extend(item['record'] for item in verified if item['record']['track'] == DEFAULT_SINGLE_MODEL_TRACK)
+    return chosen
+
+
 def _safe_rate(num, den):
     return round(num / den, 6) if den else None
 
@@ -2368,7 +2377,7 @@ def main(argv=None):
         results = CertifiedResultMap()
         if args.fetch_espn:
             verified = iter_freeze_records(args.freeze_root, stage=args.stage, track=args.track)
-            selected = _select_records(verified, revision_policy=args.revision_policy)
+            selected = _batch_result_targets(verified, revision_policy=args.revision_policy)
             results.merge(fetch_espn_results(selected))
         if args.results:
             results.merge(load_results(args.results))

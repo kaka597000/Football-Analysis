@@ -3,13 +3,20 @@ from datetime import timedelta, timezone
 from hashlib import sha256
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
+
+RUNTIME = Path(__file__).resolve().parents[1]
+if str(RUNTIME) not in sys.path:
+    sys.path.insert(0, str(RUNTIME))
 
 from research.analysis_freeze import aware, digest
 from research.chat_display_readback import prepare
 from research.display_delivery import SCHEMA as AUTHORED_SCHEMA, display_slot
-from research.first_display_evidence import BEIJING, SCHEMA, load_display_receipts, resolve_first_display
+from research.first_display_evidence import (
+    BEIJING, SCHEMA, load_display_receipts, resolve_first_display, resolve_selection_display, selection_display_slot,
+)
 
 
 def _seal(record):
@@ -73,6 +80,37 @@ def make_display_receipts(record, *, primary='2-1', alternatives=('1-1', '2-0'),
                  first_delivery=_artifact(first, 'independent-slot-index', sent),
                  actual_kickoff=_artifact(kickoff, 'official-start-report', actual))
     return dict(schema=SCHEMA, authorized_destinations=[destination], receipts=[entry])
+
+
+def make_selection_display_receipts(record, selection, rank, **options):
+    """Build an independent selected-seat delivery with its visible binding."""
+    slot = selection_display_slot(selection, rank)
+    options.setdefault('message_id', 'synthetic-selection-' + slot)
+    bundle = make_display_receipts(record, **options)
+    entry = bundle['receipts'].pop()
+    binding = dict(batch_id=selection['match_id'], freeze_id=selection['freeze_id'],
+                   record_sha256=selection['record_sha256'], rank=rank)
+    entry['selection_binding'] = binding
+    first, readback = entry['first_delivery'], entry['message_readback']
+    first['raw']['slot'] = slot
+    if options.get('body') is None:
+        content = readback['raw']['message']['content']
+        content['text'] += '\n精选批次 {batch_id} / {freeze_id} / {record_sha256} / 席位 {rank}'.format(**binding)
+        first['raw']['original_body_sha256'] = sha256(content['text'].encode('utf-8')).hexdigest()
+        readback['sha256'] = digest(readback['raw'])
+    first['sha256'] = digest(first['raw'])
+    bundle['selection_receipts'] = [entry]
+    return bundle
+
+
+def _selection_freeze(batch_id, *members, recorded_at='2026-01-21T17:00:00+08:00', previous=None):
+    revision = previous['revision'] + 1 if previous else 1
+    record = make_display_freeze(match_id=batch_id, revision=revision, previous=previous, track='top3-selection')
+    record['recorded_at'] = recorded_at
+    record['fixture'].update(batch_id=batch_id, kickoff_at=min(member['fixture']['kickoff_at'] for member in members))
+    record['payload'] = dict(batch_id=batch_id, top3=[{'match_id': member['match_id'], 'rank': rank}
+                                                     for rank, member in enumerate(members, 1)])
+    return _seal(record)
 
 
 class FirstDisplayEvidenceTests(unittest.TestCase):
@@ -235,6 +273,116 @@ class FirstDisplayEvidenceTests(unittest.TestCase):
         result = resolve_first_display([self.second, other], bundle, as_of='2026-01-22T00:00:00+08:00')
         self.assertEqual({mid: row['dimension']['status'] for mid, row in result.items()},
                          {self.mid: 'PASS', other['match_id']: 'PASS'})
+
+    def test_selected_batch_and_rank_come_only_from_this_visible_original_block(self):
+        body = make_display_receipts(self.second)['receipts'][0]['message_readback']['raw']['message']['content']['text']
+        checksum = 'd' * 64
+        freeze_id = '0123456789abcdef-v000001'
+        marker = f'精选批次 night/1 / {freeze_id} / {checksum} / 席位 2'
+        expected = dict(batch_id='night/1', freeze_id=freeze_id, record_sha256=checksum, rank=2)
+        for extended, binding in ((body + '\n' + marker, expected), (body, None),
+                                  (body + '\n<!--' + marker + '-->', None),
+                                  (body + '\n\n赛事 other\n' + marker, None),
+                                  (body + '\n' + marker + '\n' + marker, None)):
+            receipt = self.review(make_display_receipts(self.second, body=extended))
+            self.assertEqual(receipt['dimension']['status'], 'PASS')
+            self.assertEqual(receipt.get('selection_binding'), binding)
+
+    def selection_review(self, bundle, selection, rank=1):
+        return resolve_selection_display([self.first, {'record': self.second}], bundle, selection=selection,
+                                         rank=rank, match_id=self.mid, as_of='2026-01-22T00:00:00+08:00')
+
+    def test_first_match_display_and_cross_batch_selection_deliveries_are_independent(self):
+        other = make_display_freeze(match_id='espn:eng.1:456')
+        night_a, night_b = _selection_freeze('night/1', self.second), _selection_freeze('night/2', other, self.second)
+        bundle = make_display_receipts(self.first, primary='1-1', alternatives=('1-0', '2-0'),
+                                       sent_at='2026-01-21T16:15:00+08:00')
+        later_a = make_selection_display_receipts(self.second, night_a, 1, sent_at='2026-01-21T18:00:00+08:00')
+        later_b = make_selection_display_receipts(self.second, night_b, 2, sent_at='2026-01-21T18:20:00+08:00',
+                                                  primary='3-1', alternatives=('2-0', '1-1'))
+        bundle['selection_receipts'] = later_a['selection_receipts'] + later_b['selection_receipts']
+        ordinary = self.review(bundle)
+        self.assertEqual(ordinary['picks']['primary'], '1-1')
+        self.assertEqual(ordinary['record_sha256'], self.first['record_sha256'])
+        self.assertIsNone(ordinary['selection_binding'])
+        for selection, rank, score in ((night_a, 1, '2-1'), (night_b, 2, '3-1')):
+            receipt = self.selection_review(bundle, selection, rank)
+            self.assertEqual(receipt['dimension']['status'], 'PASS')
+            self.assertEqual(receipt['picks']['primary'], score)
+            self.assertEqual(receipt['selection_binding']['record_sha256'], selection['record_sha256'])
+            self.assertEqual(receipt['selection_binding']['rank'], rank)
+            self.assertEqual(receipt['dimension']['evidence']['slot'], selection_display_slot(selection, rank))
+        self.assertNotEqual(selection_display_slot(night_a, 1), display_slot(self.mid))
+        self.assertNotEqual(selection_display_slot(night_a, 1), selection_display_slot(night_b, 2))
+        self.assertEqual(self.review(later_a)['dimension']['status'], 'UNKNOWN')
+
+    def test_selection_delivery_needs_a_matching_visible_seat_marker(self):
+        selection = _selection_freeze('night/1', self.second)
+        other = _selection_freeze('night/2', self.second)
+        ordinary = make_display_receipts(self.second)
+        original = ordinary['receipts'][0]['message_readback']['raw']['message']['content']['text']
+        matching = make_selection_display_receipts(self.second, selection, 1)
+        match_body = matching['selection_receipts'][0]['message_readback']['raw']['message']['content']['text']
+        conflicting = make_selection_display_receipts(self.second, other, 1)
+        other_body = conflicting['selection_receipts'][0]['message_readback']['raw']['message']['content']['text']
+        marker = match_body.splitlines()[-1]
+        for raw in (original, other_body, original + '\n<!--' + marker + '-->', match_body + '\n' + marker):
+            bundle = make_selection_display_receipts(self.second, selection, 1, body=raw)
+            with self.subTest(raw=raw):
+                self.assertEqual(self.selection_review(bundle, selection)['dimension']['reasons'],
+                                 ['FIRST_DISPLAY_SELECTION_BINDING_MISMATCH'])
+        compatible = make_display_receipts(self.second, body=match_body)
+        self.assertEqual(self.review(compatible)['selection_binding']['record_sha256'], selection['record_sha256'])
+        self.assertIsNone(self.selection_review(compatible, selection))
+
+    def test_replayed_selection_receipts_do_not_override_conflicts_in_the_same_slot(self):
+        selection = _selection_freeze('night/1', self.second)
+        bundle = make_selection_display_receipts(self.second, selection, 1)
+        entries = bundle['selection_receipts']
+        entries.append(deepcopy(entries[0]))
+        self.assertEqual(self.selection_review(bundle, selection)['dimension']['status'], 'PASS')
+        late = make_selection_display_receipts(self.second, selection, 1, message_id='second-synthetic-delivery')
+        late['selection_receipts'][0].pop('message_readback')
+        entries.extend(late['selection_receipts'])
+        self.assertEqual(self.selection_review(bundle, selection)['dimension']['reasons'],
+                         ['CONFLICTING_FIRST_DISPLAY_RECEIPTS'])
+
+    def test_selection_event_requires_its_scoped_slot_exact_rank_and_first_version(self):
+        selection = _selection_freeze('night/1', self.second)
+        bundle = make_selection_display_receipts(self.second, selection, 1)
+        entry = bundle['selection_receipts'][0]
+        entry['selection_binding']['rank'] = True
+        self.assertEqual(self.selection_review(bundle, selection)['dimension']['reasons'],
+                         ['FIRST_DISPLAY_SELECTION_BINDING_MISMATCH'])
+        entry['selection_binding']['rank'] = 1
+        entry['first_delivery']['raw']['slot'] = display_slot(self.mid)
+        entry['first_delivery']['sha256'] = digest(entry['first_delivery']['raw'])
+        self.assertEqual(self.selection_review(bundle, selection)['dimension']['reasons'], ['FIRST_SLOT_IDENTITY_CONFLICT'])
+        late = _selection_freeze('night/1', self.second, previous=selection)
+        later = make_selection_display_receipts(self.second, late, 1)
+        self.assertIsNone(self.selection_review(later, selection))
+        self.assertEqual(self.selection_review(later, late)['dimension']['reasons'],
+                         ['FIRST_DISPLAY_SELECTION_FREEZE_CONFLICT'])
+
+    def test_selection_delivery_checks_selected_freeze_time_and_batch_kickoff(self):
+        early_fixture = make_display_freeze(match_id='espn:eng.1:456')
+        early_fixture['fixture']['kickoff_at'] = '2026-01-21T18:00:00+08:00'
+        _seal(early_fixture)
+        selection = _selection_freeze('night/1', self.second, early_fixture)
+        for sent, reason in ((selection['recorded_at'], 'FIRST_DISPLAY_AT_OR_BEFORE_SELECTION_FREEZE'),
+                             ('2026-01-21T18:00:00+08:00', 'FIRST_DISPLAY_AT_OR_AFTER_BATCH_KICKOFF')):
+            bundle = make_selection_display_receipts(self.second, selection, 1, sent_at=sent)
+            with self.subTest(sent=sent):
+                self.assertEqual(self.selection_review(bundle, selection)['dimension']['reasons'], [reason])
+
+    def test_selection_resolver_without_receipts_does_not_read_the_freeze_archive(self):
+        class UnreadableArchive:
+            def __iter__(self):
+                raise AssertionError('no selection receipt requires reading this archive')
+
+        for no_selection_receipts in (None, make_display_receipts(self.second), {'selection_receipts': []}):
+            self.assertIsNone(resolve_selection_display(UnreadableArchive(), no_selection_receipts, selection={},
+                                                        rank=1, match_id=self.mid))
 
     def test_first_slot_needs_unambiguous_fixture_block_in_original_text(self):
         bundle = make_display_receipts(self.second)

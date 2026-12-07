@@ -38,7 +38,9 @@ python runtime/single_model_review.py --mode top3 --freeze-root "$FREEZES" --res
 
 `--mode top3` 的 `selected_three_batches` 保存每张首版选单及三个有序席位，`selected_three_summary` 汇总所有登记批次。新选单可显式声明 `batch_id`，既有选单沿用冻结批次身份。两个批次选中同一场比赛会占两个各自可追溯的席位；同一批次再修订仍只有一个首次账本。逐场正式模型统计继续以比赛身份去重。空席、待赛、证据不合格和首选观望均保留其位置。
 
-全中批率按三席首选全部命中的批数除以三席均已有效结算的批数。报告并列给出完整批次占登记批次比例，以及可核验展示占计划席位的比例。排除 `HS=high` 的对照保持首版席位，剔除的席位没有替补。`slates/` 下普通比赛清单不能证明当时确有一张精选选单。
+全中批率按三席首选全部命中的批数除以三席均已有效结算的批数。报告分别给出三席均有赛前冻结、三席均有效结算、三席均已按该批次实际展示的批数及登记批次分母，并保留逐场首展覆盖。整批实发需要各席的可见逐场正文有单独一行 `精选批次 <batch_id> / <首版freeze_id> / <首版record_sha256> / 席位 <1或2或3>`，以核对批次、版本与席位。每席实际展示的内容须与选单相符，发送时间须晚于该首版选单且早于最早开球。只有逐场首展回执的比赛仍可进入发布正式单场 KPI。排除 `HS=high` 的对照保持首版席位，剔除的席位没有替补。`slates/` 下普通比赛清单不能证明当时确有一张精选选单。
+
+同场已有更早的单场发布时，可用同一输入文件的 `selection_receipts[]` 提交独立精选首送回执。它带 `match_id`、`selection_binding`（`batch_id`、首版 `freeze_id`、`record_sha256`、`rank`），以及与单场相同的三份服务原件。`first_delivery.raw.slot` 使用 `first_display_evidence.selection_display_slot(selection, rank)` 生成；普通 `receipts[]` 仍独立认定该场的首次发布。两个批次使用同一场比赛时，各自核验消息中的首版批次和席位。
 
 ## 大比分分层和大小球反转
 
