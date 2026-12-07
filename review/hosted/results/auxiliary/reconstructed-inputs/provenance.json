@@ -1,0 +1,208 @@
+{
+  "input_kind": "RECONSTRUCTED_SYNTHETIC",
+  "reconstruction_basis": "REVIEW_DESCRIPTION_AND_PINNED_NATIVE_INFERSPORTS_FIXTURE",
+  "reviewer_original_files_available": false,
+  "reference_review": {
+    "pasted_review_sha256": "7abe18654988f6d591e046b50a7b530da00806c0936832408925902dedff4d71",
+    "reviewed_source_commit": "a643f36456105d2dcc616b89f0b53f4637568424",
+    "claimed_early_capture_beijing": "2026-12-07T12:00:05+08:00",
+    "cached_late_capture_beijing": "2026-12-07T21:55:05+08:00"
+  },
+  "fixture_producer": {
+    "path": "runtime/automation/test_market_bridge.py",
+    "name": "MarketBridgeTests.certified_infer_channel",
+    "source_commit": "a643f36456105d2dcc616b89f0b53f4637568424",
+    "source_file_sha256": "8bfe69383db50224f8b22a126a86d0746436105eac6f85dc69c459d6666f61cc",
+    "bridge": "runtime/automation/market_bridge.py:attach_market_bundle"
+  },
+  "clock_reconstruction": {
+    "anchor_beijing": "2026-12-07T20:20:49+08:00",
+    "prematch_cutoff": "2026-12-07T12:19:49+00:00",
+    "prematch_kickoff": "2026-12-07T14:20:49+00:00",
+    "early_to_late_capture_seconds": 35700,
+    "clocks_rebased_at_run": true
+  },
+  "reconstructed_market": {
+    "earlier_1x2": {
+      "home": 1.36,
+      "draw": 5.3,
+      "away": 9.5
+    },
+    "current_total_line": 3.5,
+    "current_1x2": {
+      "home": 1.8,
+      "draw": 3.75,
+      "away": 4.8
+    }
+  },
+  "cases": {
+    "provider_event_missing": {
+      "scope": "review_core",
+      "removed_field": "/source_evidence/alert_history_1x2/0/provider_event_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/provider_event_receipt",
+      "receipt_variant": "missing",
+      "fixture_file_sha256": "d254becde04042335a0a8b1cab155413fe69a5a5703104e4cad638aa0958a2df",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_declared_sha256": null,
+      "receipt_response_sha256": null,
+      "standalone_receipt_error": null,
+      "receipt_response_file": null
+    },
+    "provider_event_clock_only": {
+      "scope": "review_core",
+      "removed_field": "/source_evidence/alert_history_1x2/0/provider_event_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/provider_event_receipt",
+      "receipt_variant": "clock_only",
+      "fixture_file_sha256": "047eef3cde911384689def145d4fc8422dc27ee98367a48983ee1c442d1f206d",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_declared_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_response_sha256": null,
+      "standalone_receipt_error": null,
+      "receipt_response_file": null
+    },
+    "provider_event_valid_payload": {
+      "scope": "review_core",
+      "removed_field": "/source_evidence/alert_history_1x2/0/provider_event_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/provider_event_receipt",
+      "receipt_variant": "valid_payload",
+      "fixture_file_sha256": "79f63cfb8f4fd92b3d22ec9e45c93863ab08f90c96a73bde763aee72009fdc40",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_declared_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_response_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "standalone_receipt_error": null,
+      "receipt_response_file": "reconstructed-inputs/earlier/events.json"
+    },
+    "provider_event_invalid_payload": {
+      "scope": "review_core",
+      "removed_field": "/source_evidence/alert_history_1x2/0/provider_event_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/provider_event_receipt",
+      "receipt_variant": "invalid_payload",
+      "fixture_file_sha256": "81caadb9fd417925ea69d8b2c73ad567df40efad09b66d63452289a152b1d252",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_declared_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_response_sha256": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+      "standalone_receipt_error": "ValueError: raw quote source checksum mismatch",
+      "receipt_response_file": "reconstructed-inputs/invalid_auxiliary_response.json"
+    },
+    "provider_event_valid_file": {
+      "scope": "supplemental",
+      "removed_field": "/source_evidence/alert_history_1x2/0/provider_event_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/provider_event_receipt",
+      "receipt_variant": "valid_file",
+      "fixture_file_sha256": "354ab15f07a6e2ce14bb8193795ce745d60c4655a5b9b08a1d334708d70753e9",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_declared_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_response_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "standalone_receipt_error": null,
+      "receipt_response_file": "reconstructed-inputs/earlier/events.json"
+    },
+    "provider_event_invalid_file": {
+      "scope": "supplemental",
+      "removed_field": "/source_evidence/alert_history_1x2/0/provider_event_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/provider_event_receipt",
+      "receipt_variant": "invalid_file",
+      "fixture_file_sha256": "e57a2b870de2b971dba3919c7c0c05bc3d3ffa7285b37c663c9565599b20982a",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_declared_sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "receipt_response_sha256": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+      "standalone_receipt_error": "ValueError: raw quote source checksum mismatch",
+      "receipt_response_file": "reconstructed-inputs/invalid_auxiliary_response.json"
+    },
+    "identity_missing": {
+      "scope": "supplemental",
+      "removed_field": "/source_evidence/alert_history_1x2/0/identity_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/identity_receipt",
+      "receipt_variant": "missing",
+      "fixture_file_sha256": "cc6514db288b2abaddc545f76f22e568491667527a717fb7fb68f4bcf47089ef",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_declared_sha256": null,
+      "receipt_response_sha256": null,
+      "standalone_receipt_error": null,
+      "receipt_response_file": null
+    },
+    "identity_clock_only": {
+      "scope": "supplemental",
+      "removed_field": "/source_evidence/alert_history_1x2/0/identity_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/identity_receipt",
+      "receipt_variant": "clock_only",
+      "fixture_file_sha256": "4af445c2e6491fae869dde8856b6260b0fdedcb0e0233a69d3a13b7e4112dfb6",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_declared_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_response_sha256": null,
+      "standalone_receipt_error": null,
+      "receipt_response_file": null
+    },
+    "identity_valid_payload": {
+      "scope": "supplemental",
+      "removed_field": "/source_evidence/alert_history_1x2/0/identity_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/identity_receipt",
+      "receipt_variant": "valid_payload",
+      "fixture_file_sha256": "b67c1d86b2d330c573aa26a56a4d0cc812bd48ad81b6a1af463ddc2b561f4cf1",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_declared_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_response_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "standalone_receipt_error": null,
+      "receipt_response_file": "reconstructed-inputs/earlier/identity.json"
+    },
+    "identity_invalid_payload": {
+      "scope": "supplemental",
+      "removed_field": "/source_evidence/alert_history_1x2/0/identity_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/identity_receipt",
+      "receipt_variant": "invalid_payload",
+      "fixture_file_sha256": "da33d933264e69a5b8cfbaebd246485efe92b809888740759d165e42b8b98209",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_declared_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_response_sha256": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+      "standalone_receipt_error": "ValueError: raw quote source checksum mismatch",
+      "receipt_response_file": "reconstructed-inputs/invalid_auxiliary_response.json"
+    },
+    "identity_valid_file": {
+      "scope": "supplemental",
+      "removed_field": "/source_evidence/alert_history_1x2/0/identity_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/identity_receipt",
+      "receipt_variant": "valid_file",
+      "fixture_file_sha256": "578fcfc444bdf6239e7239b5548d1979a418d08f1fd37c5b90abc571c39e098f",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_declared_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_response_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "standalone_receipt_error": null,
+      "receipt_response_file": "reconstructed-inputs/earlier/identity.json"
+    },
+    "identity_invalid_file": {
+      "scope": "supplemental",
+      "removed_field": "/source_evidence/alert_history_1x2/0/identity_evidence",
+      "receipt_field": "/source_evidence/alert_history_1x2/0/identity_receipt",
+      "receipt_variant": "invalid_file",
+      "fixture_file_sha256": "f993f8368f9ba4e09691ce6bce333a4dfc1ced31d156342d666d5bfe86278a13",
+      "reference_earlier_capture_beijing": "2026-12-07T10:20:54+08:00",
+      "actual_cached_capture_beijing": "2026-12-07T20:15:54+08:00",
+      "cached_response_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_declared_sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "receipt_response_sha256": "8fe32e407a1038ee38753b70e5374b3a46d6ae9d5f16cd5b73c53abaca8f5ed0",
+      "standalone_receipt_error": "ValueError: raw quote source checksum mismatch",
+      "receipt_response_file": "reconstructed-inputs/invalid_auxiliary_response.json"
+    }
+  }
+}

@@ -1,0 +1,1057 @@
+{
+  "source_commit": "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+  "python": "3.12.14",
+  "numpy": "2.3.5",
+  "scipy": "1.17.0",
+  "np_disable_cpu_features": "AVX512F",
+  "numpy_avx512f": false,
+  "exp_and_log_float64_dispatch": {
+    "exp": "AVX2",
+    "log": "AVX2"
+  },
+  "prior_actions_cases": {
+    "valid_payload_only": {
+      "fixture_file_sha256": "4533bd22e82b38c40b2b604d1e89d99cb06a813d6103e0e5e4c2f6ba22a488de",
+      "published_stable_prediction_sha256": "3c0d9fbab2e98fef647dd0d1d97a6b3447b289346380115de46cad839ff16b4a",
+      "recomputed_stable_prediction_sha256": "dfbd20235696cb39a425c4d3efdf9e9fe0cf10dc6645879fd18a267302403232",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      },
+      "original_published_file_sha256": "f1f472b922d4349b220411fa287b8d70acae3d34879a68582dfe6413a383dc3d",
+      "original_freeze_file_sha256": "d1c7a4f67b7610115714f6309fbb7f9c8113290a6b8720600f4a7963f3923943",
+      "original_freeze_record_sha256": "559869694da1557755f38ffbc007e803f99f7cfeb95373fc92e69fb643dc1943",
+      "original_stable_prediction_sha256": "3c0d9fbab2e98fef647dd0d1d97a6b3447b289346380115de46cad839ff16b4a"
+    },
+    "valid_both_originals": {
+      "fixture_file_sha256": "6e1f3880a5ee7ab6dfe2e2e94cd0977655ecfbf5cd31656dde28129ea222735d",
+      "published_stable_prediction_sha256": "da596a73f8ab48f142dd701e7cd22962429cf1d1aa5a5c590fb32a88ee7c9361",
+      "recomputed_stable_prediction_sha256": "83acdd61711d32393c52654c9341fac40dce9c5c76a9d13def1b8f8fd7349a3b",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "high",
+        "favorite_drift_change": -0.18106019022144249,
+        "favorite_drift_evidence": {
+          "bookmaker": "pinnacle",
+          "provider_host": "api.the-odds-api.com",
+          "provider_match_id": "evt-pr151-donor-reconstruction",
+          "first_quoted_at": "2026-12-07T07:15:48.121381+08:00",
+          "first_query_time": "2026-12-07T07:15:53.121381+08:00",
+          "first_source_sha256": "bb4bc1b3028bff48dff7c840b4bcdcd85f75f09d0c1321a99f3729a222bcd923",
+          "last_quoted_at": "2026-12-07T17:15:48.121381+08:00",
+          "last_query_time": "2026-12-07T17:15:53.121381+08:00",
+          "last_source_sha256": "e6bdb408db63a68506c6dfb1cbb15a302f6ea618cf0f5d2bd2f4e8ec162ce00f",
+          "cutoff_at": "2026-12-07T17:18:53.121381+08:00"
+        },
+        "upset_signals": [
+          "FAVORITE_DRIFT_MOVEMENT"
+        ],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "1-2"
+        ]
+      },
+      "original_published_file_sha256": "6c5b2fffa2ba151e65767bfb4493ad3ae6d0425a717a8b90a9263c43dca9b9c6",
+      "original_freeze_file_sha256": "b0545d808009607fc46e70baf2de2d0b70528859fe3a2ecd7b214c13819e6f60",
+      "original_freeze_record_sha256": "7f2e2ee6ec670af67794cbbc8a451660f846dbb10c249e327e7f0e9ccc9d1204",
+      "original_stable_prediction_sha256": "da596a73f8ab48f142dd701e7cd22962429cf1d1aa5a5c590fb32a88ee7c9361"
+    },
+    "invalid_secondary_file": {
+      "fixture_file_sha256": "476e8c2401ee3eb1b459e4dd214e9d6f5d86faa943e507b3ad87d137260de3df",
+      "published_stable_prediction_sha256": "ca1ab3c3862a313452c354be1a736ac8492027a7a7c263115cf2d386d54e7425",
+      "recomputed_stable_prediction_sha256": "763e1df863d9ac7b91c5e4245219f9366e39180d4c920bdcb52ee5fedf94d34f",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      },
+      "original_published_file_sha256": "d086cf3c2311a825b1bf7fb551fe41c1e42b69e8e6ebdd9f1b8c6676eccd0100",
+      "original_freeze_file_sha256": "ee9e55091715642870a9ebb2d790ac754d791cbdad823bf675b64b358cda7842",
+      "original_freeze_record_sha256": "9face4d7d3a02ed2b22ed538051dae419e8702dde29a3d7cd9dde1cae240e5aa",
+      "original_stable_prediction_sha256": "ca1ab3c3862a313452c354be1a736ac8492027a7a7c263115cf2d386d54e7425"
+    },
+    "invalid_cached_donor": {
+      "fixture_file_sha256": "7d674b543fbac9ac10f71a67fe3c8283f630eea3492fa5c5ec5d190fc503ea41",
+      "published_stable_prediction_sha256": "746eb471c1f888900b3b79bb0dba1bce12df25137d91f882bb52e87ef57b74de",
+      "recomputed_stable_prediction_sha256": "ca4af5302852162bcf49e889840930d95c8899d113d6070c51f9dd3f09cb2b91",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      },
+      "original_published_file_sha256": "fc469f6af63d36d760fa1991cd239385d08e5e500ed663c6cd35a2b79952e02d",
+      "original_freeze_file_sha256": "f71e7de4cf0a2316e48a5de5781fc858b3d8af5916fc4b0c6a0d43b409164274",
+      "original_freeze_record_sha256": "94fb6ab6c9641040a5989918785889b84378a58329c52f5f347a423d8853e0d4",
+      "original_stable_prediction_sha256": "746eb471c1f888900b3b79bb0dba1bce12df25137d91f882bb52e87ef57b74de"
+    },
+    "bad_primary": {
+      "fixture_file_sha256": "37e00cb39ba11238afe4e27a3b361cb4bf9fbfae39aa51f1464d538031545893",
+      "published_stable_prediction_sha256": "9161d4ed10d18eb7fd5ef7a6bf53d401fa532da40a9246af08debb075be8d960",
+      "recomputed_stable_prediction_sha256": "2f611e7322cf2bd9eb1cedd504a54481ae0002d18d321e4e9b97668eee7f0959",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      },
+      "original_published_file_sha256": "afbc914c73e890fbe0542651e3423bc994dc9d70d2f57ba07b8219b14c4bd958",
+      "original_freeze_file_sha256": "ec038c32c843f77d08d3f26a3916d9c8b827763b0d6cb7e7048d51581d132278",
+      "original_freeze_record_sha256": "f3882eca7decaa601e57accb73bdb85c8dfe000b6d869c17ce442852d02821c8",
+      "original_stable_prediction_sha256": "9161d4ed10d18eb7fd5ef7a6bf53d401fa532da40a9246af08debb075be8d960"
+    },
+    "bad_primary_good_secondary": {
+      "fixture_file_sha256": "9b56cc8bef24c885ccd27cb3be0dda444d36394fe81d800cd62660f3e8b88b64",
+      "published_stable_prediction_sha256": "9694a60d6b91fe2d0f434b41b07d717efbb11f46688220a3e49156b8f4154fd4",
+      "recomputed_stable_prediction_sha256": "e0e68b5b154380789d9baf9f9d23b8b2b320adab59682b9a71d0a3d52e08d4f0",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      },
+      "original_published_file_sha256": "9dc429344f684392871ffa4bcd868f04ac654dfa81774bd57a491ae1215b5058",
+      "original_freeze_file_sha256": "560441dc83a875d7fca00524564094bca23457a1b3786fa3d26995eabda07ae5",
+      "original_freeze_record_sha256": "eba936d987918dbb486891c1544a7791f86b2d50eee25eef316f98f7d813c24a",
+      "original_stable_prediction_sha256": "9694a60d6b91fe2d0f434b41b07d717efbb11f46688220a3e49156b8f4154fd4"
+    },
+    "valid_cached_donor": {
+      "fixture_file_sha256": "93595c2b9198c7620a03db2fd38684bbda38a3989a4bd329545f157f6bdf1f9a",
+      "published_stable_prediction_sha256": "b9f45e67bd3162152b8466c00588c29bae8a84ef58bc06c4d87914a9a827f5b3",
+      "recomputed_stable_prediction_sha256": "6e65841440d119840f603718d793d884b6476bc6965a168bd620fcc6a3c234be",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "high",
+        "favorite_drift_change": -0.18106019022144249,
+        "favorite_drift_evidence": {
+          "bookmaker": "pinnacle",
+          "provider_host": "api.the-odds-api.com",
+          "provider_match_id": "evt-pr151-donor-reconstruction",
+          "first_quoted_at": "2026-12-07T07:15:48.121381+08:00",
+          "first_query_time": "2026-12-07T07:15:53.121381+08:00",
+          "first_source_sha256": "bb4bc1b3028bff48dff7c840b4bcdcd85f75f09d0c1321a99f3729a222bcd923",
+          "last_quoted_at": "2026-12-07T17:15:48.121381+08:00",
+          "last_query_time": "2026-12-07T17:15:53.121381+08:00",
+          "last_source_sha256": "e6bdb408db63a68506c6dfb1cbb15a302f6ea618cf0f5d2bd2f4e8ec162ce00f",
+          "cutoff_at": "2026-12-07T17:18:53.121381+08:00"
+        },
+        "upset_signals": [
+          "FAVORITE_DRIFT_MOVEMENT"
+        ],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "1-2"
+        ]
+      },
+      "original_published_file_sha256": "008859965250b8741f279c24acc32874a880111f3f45954293433400788b40ec",
+      "original_freeze_file_sha256": "cefd5a438ddc275501a26e90837cd1b9c2c1dff6474d1ddce67aa048cc09db2e",
+      "original_freeze_record_sha256": "01d3f3846d1bb157677239cfa3e2d20c9525e71af74af9d092af3a11592c3f16",
+      "original_stable_prediction_sha256": "b9f45e67bd3162152b8466c00588c29bae8a84ef58bc06c4d87914a9a827f5b3"
+    },
+    "bound_receipt_valid": {
+      "fixture_file_sha256": "61f2085c8b9d135edc244901718390b7af2a10cbfdfb383264f71efcb3ec777c",
+      "published_stable_prediction_sha256": "708d86d5fd74c66ae97505c3c20bb4b7601b20f4863d14468310ba277a6ac3ad",
+      "recomputed_stable_prediction_sha256": "b90e463c4bf59f61d3b8c1ee5d45c358293dd63165f6dffe4ef0f20902badf88",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "high",
+        "favorite_drift_change": -0.18106019022144249,
+        "favorite_drift_evidence": {
+          "bookmaker": "pinnacle",
+          "provider_host": "api.the-odds-api.com",
+          "provider_match_id": "evt-pr151-donor-reconstruction",
+          "first_quoted_at": "2026-12-07T07:15:48.121381+08:00",
+          "first_query_time": "2026-12-07T07:15:53.121381+08:00",
+          "first_source_sha256": "bb4bc1b3028bff48dff7c840b4bcdcd85f75f09d0c1321a99f3729a222bcd923",
+          "last_quoted_at": "2026-12-07T17:15:48.121381+08:00",
+          "last_query_time": "2026-12-07T17:15:53.121381+08:00",
+          "last_source_sha256": "e6bdb408db63a68506c6dfb1cbb15a302f6ea618cf0f5d2bd2f4e8ec162ce00f",
+          "cutoff_at": "2026-12-07T17:18:53.121381+08:00"
+        },
+        "upset_signals": [
+          "FAVORITE_DRIFT_MOVEMENT"
+        ],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "1-2"
+        ]
+      },
+      "original_published_file_sha256": "71134397a7063a7fe42489bf675c73e05f7c514467070c1b5b2d44c42cdd389a",
+      "original_freeze_file_sha256": "bd38ffb7f0550fced60320438f54e1b5cb8b031b839723d829e020e103085c8b",
+      "original_freeze_record_sha256": "a83e7fcfa0f16aed2b1d3787042375e38b492edffbd720c95f97a726098570a6",
+      "original_stable_prediction_sha256": "708d86d5fd74c66ae97505c3c20bb4b7601b20f4863d14468310ba277a6ac3ad"
+    },
+    "bound_receipt_wrong_sha": {
+      "fixture_file_sha256": "870b7dd62a434a9344a0c7837b3c03ab7488eb0d57bfdceb02f7a33aff2befe4",
+      "published_stable_prediction_sha256": "e3f4c098b43573bf0fc133d6f7cadec655ee23934f0fff3ca75b6c6c5e968517",
+      "recomputed_stable_prediction_sha256": "58b0ee9d3a189f813f22ec958e8492dfcdb2406e30aeef716edd8c6649d867cd",
+      "published_matrix_sha256": "9b3c034db52df8117671d326e09264d7e120a8c2282a2241296db7eca5e1ca8b",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {
+        "primary_probability": 1,
+        "full_win_total": 2,
+        "matrix": 310,
+        "model": 313,
+        "team_goal_analysis": 39,
+        "score_distribution_audit": 31,
+        "match_alerts": 2
+      },
+      "differing_float_leaves": 698,
+      "differing_matrix_cells": 310,
+      "maximum_absolute_float_difference": 2.220446049250313e-16,
+      "maximum_absolute_matrix_difference": 2.7755575615628914e-17,
+      "maximum_matrix_ulp_distance": 3.0,
+      "differing_hash_paths": [
+        "/consensus_matrix_sha256",
+        "/kernel_matrix_sha256",
+        "/matrix_hash",
+        "/model/matrix_hash",
+        "/model/consensus_matrix_sha256",
+        "/model/kernel_matrix_sha256",
+        "/team_goal_analysis/source_matrix_sha256",
+        "/score_distribution_audit/matrix_sha256"
+      ],
+      "sample_matrix_cell_0_0": [
+        0.023766129430726365,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      },
+      "original_published_file_sha256": "d2bbb05afe7f157690a26c0f0e66ef2ab2a73546a3c1273012496f2da36d0fa2",
+      "original_freeze_file_sha256": "9a1d4a47abf5be0e5a9ce59c5d4bb64719b3f9d722573561d3795f448bbe21c6",
+      "original_freeze_record_sha256": "c49c42c586e4b09ee2ce2b46642128e9270a9f1bfe0cb8cee21875d4d85e52f7",
+      "original_stable_prediction_sha256": "e3f4c098b43573bf0fc133d6f7cadec655ee23934f0fff3ca75b6c6c5e968517"
+    }
+  },
+  "failure_actions_fresh_cases": {
+    "valid_payload_only": {
+      "fixture_file_sha256": "1e4aff8568721cbae8c911763a701fa74794fae6c7886515217d5c5fdf669d1d",
+      "published_stable_prediction_sha256": "6ddaa7e4e57b0e738e3ea88d77fa443445f0e949b35cb83cd87c7fece4b0b32d",
+      "recomputed_stable_prediction_sha256": "6ddaa7e4e57b0e738e3ea88d77fa443445f0e949b35cb83cd87c7fece4b0b32d",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      }
+    },
+    "valid_both_originals": {
+      "fixture_file_sha256": "e0195ea1c2cea2f1e5a21bcd462e23c57e7d3b16bd44057307e5bf52d4721c28",
+      "published_stable_prediction_sha256": "ac959c0ebaa1941c7489b2daaf872b91c4f83accdaf2007bdff6351060dd699d",
+      "recomputed_stable_prediction_sha256": "ac959c0ebaa1941c7489b2daaf872b91c4f83accdaf2007bdff6351060dd699d",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "high",
+        "favorite_drift_change": -0.18106019022144249,
+        "favorite_drift_evidence": {
+          "bookmaker": "pinnacle",
+          "provider_host": "api.the-odds-api.com",
+          "provider_match_id": "evt-pr151-donor-reconstruction",
+          "first_quoted_at": "2026-12-07T09:54:58.340575+08:00",
+          "first_query_time": "2026-12-07T09:55:03.340575+08:00",
+          "first_source_sha256": "66bb9cb19b5a47f958effae5f37c491b3eae788bdbc43822faffa6440ada7c41",
+          "last_quoted_at": "2026-12-07T19:54:58.340575+08:00",
+          "last_query_time": "2026-12-07T19:55:03.340575+08:00",
+          "last_source_sha256": "6684a536d000015cde0fc3ea412406528459fdb56e493fa0f34652edd8fffa6e",
+          "cutoff_at": "2026-12-07T19:58:03.340575+08:00"
+        },
+        "upset_signals": [
+          "FAVORITE_DRIFT_MOVEMENT"
+        ],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "1-2"
+        ]
+      }
+    },
+    "invalid_secondary_file": {
+      "fixture_file_sha256": "a99012118fd7ba99906dd669a3a914b1ab444ded9575d7cb0919726427595f36",
+      "published_stable_prediction_sha256": "cb01b5a9fc4093cfa1be4a8369b1d66551eee06f3b1331f99357b1389a9386b7",
+      "recomputed_stable_prediction_sha256": "cb01b5a9fc4093cfa1be4a8369b1d66551eee06f3b1331f99357b1389a9386b7",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      }
+    },
+    "invalid_cached_donor": {
+      "fixture_file_sha256": "f30df7c0fd931765b30c61688e0f954730ce6da1a1081436d139fd4915cea8a6",
+      "published_stable_prediction_sha256": "f211dcf493eb9427e214c2090dc8bcb70357b5061f69451b1285b8fb389640f8",
+      "recomputed_stable_prediction_sha256": "f211dcf493eb9427e214c2090dc8bcb70357b5061f69451b1285b8fb389640f8",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      }
+    },
+    "bad_primary": {
+      "fixture_file_sha256": "e759b9888567e1f780ee83d905a6c712facf7ce03ac7108cefd2e87bfb441432",
+      "published_stable_prediction_sha256": "ba6e3a8b002513c50a8a6e8c90f036033482d023104d3371059f5a88afd41b8b",
+      "recomputed_stable_prediction_sha256": "ba6e3a8b002513c50a8a6e8c90f036033482d023104d3371059f5a88afd41b8b",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      }
+    },
+    "bad_primary_good_secondary": {
+      "fixture_file_sha256": "12f6b926387b7cdcbc2467c3bade8a8f1fee91f491928b70d0ee07296dbffb81",
+      "published_stable_prediction_sha256": "3a841968e1b990e8faf8bf478dcbecd3f6ad81b5615ec70578e01aee3f5a3d8f",
+      "recomputed_stable_prediction_sha256": "3a841968e1b990e8faf8bf478dcbecd3f6ad81b5615ec70578e01aee3f5a3d8f",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      }
+    },
+    "valid_cached_donor": {
+      "fixture_file_sha256": "173366c03dde056e3ce190623744427774ba7eb0f45abd189a399c570677b187",
+      "published_stable_prediction_sha256": "87f0414521c9218d9ea0efd0af01b524c732096bf7885550137b6486275d1070",
+      "recomputed_stable_prediction_sha256": "87f0414521c9218d9ea0efd0af01b524c732096bf7885550137b6486275d1070",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "high",
+        "favorite_drift_change": -0.18106019022144249,
+        "favorite_drift_evidence": {
+          "bookmaker": "pinnacle",
+          "provider_host": "api.the-odds-api.com",
+          "provider_match_id": "evt-pr151-donor-reconstruction",
+          "first_quoted_at": "2026-12-07T09:54:58.340575+08:00",
+          "first_query_time": "2026-12-07T09:55:03.340575+08:00",
+          "first_source_sha256": "66bb9cb19b5a47f958effae5f37c491b3eae788bdbc43822faffa6440ada7c41",
+          "last_quoted_at": "2026-12-07T19:54:58.340575+08:00",
+          "last_query_time": "2026-12-07T19:55:03.340575+08:00",
+          "last_source_sha256": "6684a536d000015cde0fc3ea412406528459fdb56e493fa0f34652edd8fffa6e",
+          "cutoff_at": "2026-12-07T19:58:03.340575+08:00"
+        },
+        "upset_signals": [
+          "FAVORITE_DRIFT_MOVEMENT"
+        ],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "1-2"
+        ]
+      }
+    },
+    "bound_receipt_valid": {
+      "fixture_file_sha256": "5837d87e746609b93eaedef37ea8c848decad7ae1616871efe3ec46d31529904",
+      "published_stable_prediction_sha256": "91d8e90f1509df9474750fd3f5c2e29f75e8f1092c8a884b100a0cdbc18101bc",
+      "recomputed_stable_prediction_sha256": "91d8e90f1509df9474750fd3f5c2e29f75e8f1092c8a884b100a0cdbc18101bc",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "high",
+        "favorite_drift_change": -0.18106019022144249,
+        "favorite_drift_evidence": {
+          "bookmaker": "pinnacle",
+          "provider_host": "api.the-odds-api.com",
+          "provider_match_id": "evt-pr151-donor-reconstruction",
+          "first_quoted_at": "2026-12-07T09:54:58.340575+08:00",
+          "first_query_time": "2026-12-07T09:55:03.340575+08:00",
+          "first_source_sha256": "66bb9cb19b5a47f958effae5f37c491b3eae788bdbc43822faffa6440ada7c41",
+          "last_quoted_at": "2026-12-07T19:54:58.340575+08:00",
+          "last_query_time": "2026-12-07T19:55:03.340575+08:00",
+          "last_source_sha256": "6684a536d000015cde0fc3ea412406528459fdb56e493fa0f34652edd8fffa6e",
+          "cutoff_at": "2026-12-07T19:58:03.340575+08:00"
+        },
+        "upset_signals": [
+          "FAVORITE_DRIFT_MOVEMENT"
+        ],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "1-2"
+        ]
+      }
+    },
+    "bound_receipt_wrong_sha": {
+      "fixture_file_sha256": "80996c467e8fc263efbe084b1d36f2505e51bdca0c0475c1927c1e8865bf45d2",
+      "published_stable_prediction_sha256": "b641b7708197c606f0fead4885eed37e4eef628d3341ab7f8c5b318646edfc6b",
+      "recomputed_stable_prediction_sha256": "b641b7708197c606f0fead4885eed37e4eef628d3341ab7f8c5b318646edfc6b",
+      "published_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "recomputed_matrix_sha256": "784ddbe350448921093c7892c9c0d30e22d09b5b7e835ba2ef387a7e3647f485",
+      "changing_structure_matches": true,
+      "differing_float_leaves_by_group": {},
+      "differing_float_leaves": 0,
+      "differing_matrix_cells": 0,
+      "maximum_absolute_float_difference": 0.0,
+      "maximum_absolute_matrix_difference": 0.0,
+      "maximum_matrix_ulp_distance": 0.0,
+      "differing_hash_paths": [],
+      "sample_matrix_cell_0_0": [
+        0.02376612943072637,
+        0.02376612943072637
+      ],
+      "behavior_exact": {
+        "upset_level": "none",
+        "favorite_drift_change": null,
+        "favorite_drift_evidence": null,
+        "upset_signals": [],
+        "big_scoring_level": "high",
+        "d1": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "wdl": "home",
+        "strict_full_win_direction": "under",
+        "diversified": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ],
+        "hedge": [
+          "1-1",
+          "2-2",
+          "2-1"
+        ]
+      }
+    }
+  }
+}

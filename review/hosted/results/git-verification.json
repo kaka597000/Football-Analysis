@@ -1,0 +1,53 @@
+{
+  "data": {
+    "all_tree_entries_verified": true,
+    "checkout_complete": false,
+    "commit": "dc8b608b04aeb39006887517376de85feb4b1dae",
+    "expected_missing_blob_objects": 7570,
+    "fsck_exit_code": 2,
+    "history": "shallow_at_fixed_commit",
+    "pack_id": "f5c43c15c197b41a8682d34ff22a5a7aa5ccc001",
+    "pack_sha256": "e71ad5c80d3baa50f77a465c9647fe51636280df919726a69b0323639c853338",
+    "paths_only_in_tree": 8075,
+    "paths_with_blobs": 262,
+    "replay_required_paths_verified": 251,
+    "supplement_pack_id": null,
+    "tree": "85272cf658e2ee51bb19c53502338d6fd5ea4d7c",
+    "tree_only_inventory": {
+      "bytes": 1656897,
+      "file": "data-tree-only.jsonl",
+      "sha256": "5afd03ccab857a3dcd8d26b17a4c528ec20909cf60a2bee78b0ea52e634a8a8a"
+    }
+  },
+  "external_transports_allowed": false,
+  "schema": "wcpp-pr151-offline-git-v1",
+  "source": {
+    "fsck_exit_code": 0,
+    "history": "complete",
+    "objects": 2472,
+    "pack_id": "9954a5bb13be90360eb983fc096458d8402ab7c8",
+    "pack_sha256": "4a5609a8bca7bc1c169e58d905d3e44475030597bdfb1eadb114c66594827ada",
+    "revisions": {
+      "baseline": {
+        "commit": "0cb4ca68bebec683f5840d681832aa54af05ba21",
+        "files": 292,
+        "tree": "4425a905557624c27d1c363fb4979a5cf85480b5"
+      },
+      "parent": {
+        "commit": "a643f36456105d2dcc616b89f0b53f4637568424",
+        "files": 298,
+        "tree": "4af69bd63fd3d1a87ceedf7315382576241785b1"
+      },
+      "pre_quote_fix": {
+        "commit": "bdc802854b717eb0f07d732a08a4343c096f5084",
+        "files": 298,
+        "tree": "c1ba3fae9646c581ba5ba85b21e69102409b9124"
+      },
+      "product": {
+        "commit": "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+        "files": 298,
+        "tree": "932fdf31f9b1d16aa3598dde95137ef217d3365b"
+      }
+    }
+  }
+}

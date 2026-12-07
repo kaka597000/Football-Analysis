@@ -1,0 +1,212 @@
+{
+  "status": "PASS",
+  "started_at_beijing": "2026-12-07T20:18:35+08:00",
+  "product_commit": "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+  "parent_commit": "a643f36456105d2dcc616b89f0b53f4637568424",
+  "baseline_commit": "0cb4ca68bebec683f5840d681832aa54af05ba21",
+  "pre_quote_fix_commit": "bdc802854b717eb0f07d732a08a4343c096f5084",
+  "data_commit": "dc8b608b04aeb39006887517376de85feb4b1dae",
+  "qa_inputs": "RECONSTRUCTED_SYNTHETIC",
+  "steps": [
+    {
+      "name": "restore-git",
+      "exit_code": 0,
+      "command": [
+        "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+        "-B",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/kit/tools/restore_git.py",
+        "--out",
+        "/tmp/tmp.f45E3snsKQ/tmp/pr151-replay-repos-zbv0tszg/objects"
+      ],
+      "started_at_beijing": "2026-12-07T20:18:35+08:00",
+      "elapsed_seconds": 1.19,
+      "log": "logs/restore-git.log"
+    },
+    {
+      "name": "gates",
+      "exit_code": 0,
+      "command": [
+        "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+        "-B",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/kit/tools/run_gates.py",
+        "--source",
+        "/tmp/tmp.f45E3snsKQ/tmp/pr151-replay-repos-zbv0tszg/objects/source.git",
+        "--ref",
+        "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+        "--out",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/results/gates"
+      ],
+      "started_at_beijing": "2026-12-07T20:18:36+08:00",
+      "elapsed_seconds": 68.2,
+      "log": "logs/gates.log"
+    },
+    {
+      "name": "bridge",
+      "exit_code": 0,
+      "command": [
+        "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+        "-B",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/kit/bridge/run_bridge_replay.py",
+        "--source-git",
+        "/tmp/tmp.f45E3snsKQ/tmp/pr151-replay-repos-zbv0tszg/objects/source.git",
+        "--pre-quote-fix-sha",
+        "bdc802854b717eb0f07d732a08a4343c096f5084",
+        "--parent-sha",
+        "a643f36456105d2dcc616b89f0b53f4637568424",
+        "--product-sha",
+        "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+        "--out",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/results/bridge"
+      ],
+      "started_at_beijing": "2026-12-07T20:19:45+08:00",
+      "elapsed_seconds": 15.63,
+      "log": "logs/bridge.log"
+    },
+    {
+      "name": "public",
+      "exit_code": 0,
+      "command": [
+        "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+        "-B",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/kit/public/run_public_donors.py",
+        "--source-git",
+        "/tmp/tmp.f45E3snsKQ/tmp/pr151-replay-repos-zbv0tszg/objects/source.git",
+        "--pre-quote-fix-sha",
+        "bdc802854b717eb0f07d732a08a4343c096f5084",
+        "--parent-sha",
+        "a643f36456105d2dcc616b89f0b53f4637568424",
+        "--fix-sha",
+        "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+        "--out",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/results/public"
+      ],
+      "started_at_beijing": "2026-12-07T20:20:00+08:00",
+      "elapsed_seconds": 47.47,
+      "log": "logs/public.log"
+    },
+    {
+      "name": "auxiliary",
+      "exit_code": 0,
+      "command": [
+        "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+        "-B",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/kit/auxiliary/run_public_identity_receipts.py",
+        "--source-git",
+        "/tmp/tmp.f45E3snsKQ/tmp/pr151-replay-repos-zbv0tszg/objects/source.git",
+        "--parent-sha",
+        "a643f36456105d2dcc616b89f0b53f4637568424",
+        "--fix-sha",
+        "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+        "--out",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/results/auxiliary"
+      ],
+      "started_at_beijing": "2026-12-07T20:20:48+08:00",
+      "elapsed_seconds": 43.45,
+      "log": "logs/auxiliary.log"
+    },
+    {
+      "name": "archived-quotes",
+      "exit_code": 0,
+      "command": [
+        "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+        "-B",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/kit/archived-quotes/replay_retained.py",
+        "--source-git",
+        "/tmp/tmp.f45E3snsKQ/tmp/pr151-replay-repos-zbv0tszg/objects/source.git",
+        "--parent-sha",
+        "a643f36456105d2dcc616b89f0b53f4637568424",
+        "--fix-sha",
+        "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+        "--out",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/results/archived-quotes"
+      ],
+      "started_at_beijing": "2026-12-07T20:21:31+08:00",
+      "elapsed_seconds": 7.52,
+      "log": "logs/archived-quotes.log"
+    },
+    {
+      "name": "replay",
+      "exit_code": 0,
+      "command": [
+        "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+        "-B",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/kit/replay/run_replay.py",
+        "--source-git",
+        "/tmp/tmp.f45E3snsKQ/tmp/pr151-replay-repos-zbv0tszg/objects/source.git",
+        "--data-git",
+        "/tmp/tmp.f45E3snsKQ/tmp/pr151-replay-repos-zbv0tszg/objects/data.git",
+        "--baseline-ref",
+        "0cb4ca68bebec683f5840d681832aa54af05ba21",
+        "--parent-ref",
+        "a643f36456105d2dcc616b89f0b53f4637568424",
+        "--head-ref",
+        "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+        "--out",
+        "/home/runner/work/_temp/pr151-aux-identity-offline/results/replay"
+      ],
+      "started_at_beijing": "2026-12-07T20:21:39+08:00",
+      "elapsed_seconds": 499.28,
+      "log": "logs/replay.log"
+    }
+  ],
+  "runtime": {
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "scipy": "1.17.0"
+  },
+  "verified": {
+    "gates": {
+      "files": 298,
+      "findings": 0,
+      "module_groups": 18,
+      "all_tests": 491,
+      "portable_tests": 214
+    },
+    "bridge": "bridge/summary.json",
+    "bridge_path_checks": 144,
+    "bridge_donor_checks": 84,
+    "public": "public/summary.json",
+    "public_quote_first_prematch": 27,
+    "retained_quote_predictions": 18,
+    "retained_quote_native_predictions": 18,
+    "retained_quote_dispatch": {
+      "native": {
+        "exp": "AVX512_SKX",
+        "log": "AVX512_SKX"
+      },
+      "portable": {
+        "exp": "AVX2",
+        "log": "AVX2"
+      }
+    },
+    "auxiliary": "auxiliary/summary.json",
+    "auxiliary_first_prematch": 24,
+    "replay": "replay/summary.json",
+    "replay_execution": {
+      "prediction_calls": {
+        "baseline": 127,
+        "head": 127,
+        "parent": 127,
+        "total": 381
+      },
+      "predictions_computed_in_this_run": true,
+      "prior_outputs_used": false,
+      "review_cli_calls": {
+        "baseline": 8,
+        "head": 8,
+        "parent": 8,
+        "total": 24
+      },
+      "runtime_versions": {
+        "numpy": "2.3.5",
+        "python": "3.12.14",
+        "scipy": "1.17.0"
+      }
+    },
+    "pinned_data_paths_verified": 251,
+    "archive_matrix_cells_equal": 44100,
+    "archive_parent_head_outputs_equal": 127,
+    "archived_review_rows_equal": 138
+  },
+  "finished_at_beijing": "2026-12-07T20:29:58+08:00"
+}

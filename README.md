@@ -11,13 +11,13 @@
 | 合法完整原文 | `high / −18.106` | `high / −18.106` |
 | 回执自带的原文字节为错误的 `{"data":[]}` | `high / −18.106` | `none / null` |
 
-表中数值为热门方胜率漂移的百分点数。四个场景在两版间采用同一份输入。另测了 ESPN 身份回执 `identity_receipt` 和文件载体。共 24 次公开预测、发布及赛前首冻，逐份核验 `DELIVERED`、`FIRST_PREMATCH`、发布请求与冻结哈希。首选、D1 三选、胜平负、大小球、大比分预警和实验第三席均一致。[四组输入、输出与首冻原件](review/auxiliary/README.md) · [同场配对 JSON](review/auxiliary/comparison.json)
+表中数值为热门方胜率漂移的百分点数。四个场景在两版间采用同一份输入。另测了 ESPN 身份回执 `identity_receipt` 和文件载体。共 24 次公开预测、发布及赛前首冻，逐份核验 `DELIVERED`、`FIRST_PREMATCH`、发布请求与冻结哈希。首选、D1 三选、胜平负、大小球、大比分预警和实验第三席均一致。[托管实跑的四组输入、输出与首冻原件](review/hosted/results/auxiliary/README.md) · [托管同场配对 JSON](review/hosted/results/auxiliary/comparison.json)
 
 本轮身份正反控按独立审核意见与父版的 InferSports 测试归档重建。两次身份采集间隔 9 小时 55 分钟，以 3.5 总球盘口复现了实际预警变化和第三席保持的情况。独立审核人的 308 文件工件在粘贴文本中没有可访问的链接，两边原始 JSON 尚未逐字节对照。[重建输入来源](review/auxiliary/reconstructed-inputs/provenance.json)
 
 ## 报价供体回归
 
-从上轮 GitHub Actions 工件取出 9 份已发布测试输入，保留输入原字节、原时间和引用的两个文件。在父提交和修复提交各运行一次，只读重算的 18 份稳定输出全部与原发布记录一致。这些输入的来源是上轮公开研发工件。[原件来源与哈希](qa/pr151/archived-quotes/source.json) · [逐份重放结果](review/archived-quotes/summary.json)
+保留上轮 GitHub Actions 工件中的 9 份原样报价输入、公开预测、首冻及其引用的报价文件。9/9 组公开原件的文件 SHA-256 与首冻记录哈希通过校验。9 份相同输入在固定和本机 NumPy 指令配置下各复算 18 次。父版、修复版的每份完整稳定输出在相同配置下精确一致，且各自与预先登记的父版哈希一致。本次托管机原生分派为 AVX512_SKX，该配置下 18/18 次复算也逐案精确匹配上轮公开发布的完整稳定哈希。[原件和哈希](qa/pr151/archived-quotes/source.json) · [托管逐份结果](review/hosted/results/archived-quotes/summary.json)
 
 同一套报价输入还覆盖两家提供商的目录、完整 JSON 和单条 1X2 读取路径。含修改前的对照提交 `bdc8028`，三版共 144 项路径检查和 84 个供体专项。父提交与修复提交均拦住 12 个错误报价供体，14 个合格对照继续触发。三版公开报价供体预测另有 27 份首冻验链通过。[桥接分类与分母](review/quote-bridge/summary.json) · [公开预测与首冻](review/quote-public/summary.json)
 
@@ -44,4 +44,6 @@
 
 将新增的两个测试放回父提交得到 11 个失败子用例，涵盖两种身份回执、内嵌原文、文件、混合格式、嵌套时钟及缓存自身的字节冲突。修复后桥接和预警模块 59/59 通过。[父提交失败日志](review/gates/before-regression.log) · [定向结果](review/gates/after-bridge-alerts.log) · [四项门控与日志索引](review/gates/verification.json) · [产品 CI 6 项通过](review/gates/github-product-ci.json)
 
-固定真实数据提交为 `dc8b608b04aeb39006887517376de85feb4b1dae`。复验工作流从 GitHub 独立检出产品，核验 Git 对象后运行测试并生成可离线还原的工件。[复验脚本与固定版本](qa/pr151/README.md) · [本次 GitHub Actions](https://github.com/kaka597000/Football-Analysis/actions/runs/47815105766)
+固定真实数据提交为 `dc8b608b04aeb39006887517376de85feb4b1dae`。GitHub Actions 独立检出指定源码，重新执行全部验收，生成离线工件 `16060157395`。下载后重新计算完整工件 SHA-256 并逐一核对 601 个文件、源码树与 251 个固定数据对象。以下原始回执可直接在 GitHub 阅读。[本次托管复验](https://github.com/kaka597000/Football-Analysis/actions/runs/47818698010) · [七步执行记录](review/hosted/results/SUMMARY.md) · [工件及恢复校验](review/github-actions.json)
+
+上轮公开报价的补充验收首次直接比较了不同 CPU 指令分派下的完整概率哈希，因此在父提交即报告不一致。禁用 NumPy 的 AVX-512 后，九组完整输出逐字节复现了该托管机器的结果。原始发布回执另按原始字节逐份验真，托管门控按同一指令配置核对父版与修复版。[数值条件与实测](review/numeric-dispatch/README.md) · [按配置核验的源码](qa/pr151/archived-quotes/replay_retained.py)

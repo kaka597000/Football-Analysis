@@ -1,0 +1,241 @@
+{
+  "match_id": "espn:1",
+  "cohort": "uefa.nations:A:league-phase",
+  "competition": "uefa.nations",
+  "stage": "league-phase",
+  "home": "espn:10",
+  "away": "espn:20",
+  "score_basis": "regulation_90",
+  "kickoff_at": "2026-12-07T14:20:49+00:00",
+  "cutoff_at": "2026-12-07T12:19:49+00:00",
+  "market_snapshots": [
+    {
+      "match_id": "espn:1",
+      "provider_match_id": "evt_SYNTHETIC",
+      "provider": "infersports",
+      "bookmaker": "pinnacle",
+      "market": "1x2",
+      "period": "regulation_90",
+      "line": null,
+      "decimal_odds": {
+        "home": 1.8,
+        "draw": 3.75,
+        "away": 4.8
+      },
+      "quoted_at": "2026-12-07T12:15:49+00:00",
+      "query_time": "2026-12-07T12:15:54+00:00",
+      "source_url": "https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds",
+      "source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+      "quote_time_basis": "provider_as_of",
+      "capture_receipt": {
+        "sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+        "url": "https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds",
+        "captured_at": "2026-12-07T12:15:54+00:00",
+        "query_time": "2026-12-07T20:15:54+08:00",
+        "requested_at": "2026-12-07T12:15:51+00:00",
+        "request_started_at": "2026-12-07T12:15:52+00:00"
+      },
+      "origin_cutoff_at": "2026-12-07T12:15:56+00:00",
+      "origin_created_at": "2026-12-07T12:15:56+00:00",
+      "origin_market_max_age_seconds": 3600,
+      "origin_snapshot_sha256": "d28430e8f6c23447b8ec9145b62bc7be3b9e40f657330d036421627da718d77c",
+      "origin_channel_created_at": "2026-12-07T12:15:56+00:00",
+      "identity_receipt": {
+        "sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+        "url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard",
+        "captured_at": "2026-12-07T12:15:54+00:00",
+        "query_time": "2026-12-07T20:15:54+08:00",
+        "requested_at": "2026-12-07T12:15:51+00:00",
+        "request_started_at": "2026-12-07T12:15:52+00:00"
+      },
+      "provider_event_receipt": {
+        "sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+        "url": "https://api.infersports.dev/v1/events",
+        "captured_at": "2026-12-07T12:15:54+00:00",
+        "query_time": "2026-12-07T20:15:54+08:00",
+        "requested_at": "2026-12-07T12:15:51+00:00",
+        "request_started_at": "2026-12-07T12:15:52+00:00"
+      }
+    },
+    {
+      "match_id": "espn:1",
+      "provider_match_id": "evt_SYNTHETIC",
+      "provider": "infersports",
+      "bookmaker": "pinnacle",
+      "market": "totals",
+      "period": "regulation_90",
+      "line": 3.5,
+      "decimal_odds": {
+        "over": 1.9,
+        "under": 2.0
+      },
+      "quoted_at": "2026-12-07T12:15:49+00:00",
+      "query_time": "2026-12-07T12:15:54+00:00",
+      "source_url": "https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds",
+      "source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+      "quote_time_basis": "provider_as_of"
+    }
+  ],
+  "total_quote": {
+    "verified": true,
+    "match_id": "espn:1",
+    "bookmaker": "pinnacle",
+    "market": "standard_total",
+    "line": 3.5,
+    "over_odds": 1.9,
+    "under_odds": 2.0,
+    "quoted_at": "2026-12-07T12:15:49+00:00",
+    "query_time": "2026-12-07T12:15:54+00:00",
+    "source_url": "https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds",
+    "source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+    "provider": "infersports",
+    "provider_match_id": "evt_SYNTHETIC",
+    "quote_time_basis": "provider_as_of"
+  },
+  "quote_source_evidence": {
+    "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92": {
+      "payload": "{\"event_id\": \"evt_SYNTHETIC\", \"stale\": false, \"odds\": [{\"bookmaker\": \"pinnacle\", \"market_type\": \"h2h\", \"period\": \"full_time\", \"prices\": {\"home\": 1.8, \"draw\": 3.75, \"away\": 4.8}, \"format\": \"decimal\", \"status\": \"open\", \"as_of\": \"2026-12-07T12:15:49+00:00\"}, {\"bookmaker\": \"pinnacle\", \"market_type\": \"totals\", \"period\": \"full_time\", \"line\": 3.5, \"prices\": {\"over\": 1.9, \"under\": 2.0}, \"format\": \"decimal\", \"status\": \"open\", \"as_of\": \"2026-12-07T12:15:49+00:00\"}]}"
+    },
+    "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87": {
+      "payload": "{\"leagues\": [{\"slug\": \"uefa.nations\"}], \"events\": [{\"id\": \"1\", \"date\": \"2026-12-07T14:20:49+00:00\", \"season\": {\"slug\": \"league-phase\", \"type\": {\"id\": \"1\"}}, \"status\": {\"type\": {\"state\": \"pre\", \"completed\": false}}, \"competitions\": [{\"group\": {\"name\": \"Group A1\"}, \"competitors\": [{\"homeAway\": \"home\", \"team\": {\"id\": \"10\", \"displayName\": \"Home\"}}, {\"homeAway\": \"away\", \"team\": {\"id\": \"20\", \"displayName\": \"Away\"}}]}]}]}",
+      "sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+      "url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard",
+      "captured_at": "2026-12-07T12:15:54+00:00"
+    },
+    "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386": {
+      "payload": "{\"data\": [{\"id\": \"evt_SYNTHETIC\", \"sport\": \"football\", \"league\": {\"id\": \"lg_BEJAVP29\", \"name\": \"UEFANLA\"}, \"home_team\": {\"id\": \"tm_HOME\", \"name\": \"Home\"}, \"away_team\": {\"id\": \"tm_AWAY\", \"name\": \"Away\"}, \"scheduled_at\": \"2026-12-07T14:20:49+00:00\", \"status\": \"scheduled\"}], \"page\": {\"next_cursor\": null}}",
+      "sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+      "url": "https://api.infersports.dev/v1/events",
+      "captured_at": "2026-12-07T12:15:54+00:00"
+    }
+  },
+  "source_evidence": {
+    "alert_history_1x2": [
+      {
+        "match_id": "espn:1",
+        "provider_match_id": "evt_SYNTHETIC",
+        "provider": "infersports",
+        "bookmaker": "pinnacle",
+        "market": "1x2",
+        "period": "regulation_90",
+        "line": null,
+        "decimal_odds": {
+          "home": 1.36,
+          "draw": 5.3,
+          "away": 9.5
+        },
+        "quoted_at": "2026-12-07T02:20:49+00:00",
+        "query_time": "2026-12-07T02:20:54+00:00",
+        "source_url": "https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds",
+        "source_sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+        "quote_time_basis": "provider_as_of",
+        "source_evidence": {
+          "sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+          "url": "https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds",
+          "captured_at": "2026-12-07T02:20:54+00:00",
+          "query_time": "2026-12-07T10:20:54+08:00",
+          "requested_at": "2026-12-07T02:20:51+00:00",
+          "request_started_at": "2026-12-07T02:20:52+00:00",
+          "payload": "{\"event_id\": \"evt_SYNTHETIC\", \"stale\": false, \"odds\": [{\"bookmaker\": \"pinnacle\", \"market_type\": \"h2h\", \"period\": \"full_time\", \"prices\": {\"home\": 1.36, \"draw\": 5.3, \"away\": 9.5}, \"format\": \"decimal\", \"status\": \"open\", \"as_of\": \"2026-12-07T02:20:49+00:00\"}, {\"bookmaker\": \"pinnacle\", \"market_type\": \"totals\", \"period\": \"full_time\", \"line\": 3.0, \"prices\": {\"over\": 1.9, \"under\": 2.0}, \"format\": \"decimal\", \"status\": \"open\", \"as_of\": \"2026-12-07T02:20:49+00:00\"}]}"
+        },
+        "identity_evidence": {
+          "sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+          "url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard",
+          "captured_at": "2026-12-07T02:20:54+00:00",
+          "query_time": "2026-12-07T10:20:54+08:00",
+          "requested_at": "2026-12-07T02:20:51+00:00",
+          "request_started_at": "2026-12-07T02:20:52+00:00",
+          "payload": "{\"leagues\": [{\"slug\": \"uefa.nations\"}], \"events\": [{\"id\": \"1\", \"date\": \"2026-12-07T14:20:49+00:00\", \"season\": {\"slug\": \"league-phase\", \"type\": {\"id\": \"1\"}}, \"status\": {\"type\": {\"state\": \"pre\", \"completed\": false}}, \"competitions\": [{\"group\": {\"name\": \"Group A1\"}, \"competitors\": [{\"homeAway\": \"home\", \"team\": {\"id\": \"10\", \"displayName\": \"Home\"}}, {\"homeAway\": \"away\", \"team\": {\"id\": \"20\", \"displayName\": \"Away\"}}]}]}]}"
+        },
+        "origin_cutoff_at": "2026-12-07T02:20:56+00:00",
+        "origin_created_at": "2026-12-07T02:20:56+00:00",
+        "origin_market_max_age_seconds": 3600,
+        "origin_snapshot_sha256": "49ffd6d2e2c83679117af952b76b313f1a00f72e6591d36a440473e1c638468a",
+        "origin_channel_created_at": "2026-12-07T02:20:56+00:00",
+        "capture_receipt": {
+          "sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+          "url": "https://api.infersports.dev/v1/events/evt_SYNTHETIC/odds",
+          "captured_at": "2026-12-07T02:20:54+00:00",
+          "query_time": "2026-12-07T10:20:54+08:00",
+          "requested_at": "2026-12-07T02:20:51+00:00",
+          "request_started_at": "2026-12-07T02:20:52+00:00"
+        },
+        "identity_receipt": {
+          "sha256": "690798e80f7ad4683eaee6ee5e2437125a9e7567af878e94c26b182bad648a87",
+          "url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.nations/scoreboard",
+          "captured_at": "2026-12-07T02:20:54+00:00",
+          "query_time": "2026-12-07T10:20:54+08:00",
+          "requested_at": "2026-12-07T02:20:51+00:00",
+          "request_started_at": "2026-12-07T02:20:52+00:00"
+        },
+        "provider_event_receipt": {
+          "sha256": "85d0b4e524e60a4ccd598c335c59e1d4b08d5cf12c7f34ce64974834b8228386",
+          "url": "https://api.infersports.dev/v1/events",
+          "captured_at": "2026-12-07T02:20:54+00:00",
+          "query_time": "2026-12-07T10:20:54+08:00",
+          "requested_at": "2026-12-07T02:20:51+00:00",
+          "request_started_at": "2026-12-07T02:20:52+00:00",
+          "file": "../../reconstructed-inputs/invalid_auxiliary_response.json"
+        }
+      }
+    ]
+  },
+  "market_attachment": {
+    "schema": "WCPP-MARKET-ATTACHMENT-1",
+    "status": "ATTACHED",
+    "market_channels_examined": 2,
+    "eligible_provider_books": 1,
+    "eligible_1x2_provider_books": 1,
+    "attached_snapshot_count": 2,
+    "attached_1x2_books": [
+      "pinnacle"
+    ],
+    "attached_total_books": [
+      "pinnacle"
+    ],
+    "sharp_1x2_books": [
+      "pinnacle"
+    ],
+    "sharp_book_count": 1,
+    "primary_h2h_overround": 1.0305555555555557,
+    "expected_market_quality_tier": "tier2_standard",
+    "tier1_gap_reasons": [
+      "INSUFFICIENT_SHARP_BOOKS"
+    ],
+    "excluded": {
+      "stale_current_evidence": 2
+    },
+    "rejected_quotes": [
+      {
+        "reason": "STALE_OVER_WINDOW",
+        "provider": "infersports",
+        "bookmaker": "pinnacle",
+        "market": "1x2",
+        "line": null,
+        "quoted_at": "2026-12-07T02:20:49+00:00"
+      },
+      {
+        "reason": "STALE_OVER_WINDOW",
+        "provider": "infersports",
+        "bookmaker": "pinnacle",
+        "market": "totals",
+        "line": 3.0,
+        "quoted_at": "2026-12-07T02:20:49+00:00"
+      }
+    ],
+    "provider_order": [],
+    "bookmaker_order": [],
+    "source_time_inferred": false,
+    "first_freeze_backfilled": false,
+    "numeric_weights_changed": false,
+    "selected": {
+      "channel_path": "/home/runner/work/_temp/pr151-aux-identity-offline/results/auxiliary/reconstructed-inputs/later/market-channel.json",
+      "snapshot_sha256": "d28430e8f6c23447b8ec9145b62bc7be3b9e40f657330d036421627da718d77c",
+      "observation_sha256": "a4a47b4e107d39d9e8b4bc795ab364f9a0944f4dc5cfd55e73a2436b10df7979",
+      "evidence_file": "odds.json",
+      "provider": "infersports",
+      "bookmaker": "pinnacle",
+      "line": 3.5
+    }
+  }
+}

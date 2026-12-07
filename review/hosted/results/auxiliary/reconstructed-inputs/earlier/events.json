@@ -1,0 +1,1 @@
+{"data": [{"id": "evt_SYNTHETIC", "sport": "football", "league": {"id": "lg_BEJAVP29", "name": "UEFANLA"}, "home_team": {"id": "tm_HOME", "name": "Home"}, "away_team": {"id": "tm_AWAY", "name": "Away"}, "scheduled_at": "2026-12-07T14:20:49+00:00", "status": "scheduled"}], "page": {"next_cursor": null}}

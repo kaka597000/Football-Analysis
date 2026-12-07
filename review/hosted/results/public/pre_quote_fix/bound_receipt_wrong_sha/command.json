@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+    "-B",
+    "/tmp/tmp.f45E3snsKQ/tmp/pr151-public-donor-m1mx4jlf/pre_quote_fix/runtime/predict_active.py",
+    "/home/runner/work/_temp/pr151-aux-identity-offline/results/public/pre_quote_fix/bound_receipt_wrong_sha/fixture.json",
+    "--out",
+    "/home/runner/work/_temp/pr151-aux-identity-offline/results/public/pre_quote_fix/bound_receipt_wrong_sha/prediction.json",
+    "--freeze-root",
+    "/home/runner/work/_temp/pr151-aux-identity-offline/results/public/pre_quote_fix/bound_receipt_wrong_sha/freezes"
+  ],
+  "cwd": "/home/runner/work/_temp/pr151-aux-identity-offline/results/public/pre_quote_fix/bound_receipt_wrong_sha",
+  "exit_code": 0,
+  "started_utc": "2026-12-07T12:20:15.037465+00:00",
+  "finished_utc": "2026-12-07T12:20:16.724810+00:00"
+}

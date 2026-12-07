@@ -1,0 +1,1 @@
+/home/runner/work/_temp/pr151-aux-identity-offline/results/public/parent/bound_receipt_valid/prediction.json

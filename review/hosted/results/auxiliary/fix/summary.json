@@ -1,0 +1,876 @@
+{
+  "source_commit": "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+  "verified_first_prematch": 12,
+  "cases": {
+    "provider_event_missing": {
+      "fixture_file_sha256": "d254becde04042335a0a8b1cab155413fe69a5a5703104e4cad638aa0958a2df",
+      "published_file_sha256": "58b8f4e773a2fe9e933a4cfddf6dfc8cfe240aca79c3518e39c203f928548d1a",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "none",
+      "drift": null,
+      "favorite_drift_evidence": null,
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "ecf531f3fad937753adc8021a7884c13e5b76abed07a88537a76bea4c65c7d42",
+      "freeze_file_sha256": "47ec404f089918b4f884fbdabfd9f02ffff8899d6ae94dbeed5e3cc7e3415977",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "191e5e60ff7ba15afe6e6be91a8209c2008bf3afff63860762ed6691f409caf7",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:12.266613+08:00"
+    },
+    "provider_event_clock_only": {
+      "fixture_file_sha256": "047eef3cde911384689def145d4fc8422dc27ee98367a48983ee1c442d1f206d",
+      "published_file_sha256": "99c0581d2689ff8b41b2ad7783da825e04a9f4bf29a15b2e0c2a3cea33131a0c",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "high",
+      "drift": -0.18106019022144249,
+      "favorite_drift_evidence": {
+        "bookmaker": "pinnacle",
+        "provider_host": "api.infersports.dev",
+        "provider_match_id": "evt_SYNTHETIC",
+        "first_quoted_at": "2026-12-07T10:20:49+08:00",
+        "first_query_time": "2026-12-07T10:20:54+08:00",
+        "first_source_sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+        "last_quoted_at": "2026-12-07T20:15:49+08:00",
+        "last_query_time": "2026-12-07T20:15:54+08:00",
+        "last_source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+        "cutoff_at": "2026-12-07T20:19:49+08:00"
+      },
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "74e930ff502c921918a08e007fa86fb30abf741cdf3f77742c3355be43d83b2a",
+      "freeze_file_sha256": "adcecdf92cb0e51917056befbe8c3e4f087ca9284bf9920b6cd8278648e9e7cf",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "5e55ada4b89a8b99ba41175d17cc87e8dc376e937e59fcc9b2d48ed029b42706",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:13.964630+08:00"
+    },
+    "provider_event_valid_payload": {
+      "fixture_file_sha256": "79f63cfb8f4fd92b3d22ec9e45c93863ab08f90c96a73bde763aee72009fdc40",
+      "published_file_sha256": "4a76022ff9e93bf88b3106df4948d3b3f80ad6503cf91d7fee3e12f989f97e6d",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "high",
+      "drift": -0.18106019022144249,
+      "favorite_drift_evidence": {
+        "bookmaker": "pinnacle",
+        "provider_host": "api.infersports.dev",
+        "provider_match_id": "evt_SYNTHETIC",
+        "first_quoted_at": "2026-12-07T10:20:49+08:00",
+        "first_query_time": "2026-12-07T10:20:54+08:00",
+        "first_source_sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+        "last_quoted_at": "2026-12-07T20:15:49+08:00",
+        "last_query_time": "2026-12-07T20:15:54+08:00",
+        "last_source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+        "cutoff_at": "2026-12-07T20:19:49+08:00"
+      },
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "b77f85892105f3df444262d9bb802e1a6ca732603f4e4b8f9344fe0473801abc",
+      "freeze_file_sha256": "2cc2f8298df1cfa1778717c999c0afaa9f13845844188ad4e02e376c2a7de753",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "a2819ac769236841bc6351b3b9ecbdf54bc8fbc04267ce492950cf7e995db96c",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:15.657464+08:00"
+    },
+    "provider_event_invalid_payload": {
+      "fixture_file_sha256": "81caadb9fd417925ea69d8b2c73ad567df40efad09b66d63452289a152b1d252",
+      "published_file_sha256": "907aef4e8a507244b5ae5742ac8b0697aaf8b36b953c47bea00b48d04a1b169f",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "none",
+      "drift": null,
+      "favorite_drift_evidence": null,
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "61a1a7df38673b81ce9280c85b2b3a4908d38aee6f81a73d2cff663bc2b2b544",
+      "freeze_file_sha256": "48a9f2a21d9e13c6aa9de5335168fc92ad143cc3bb26a6392760fe541d3028dc",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "eca9a55bb960179413d37cf6fca6de812918a894d7de0d34741ed8f2ad2ea7c3",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:17.356174+08:00"
+    },
+    "provider_event_valid_file": {
+      "fixture_file_sha256": "354ab15f07a6e2ce14bb8193795ce745d60c4655a5b9b08a1d334708d70753e9",
+      "published_file_sha256": "4ac6367ebb3bc14e3a33c4e63e60cbb9ee04b3863c65f5218f39ba779677a22a",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "high",
+      "drift": -0.18106019022144249,
+      "favorite_drift_evidence": {
+        "bookmaker": "pinnacle",
+        "provider_host": "api.infersports.dev",
+        "provider_match_id": "evt_SYNTHETIC",
+        "first_quoted_at": "2026-12-07T10:20:49+08:00",
+        "first_query_time": "2026-12-07T10:20:54+08:00",
+        "first_source_sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+        "last_quoted_at": "2026-12-07T20:15:49+08:00",
+        "last_query_time": "2026-12-07T20:15:54+08:00",
+        "last_source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+        "cutoff_at": "2026-12-07T20:19:49+08:00"
+      },
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "1566316b3226163b60083c51743155545dbd863fb54a51038efe306a0f55b6ca",
+      "freeze_file_sha256": "5a0eb4084523b92fbf8e2fc5b395b0885dae543600bc7c541597f2e41b0ea908",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "1a5fd679ea1ff067c4034a6b9c8ef2babbb3bb1fc73812c222b3dcd0bf415693",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:19.519895+08:00"
+    },
+    "provider_event_invalid_file": {
+      "fixture_file_sha256": "e57a2b870de2b971dba3919c7c0c05bc3d3ffa7285b37c663c9565599b20982a",
+      "published_file_sha256": "b7b395a913ee6bc49a780b3723e568391ad39dd6784849c2687a0c921cbdba45",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "none",
+      "drift": null,
+      "favorite_drift_evidence": null,
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "7548d3ec7cb0954c68ba99cfb1f6f2f67bbb8ff425c262f3a7f49cd18833a06f",
+      "freeze_file_sha256": "eed745ad3d1300606e70e6b9a7287c6408eb916b2e7af9f74b0ab3a3cc70732d",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "19a6074aac9a4d356b36aceeaac50862760ef99beefceb041dfffece1b5f1a24",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:21.187495+08:00"
+    },
+    "identity_missing": {
+      "fixture_file_sha256": "cc6514db288b2abaddc545f76f22e568491667527a717fb7fb68f4bcf47089ef",
+      "published_file_sha256": "a528ec29b265a963aa8d35a36b7e11a4b3f668b9af278ad0110123eac44f100a",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "none",
+      "drift": null,
+      "favorite_drift_evidence": null,
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "f68284bd285c5638abf1053ab3ddf06c0e9d113a37135c3d6eb21cff64157cb3",
+      "freeze_file_sha256": "8b87524aea129426bfadee871608a529118db73334981b593ebeede89fd94c91",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "b270373a6633bf7470985521c441fc513abed5a647d3eb17772aad077bbb7d0d",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:23.007035+08:00"
+    },
+    "identity_clock_only": {
+      "fixture_file_sha256": "4af445c2e6491fae869dde8856b6260b0fdedcb0e0233a69d3a13b7e4112dfb6",
+      "published_file_sha256": "30aed6d63a3254940f718ff38b8a2f1a5d5da6ff01a7a71b045464b59bb1efab",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "high",
+      "drift": -0.18106019022144249,
+      "favorite_drift_evidence": {
+        "bookmaker": "pinnacle",
+        "provider_host": "api.infersports.dev",
+        "provider_match_id": "evt_SYNTHETIC",
+        "first_quoted_at": "2026-12-07T10:20:49+08:00",
+        "first_query_time": "2026-12-07T10:20:54+08:00",
+        "first_source_sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+        "last_quoted_at": "2026-12-07T20:15:49+08:00",
+        "last_query_time": "2026-12-07T20:15:54+08:00",
+        "last_source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+        "cutoff_at": "2026-12-07T20:19:49+08:00"
+      },
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "6e7e8815288c4f27fb22947a0a3617db018c7ea943ec003273c835ca205845e1",
+      "freeze_file_sha256": "df60b7ae819e5850a89312030172670ac73e433f3129e6615a89d1c9e8c2ef39",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "8fbb8b0a01fc60899ca53ebb1665366a0a6b562f2ac504113247c4bf1067e10c",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:24.710028+08:00"
+    },
+    "identity_valid_payload": {
+      "fixture_file_sha256": "b67c1d86b2d330c573aa26a56a4d0cc812bd48ad81b6a1af463ddc2b561f4cf1",
+      "published_file_sha256": "52cc7fb353f44b24327ccd94ba364e24356f10a9f26e59d8c55e42c0cc0e2288",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "high",
+      "drift": -0.18106019022144249,
+      "favorite_drift_evidence": {
+        "bookmaker": "pinnacle",
+        "provider_host": "api.infersports.dev",
+        "provider_match_id": "evt_SYNTHETIC",
+        "first_quoted_at": "2026-12-07T10:20:49+08:00",
+        "first_query_time": "2026-12-07T10:20:54+08:00",
+        "first_source_sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+        "last_quoted_at": "2026-12-07T20:15:49+08:00",
+        "last_query_time": "2026-12-07T20:15:54+08:00",
+        "last_source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+        "cutoff_at": "2026-12-07T20:19:49+08:00"
+      },
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "1c18499ec83844c8666e881b79c38663b3f477542f68d9ad037695c704272a70",
+      "freeze_file_sha256": "544578ad4b2378c77591a0176a7d723d29d89477ac64f4037625b84816be3d8b",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "e4cc8b79ca439168dd7fbe36e408f51fe35d312084ea02edb9649c283c5aa9d5",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:26.402300+08:00"
+    },
+    "identity_invalid_payload": {
+      "fixture_file_sha256": "da33d933264e69a5b8cfbaebd246485efe92b809888740759d165e42b8b98209",
+      "published_file_sha256": "2aba0c2e47dea26f34ca133c856f96e82a7a63f1b9c8ddcf4008ef2625a4a19d",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "none",
+      "drift": null,
+      "favorite_drift_evidence": null,
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "705cd2708e4c4836b02c76f422120939ce957b6dcc38fd2df87fe7e2e389faa1",
+      "freeze_file_sha256": "4717ab706f9550b08148a3dbbfbe98391f57ed1b329776451b1b6dba49f3b17e",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "50f7647dd7fa62a8ab5d2aafd0d14a6969a2dd275f4e0a55a6849717efeee5a1",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:28.073380+08:00"
+    },
+    "identity_valid_file": {
+      "fixture_file_sha256": "578fcfc444bdf6239e7239b5548d1979a418d08f1fd37c5b90abc571c39e098f",
+      "published_file_sha256": "619aa2484a8d8cf518a8e8980e6ebc749a15279920cbaa53aa9a7ff1d0d40221",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "high",
+      "drift": -0.18106019022144249,
+      "favorite_drift_evidence": {
+        "bookmaker": "pinnacle",
+        "provider_host": "api.infersports.dev",
+        "provider_match_id": "evt_SYNTHETIC",
+        "first_quoted_at": "2026-12-07T10:20:49+08:00",
+        "first_query_time": "2026-12-07T10:20:54+08:00",
+        "first_source_sha256": "36d1ec8481cd5dcc508bcd4d05134d350363445707f4950941de764ff37ae529",
+        "last_quoted_at": "2026-12-07T20:15:49+08:00",
+        "last_query_time": "2026-12-07T20:15:54+08:00",
+        "last_source_sha256": "03b8b01dbb6511bd5b2bc640bdc24dd35032152d95feb4a9f104e292e9dcca92",
+        "cutoff_at": "2026-12-07T20:19:49+08:00"
+      },
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "07b7e33992fd56d6c27e7974c423e9c6da7dcd93516037118ca32df27977f85d",
+      "freeze_file_sha256": "fbfb793e3b7dc1ffb4cf8962c3ce77059ed88416d42945595f35f5c803edd935",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "7dba55eca021030cb58c036313f230a69e38f83e461d1c30f21f5058b7e73580",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:29.773175+08:00"
+    },
+    "identity_invalid_file": {
+      "fixture_file_sha256": "f993f8368f9ba4e09691ce6bce333a4dfc1ced31d156342d666d5bfe86278a13",
+      "published_file_sha256": "ce822783da25da3c1b5767647bb9fd84536c53f3c9b4de97b0ecc21e7c8a60fd",
+      "core_sha256": "3ce7d1a333b0e5a9526ad3ed38692f644b744116037a099a6bd0b0f2bbfc1bb5",
+      "kernel_sha256": "667faed5abfba529d0f1f63ff24c7e67199d2b235f8a0f224b51fac4f66fe497",
+      "matrix_hash": "6507dbee01c734234eb61583974dda7f6fc4c29b62ee1b194768391d014bb222",
+      "matrix_cells": 441,
+      "high_scoring_alert_sha256": "49bee3413375bd03365544f40b8cd28172329f55f21c0f661cbcc8387262ea2d",
+      "high_scoring_alert_level": "high",
+      "d1": [
+        "1-1",
+        "2-1",
+        "2-2"
+      ],
+      "wdl": "home",
+      "full_win_total": {
+        "line": 3.5,
+        "strict_full_win_direction": "over",
+        "legacy_net_direction": "over",
+        "quarter_line_asymmetry_flip": false,
+        "settlements": {
+          "over": {
+            "win": 0.5133196870815595,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.4866803129184403
+          },
+          "under": {
+            "win": 0.4866803129184403,
+            "half_win": 0.0,
+            "push": 0.0,
+            "half_loss": 0.0,
+            "loss": 0.5133196870815595
+          }
+        }
+      },
+      "shadow_picks": {
+        "baseline_d1": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "upset_hedge_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ],
+        "diversified_top3": [
+          "1-1",
+          "2-1",
+          "2-2"
+        ]
+      },
+      "upset_level": "none",
+      "drift": null,
+      "favorite_drift_evidence": null,
+      "freeze_id": "62c14dc87af44d15-v000001",
+      "freeze_path": "freezes/62c14dc87af44d152fad4acd23de186ae68b539aa171f024341b593a21e95dee/000001.json",
+      "record_sha256": "29efb01f6bed46e6fcc49c4a2186a7e1f2e9c3a92af54908049e2ee642f655e7",
+      "freeze_file_sha256": "52858c85309b3389f82369cf872205cb38bfc1d753f6483d639817b8062e293a",
+      "freeze_hash_verified": true,
+      "publication_request_sha256": "314df13de8b023fe730c3feb3262f212634a033d58a3c4777110f1a532f2e237",
+      "publication_status": "DELIVERED",
+      "evaluation_slot": "FIRST_PREMATCH",
+      "recorded_beijing": "2026-12-07T20:21:31.450764+08:00"
+    }
+  }
+}

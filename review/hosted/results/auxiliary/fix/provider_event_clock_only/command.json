@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "/tmp/tmp.f45E3snsKQ/python/bin/python3.12",
+    "-B",
+    "/home/runner/work/_temp/pr151-aux-identity-offline/results/auxiliary/qa-checkouts-puh6ofh3/fix/runtime/predict_active.py",
+    "/home/runner/work/_temp/pr151-aux-identity-offline/results/auxiliary/fix/provider_event_clock_only/fixture.json",
+    "--out",
+    "/home/runner/work/_temp/pr151-aux-identity-offline/results/auxiliary/fix/provider_event_clock_only/prediction.json",
+    "--freeze-root",
+    "/home/runner/work/_temp/pr151-aux-identity-offline/results/auxiliary/fix/provider_event_clock_only/freezes",
+    "--stage",
+    "prematch"
+  ],
+  "cwd": "/home/runner/work/_temp/pr151-aux-identity-offline/results/auxiliary/fix/provider_event_clock_only",
+  "exit_code": 0,
+  "started_beijing": "2026-12-07T20:21:12.343239+08:00",
+  "finished_beijing": "2026-12-07T20:21:14.037317+08:00"
+}
