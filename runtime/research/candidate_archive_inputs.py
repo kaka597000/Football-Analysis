@@ -11,11 +11,17 @@ from urllib.parse import parse_qs, urlsplit
 try:
     from runtime.automation.market_identity import scheduled_competition
     from runtime.automation.market_snapshot import SCOPES, scheduled_targets, team_identity
-    from runtime.quote_contract import aware, public_url, resolve_fixture_team_identities, safe_content
+    from runtime.quote_contract import (
+        aware, capture_receipt_fields, has_proxy_time_metadata, public_url, resolve_fixture_team_identities,
+        retained_capture_time, safe_content,
+    )
 except ModuleNotFoundError:
     from automation.market_identity import scheduled_competition
     from automation.market_snapshot import SCOPES, scheduled_targets, team_identity
-    from quote_contract import aware, public_url, resolve_fixture_team_identities, safe_content
+    from quote_contract import (
+        aware, capture_receipt_fields, has_proxy_time_metadata, public_url, resolve_fixture_team_identities,
+        retained_capture_time, safe_content,
+    )
 
 
 TEAM_RUNS = Path('workspace-updates/20261118-market-signals/team-markets/runs')
@@ -23,6 +29,7 @@ LEAGUE_RUNS = Path('market/runs')
 MAX_SOURCE_BYTES = 16 * 1024 * 1024
 ODDS_HOST = 'api.the-odds-api.com'
 ODDS_PATH = re.compile(r'/v4/sports/(?P<sport>soccer_[a-z0-9_]+)(?:/events/(?P<event>[\w-]+))?/odds/?')
+REFERENCE_CLOCK_FIELDS = ('quoted_at', 'origin_cutoff_at', 'origin_created_at', 'origin_channel_created_at')
 
 
 class ArchiveInputError(ValueError):
@@ -158,29 +165,45 @@ def _event_scope(event, endpoint, event_id):
             and event.get('sport_key') == endpoint['sport'])
 
 
-def _capture(receipt, match_id, event_id, raw):
-    return {
-        'match_id': match_id, 'provider_match_id': event_id,
-        'sha256': receipt.get('sha256', receipt.get('source_sha256')),
-        'url': receipt.get('url', receipt.get('source_url')),
-        'requested_at': receipt.get('requested_at'), 'captured_at': receipt.get('captured_at'),
-        'payload': raw,
-    }
-
-
-def _receipt_times(receipt):
-    requested = _time(receipt.get('requested_at'))
+def _receipt_capture_time(receipt):
+    """Validate the original archive metadata before selecting fields for a freeze."""
     captured = _time(receipt.get('captured_at'))
-    return requested, captured, bool(requested and captured and requested <= captured)
+    if captured is None or _time(receipt.get('requested_at')) is None or has_proxy_time_metadata(receipt):
+        return None
+    try:
+        return retained_capture_time(receipt, cutoff=captured)
+    except (TypeError, ValueError, OverflowError):
+        return None
 
 
-def _identity_proof(receipt, raw):
+def _portable_evidence(run, receipt, raw):
+    proof = capture_receipt_fields(receipt)
+    proof.update(sha256=receipt.get('sha256', receipt.get('source_sha256')),
+                 url=receipt.get('url', receipt.get('source_url')), payload=raw)
+    if (receipt.get('source_url', proof['url']) != proof['url']
+            or receipt.get('source_sha256', proof['sha256']) != proof['sha256']):
+        raise ArchiveInputError('INVALID_NATIVE_RECEIPT_BINDING')
+    for key in REFERENCE_CLOCK_FIELDS:
+        if key in receipt:
+            proof[key] = receipt[key]
+    if 'capture_receipt' in receipt:
+        original = receipt['capture_receipt']
+        # A nested receipt may only attest the bytes retained in this freeze.
+        if (original.get('payload', raw) != raw
+                or ('file' in original and _read_text(_safe_path(run, original['file'])) != raw)):
+            raise ArchiveInputError('NATIVE_SOURCE_HASH_MISMATCH')
+        clocks = {key: value for key, value in original.items() if key not in ('file', 'payload')}
+        safe_content(clocks)
+        proof['capture_receipt'] = clocks
+    return proof
+
+
+def _identity_proof(run, receipt, raw):
     url = receipt.get('url', receipt.get('source_url'))
     public_url(url)
     if urlsplit(url).netloc != 'site.api.espn.com':
         raise ValueError('official schedule source required')
-    return {'url': url, 'captured_at': receipt['captured_at'], 'requested_at': receipt['requested_at'],
-            'sha256': receipt.get('sha256', receipt.get('source_sha256')), 'payload': raw}
+    return _portable_evidence(run, receipt, raw)
 
 
 def _team_discovery(run):
@@ -196,7 +219,7 @@ def _team_discovery(run):
             if (url.netloc != 'site.api.espn.com'
                     or url.path != f'/apis/site/v2/sports/soccer/{competition}/scoreboard'
                     or receipt.get('http_status') != 200 or receipt.get('status') != 'OK'
-                    or not _receipt_times(receipt)[2]):
+                    or _receipt_capture_time(receipt) is None):
                 continue
             raw, board = _verified_response(run, receipt)
             if not any(league.get('slug') == competition for league in _objects(board.get('leagues'))):
@@ -205,7 +228,7 @@ def _team_discovery(run):
             for event in _objects(board.get('events')):
                 if isinstance(event.get('id'), str):
                     events['espn:' + event['id']].append(event)
-            return _identity_proof(receipt, raw), events
+            return _identity_proof(run, receipt, raw), events
     except (OSError, ValueError, TypeError, KeyError, AttributeError):
         pass
     return None, {}
@@ -255,12 +278,12 @@ def _team_run(run, index):
         event_id = row.get('provider_match_id')
         matching = [target for target in registered[match_id]
                     if target.get('provider_match_id') == event_id and target.get('identity_verified') is True]
-        _, captured, valid_times = _receipt_times(row)
+        captured = _receipt_capture_time(row)
         capture, observed = None, ()
         if (len(matching) != 1 or not endpoint or not endpoint['event'] or endpoint['event'] != event_id
                 or endpoint['sport'] != matching[0].get('sport_key')):
             status = 'INVALID_EVENT_REQUEST_BINDING'
-        elif not valid_times:
+        elif captured is None:
             status = 'INVALID_EVENT_REQUEST_CLOCK'
         elif row.get('status') != 'OK' or row.get('http_status') != 200:
             status = 'EVENT_HTTP_ERROR'
@@ -272,7 +295,7 @@ def _team_run(run, index):
                         or any(event.get(side + '_team') != matching[0].get('provider_' + side, matching[0].get(side + '_name'))
                                for side in ('home', 'away'))):
                     raise ValueError('native event identity mismatch')
-                capture = _capture(row, match_id, event_id, raw)
+                capture = dict(_portable_evidence(run, row, raw), match_id=match_id, provider_match_id=event_id)
                 if (board_proof and _time(board_proof['captured_at']) <= captured
                         and _identity_matches(matching[0], board_events.get(match_id, []))):
                     capture['identity_evidence'] = board_proof
@@ -293,35 +316,38 @@ def _team_run(run, index):
 def _league_result(run, index, channel, odds, identity):
     url = odds.get('url')
     endpoint, markets = _odds_url(url)
-    _, captured, valid_times = _receipt_times(odds)
-    _, board_capture, valid_board_times = _receipt_times(identity)
-    if not endpoint or endpoint['event'] or not valid_times or not valid_board_times:
+    captured = _receipt_capture_time(odds)
+    board_capture = _receipt_capture_time(identity)
+    if not endpoint or endpoint['event'] or board_capture is None:
         raise ValueError('league receipts have an invalid endpoint or clock')
     competition = next((key for key, scope in SCOPES.items() if scope[0] == endpoint['sport']), None)
     if not competition:
         raise ValueError('unmapped league channel')
     now = _time(channel.get('created_at'))
-    if not now or max(captured, board_capture) > now:
+    if not now or board_capture > now:
         raise ValueError('channel predates its receipts')
     board_raw, board = _verified_response(run, identity)
     if (not isinstance(board, dict)
             or not any(lg.get('slug') == competition for lg in _objects(board.get('leagues')))):
         raise ValueError('retained schedule competition mismatch')
     eligible, _ = scheduled_targets(board, competition, now)
-    proof = _identity_proof(identity, board_raw)
+    proof = _identity_proof(run, identity, board_raw)
     if channel.get('eligible_fixture_count') != len(eligible):
         index.problems.append({'path': str(run), 'reason': 'LEAGUE_ELIGIBLE_COUNT_MISMATCH'})
     try:
+        if captured is None or captured > now:
+            raise ArchiveInputError('INVALID_LEAGUE_REQUEST_CLOCK')
         raw, events = _verified_response(run, odds)
         if not isinstance(events, list):
             raise ValueError('league odds response must be a list')
+        odds_proof = _portable_evidence(run, odds, raw)
         response_error = None
     except ArchiveInputError as error:
-        raw, events, response_error = None, [], str(error)
+        events, response_error = [], str(error)
     except FileNotFoundError:
-        raw, events, response_error = None, [], 'MISSING_NATIVE_RESPONSE_FILE'
+        events, response_error = [], 'MISSING_NATIVE_RESPONSE_FILE'
     except (OSError, ValueError, TypeError):
-        raw, events, response_error = None, [], 'INVALID_LEAGUE_RESPONSE'
+        events, response_error = [], 'INVALID_LEAGUE_RESPONSE'
     groups = defaultdict(list)
     for event in _objects(events):
         event_id = event.get('id')
@@ -348,10 +374,9 @@ def _league_result(run, index, channel, odds, identity):
             status, capture, observed = 'NO_UNIQUE_PROVIDER_EVENT', None, ()
         else:
             status = 'VERIFIED'
-            capture = _capture(odds, match_id, matched[0]['id'], raw)
-            capture['identity_evidence'] = proof
+            capture = dict(odds_proof, match_id=match_id, provider_match_id=matched[0]['id'], identity_evidence=proof)
             observed = _market_keys(matched[0])
-        index.add(match_id, MarketAttempt('league_odds', url, odds.get('requested_at'), odds['captured_at'],
+        index.add(match_id, MarketAttempt('league_odds', url, odds.get('requested_at'), odds.get('captured_at'),
                                          markets, status, observed, capture))
 
 
@@ -444,7 +469,7 @@ def _capture_key(capture):
     identity = identity if isinstance(identity, dict) else {}
     return tuple(str(capture.get(key, '')) for key in ('provider_match_id', 'sha256', 'url', 'captured_at', 'requested_at')) + (
         str(identity.get('sha256', '')), str(identity.get('captured_at', '')),
-    )
+    ) + tuple(str(capture.get(key, '')) for key in ('query_time', 'request_started_at', *REFERENCE_CLOCK_FIELDS))
 
 
 def supplement_fixture(fixture, native_index, *, as_of=None, sources=None):
@@ -468,16 +493,14 @@ def supplement_fixture(fixture, native_index, *, as_of=None, sources=None):
     if prior is not None and not isinstance(prior, list):
         return result
     captures = list(prior or [])
-    seen = {_capture_key(capture) for capture in _objects(captures)}
     for known, capture in sorted(native, key=lambda row: (row[0], _capture_key(row[1]))):
-        key = _capture_key(capture)
-        if key in seen:
+        # An attached copy with the same bytes and nominal clock can have invalid timing metadata.
+        if capture in captures:
             continue
         portable = dict(capture)
         if 'identity_evidence' in portable:
             portable['identity_evidence'] = dict(portable['identity_evidence'])
         captures.append(portable)
-        seen.add(key)
     if captures:
         result['candidate_market_captures'] = captures
     return result

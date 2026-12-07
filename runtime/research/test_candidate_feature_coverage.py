@@ -9,6 +9,7 @@ from runtime.quote_contract import digest
 from runtime.research.candidate_archive_inputs import (
     LEAGUE_RUNS, TEAM_RUNS, load_native_market_index, prepare_candidate_fixture, supplement_fixture,
 )
+from runtime.research.candidate_market_features import market_features
 from scripts.audit_candidate_feature_coverage import audit
 
 
@@ -128,6 +129,64 @@ class CandidateFeatureCoverageTests(unittest.TestCase):
         prepared_earlier = supplement_fixture(original, index, as_of='2026-12-07T18:35Z')
         self.assertEqual(prepared_earlier, pristine)
 
+    def test_bound_clocks_survive_archive_conversion_and_identical_bytes_do_not_hide_a_valid_clock(self):
+        match = fixture(1)
+        run = self.root / TEAM_RUNS / 'event'
+        native = target(match)
+        row = native_event_receipt(run, native)
+        write_json(run / 'targets.json', [native])
+        equivalently_timed = '2026-12-08T02:40:00+08:00'
+        receipt = {'url': row['source_url'], 'sha256': row['source_sha256'], 'captured_at': CAPTURED,
+                   'query_time': equivalently_timed, 'request_started_at': CAPTURED}
+        row.update(query_time=equivalently_timed, request_started_at=CAPTURED,
+                   capture_receipt=dict(receipt, file=row['source_file']), quoted_at=PRICE_TIME,
+                   origin_cutoff_at=CAPTURED, origin_created_at=CAPTURED, origin_channel_created_at=CAPTURED)
+        write_json(run / 'requests.json', [row])
+        prepared = prepare_candidate_fixture(match, self.root)
+        good, = prepared['candidate_market_captures']
+        self.assertEqual(good['capture_receipt'], receipt)
+        self.assertEqual(good['query_time'], equivalently_timed)
+        self.assertEqual(good['request_started_at'], CAPTURED)
+        self.assertEqual(good['quoted_at'], PRICE_TIME)
+        self.assertEqual(market_features(prepared)['spreads']['status'], 'AVAILABLE')
+
+        # A later channel publication has identical prices but was unknown at the match cutoff.
+        future = dict(row, origin_channel_created_at=KICKOFF)
+        write_json(run / 'requests.json', [future])
+        self.assertEqual(market_features(prepare_candidate_fixture(match, self.root))['spreads']['status'], 'UNAVAILABLE')
+        for rows in ([row, future], [future, row]):
+            write_json(run / 'requests.json', rows)
+            attached = dict(match, candidate_market_captures=[dict(good, price_time_basis='capture_proxy')])
+            pool = prepare_candidate_fixture(attached, self.root)
+            self.assertEqual(market_features(pool)['spreads']['status'], 'AVAILABLE')
+            self.assertEqual(prepare_candidate_fixture(pool, self.root), pool)
+
+    def test_original_capture_receipt_is_checked_before_retaining_its_clocks(self):
+        match = fixture(1)
+        native = target(match)
+        run = self.root / TEAM_RUNS / 'receipts'
+        row = native_event_receipt(run, native)
+        write_json(run / 'targets.json', [native])
+        other_file = 'other.json'
+        write_json(run / other_file, {})
+        inner = {'sha256': row['source_sha256'], 'url': row['source_url'], 'captured_at': CAPTURED}
+        for change, reason in (
+            ({'request_started_at': '2026-12-07T18:40:00.000001Z'}, 'INVALID_EVENT_REQUEST_CLOCK'),
+            ({'query_time': '2026-12-07T18:40:00'}, 'INVALID_EVENT_REQUEST_CLOCK'),
+            ({'audit': {'price_time_basis': 'capture_proxy'}}, 'INVALID_EVENT_REQUEST_CLOCK'),
+            ({'sha256': '0' * 64}, 'INVALID_EVENT_REQUEST_CLOCK'),
+            ({'file': other_file}, 'NATIVE_SOURCE_HASH_MISMATCH'),
+            ({'file': row['source_file'], 'payload': '{}'}, 'NATIVE_SOURCE_HASH_MISMATCH'),
+        ):
+            with self.subTest(change=change):
+                bad = dict(row, capture_receipt=dict(inner, **change))
+                write_json(run / 'requests.json', [bad, row, bad])
+                index = load_native_market_index(self.root)
+                attempts = index.attempts[match['match_id']].values()
+                self.assertCountEqual([item.status for item in attempts], [reason, 'VERIFIED'])
+                attached, = supplement_fixture(match, index)['candidate_market_captures']
+                self.assertNotIn('capture_receipt', attached)
+
     def test_native_league_board_counts_all_targets_and_keeps_source_off_disk(self):
         run = self.root / LEAGUE_RUNS / 'league-a'
         fixtures = [target(fixture(1)), target(fixture(2))]
@@ -162,6 +221,21 @@ class CandidateFeatureCoverageTests(unittest.TestCase):
         self.assertEqual(set(path.name for path in run.iterdir()), {
             'market-channel.json', 'source-metadata.json', 'odds.json', 'identity.json',
         })
+        # Invalid league odds leave the verified schedule in the denominator. A missing
+        # trustworthy identity board cannot bind any league quote to these targets.
+        original = json.loads((run / 'source-metadata.json').read_bytes())
+        for change in ({'request_started_at': '2026-12-07T18:40:00.000001Z'},
+                       {'query_time': '2026-12-07T18:41Z'}, {'audit': {'price_time_basis': 'capture_proxy'}}):
+            for source in ('odds', 'identity'):
+                with self.subTest(source=source, change=change):
+                    meta = dict(original, **{source: dict(original[source], **change)})
+                    write_json(run / 'source-metadata.json', meta)
+                    index = load_native_market_index(self.root)
+                    self.assertNotIn('candidate_market_captures', supplement_fixture(fixtures[0], index))
+                    if source == 'odds':
+                        self.assertEqual(len(index.targets['league_odds']), 2)
+                        self.assertEqual({a.status for attempts in index.attempts.values() for a in attempts.values()},
+                                         {'INVALID_LEAGUE_REQUEST_CLOCK'})
 
     def test_explicit_missing_file_and_zero_denominator_are_reported(self):
         empty = self.root / 'empty.json'
