@@ -1,0 +1,104 @@
+{
+  "schema": "wcpp-pr152-artifact-parts-v1",
+  "source": {
+    "repository": "kaka597000/Football-Analysis",
+    "id": 16067209206,
+    "run_id": 47838085024,
+    "commit": "fae4ed37c2a6d1eb07059c8f983100b840827a8c",
+    "bytes": 1991199598,
+    "sha256": "be0e68a5c3247f10ba05bdf8035a01e34936c22ff0ee55990a82f001a30f1dc7"
+  },
+  "part_size": 134217728,
+  "parts": [
+    {
+      "number": 1,
+      "filename": "pr152-offline.zip.part01",
+      "bytes": 134217728,
+      "sha256": "d5ec7608e113c3b138bc0ccd7b19ca89cd490c988f5030d309617c9d86628c87"
+    },
+    {
+      "number": 2,
+      "filename": "pr152-offline.zip.part02",
+      "bytes": 134217728,
+      "sha256": "5cede9c92e1f117af3e707c607b57926959cc6b9c1aaa1f3e63e3e60d9ce559e"
+    },
+    {
+      "number": 3,
+      "filename": "pr152-offline.zip.part03",
+      "bytes": 134217728,
+      "sha256": "13c2e1b2de05c1fdb1b67734d1c0e6486027e8b50b0826cc767106bdefdcd37d"
+    },
+    {
+      "number": 4,
+      "filename": "pr152-offline.zip.part04",
+      "bytes": 134217728,
+      "sha256": "d1aac1535410341dee221c5bbfae4a737eb5be8593ab0e2a39e0712d344df746"
+    },
+    {
+      "number": 5,
+      "filename": "pr152-offline.zip.part05",
+      "bytes": 134217728,
+      "sha256": "93573c0239f988df3508ce4874c5478ff9f9f7e1cb6c5ac9357fe561722322f8"
+    },
+    {
+      "number": 6,
+      "filename": "pr152-offline.zip.part06",
+      "bytes": 134217728,
+      "sha256": "c748834c56e0808b27236b873a6fb281f5d53f8a27f446ae695254772bfad894"
+    },
+    {
+      "number": 7,
+      "filename": "pr152-offline.zip.part07",
+      "bytes": 134217728,
+      "sha256": "fd801af5ec27be47be7eb799cae06966627db33fd5ee508db3769384e7f8119e"
+    },
+    {
+      "number": 8,
+      "filename": "pr152-offline.zip.part08",
+      "bytes": 134217728,
+      "sha256": "8a2a14439e3a6ae3037bb5239b67864ede0ef3cab8b6ce4d6e3510d1213b6247"
+    },
+    {
+      "number": 9,
+      "filename": "pr152-offline.zip.part09",
+      "bytes": 134217728,
+      "sha256": "7592dc500af6797f0b40f005e66cd98faaacd53eff7536a9870b32c7fef75b84"
+    },
+    {
+      "number": 10,
+      "filename": "pr152-offline.zip.part10",
+      "bytes": 134217728,
+      "sha256": "c4eee44b0e2354591a1286da79ad0190a07754b8bb3f3f15b32a97831b79480b"
+    },
+    {
+      "number": 11,
+      "filename": "pr152-offline.zip.part11",
+      "bytes": 134217728,
+      "sha256": "617a6414061067e334968df98eec1610b267e70ffae7798326c8396f5eab8bfa"
+    },
+    {
+      "number": 12,
+      "filename": "pr152-offline.zip.part12",
+      "bytes": 134217728,
+      "sha256": "eb4fc57272d82cbd3f2dd537640cdd096d1f263430909b0c4ce2cfc69be436c5"
+    },
+    {
+      "number": 13,
+      "filename": "pr152-offline.zip.part13",
+      "bytes": 134217728,
+      "sha256": "fc3382a9531f0a2bf14e1544592110b1717a1ff2db50468dfc7f8ee2121b8ae6"
+    },
+    {
+      "number": 14,
+      "filename": "pr152-offline.zip.part14",
+      "bytes": 134217728,
+      "sha256": "deb549cc5ae79d5ee086a0fcc76531107736d72e42eafb7698f2cabf50402bc7"
+    },
+    {
+      "number": 15,
+      "filename": "pr152-offline.zip.part15",
+      "bytes": 112151406,
+      "sha256": "d6bb7372e1753f4d8415820d93db5b5aa09199180e195b3e141e557188ca3fc2"
+    }
+  ]
+}

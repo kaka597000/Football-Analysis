@@ -1,0 +1,64 @@
+name: PR 152 offline artifact volumes
+
+on:
+  push:
+    branches: [qa/pr152-offline-parts-20261207]
+    paths:
+      - '.github/workflows/pr152-offline-parts.yml'
+      - 'qa/pr152-parts/**'
+
+permissions:
+  actions: read
+  contents: read
+
+jobs:
+  volume:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        part: ['01', '02', '03', '04', '05', '06', '07', '08', '09', '10', '11', '12', '13', '14', '15']
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Read the pinned byte range and verify its SHA-256
+        env:
+          GH_TOKEN: ${{ github.token }}
+          NUMBER: ${{ matrix.part }}
+        run: python3 -B qa/pr152-parts/publish.py part --number "$NUMBER" --out "$RUNNER_TEMP/volume"
+      - name: Upload one connector-sized artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pr152-fae4ed3-part-${{ matrix.part }}-of-15
+          path: ${{ runner.temp }}/volume/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 90
+
+  index:
+    needs: volume
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Verify all fifteen GitHub artifact sizes and publish their links
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 -B qa/pr152-parts/publish.py index --out "$RUNNER_TEMP/volume-index"
+      - name: Upload restore instructions, digests and direct links
+        id: index
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pr152-fae4ed3-index
+          path: ${{ runner.temp }}/volume-index/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Link the index
+        env:
+          INDEX_URL: ${{ steps.index.outputs.artifact-url }}
+        run: printf '\n[分卷索引与离线还原脚本](%s)\n' "$INDEX_URL" >> "$GITHUB_STEP_SUMMARY"
