@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "/workspace/football-venv/bin/python",
+    "-B",
+    "-m",
+    "runtime.single_model_review",
+    "--mode",
+    "batch",
+    "--revision-policy",
+    "latest",
+    "--freeze-root",
+    "/workspace/pr151-donor-qa-20261207/replay/run-a643f36/inputs/snapshot/forecasts/issued-analyses",
+    "--track",
+    "sharp-consensus-kernel",
+    "--results",
+    "/workspace/pr151-donor-qa-20261207/replay/run-a643f36/inputs/results-for-review.json",
+    "--out",
+    "/tmp/pr151-offline-replay-sk9zfqwh/review-head/batch-latest-single_model_review.json",
+    "--markdown-out",
+    "/workspace/pr151-donor-qa-20261207/replay/run-a643f36/runs/head/cli/batch-latest-single_model_review.md"
+  ],
+  "environment": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "PYTHONPATH": "runtime"
+  },
+  "exit_code": 0,
+  "json_sha256": "e63cae882e770902afa3dc40e732b403306330ef2fe92033569fce431a1a24fa",
+  "markdown_sha256": "1730ffdff3c7bc52ec03a30ad69a93ae8826ccce26e5c0cca1e06286f1c6ffb7",
+  "working_directory": "/tmp/pr151-offline-replay-sk9zfqwh/source-head"
+}

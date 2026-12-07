@@ -1,0 +1,1926 @@
+[
+  {
+    "away": "espn:2922",
+    "away_goals": 0,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:88",
+    "home_goals": 0,
+    "kickoff_at": "2026-11-30T20:00:00+00:00",
+    "match_id": "espn:401882792",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882792",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:105",
+    "away_goals": 2,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:113",
+    "home_goals": 1,
+    "kickoff_at": "2026-11-30T17:30:00+00:00",
+    "match_id": "espn:401875095",
+    "period_scores": [
+      {
+        "away": 2,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401875095",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:103",
+    "away_goals": 1,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:2925",
+    "home_goals": 0,
+    "kickoff_at": "2026-11-30T19:45:00+00:00",
+    "match_id": "espn:401875019",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401875019",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:21380",
+    "away_goals": 0,
+    "cohort": "nor.1",
+    "competition": "nor.1",
+    "home": "espn:987",
+    "home_goals": 2,
+    "kickoff_at": "2026-11-30T18:00:00+00:00",
+    "match_id": "espn:401843496",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/summary?event=401843496",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:373",
+    "away_goals": 0,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:388",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-01T20:00:00+00:00",
+    "match_id": "espn:401879221",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879221",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:384",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:363",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-02T19:30:00+00:00",
+    "match_id": "espn:401879222",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879222",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:393",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:306",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-02T19:30:00+00:00",
+    "match_id": "espn:401879220",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879220",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:366",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:364",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-02T19:30:00+00:00",
+    "match_id": "espn:401879219",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879219",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:357",
+    "away_goals": 0,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:382",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-02T19:30:00+00:00",
+    "match_id": "espn:401879218",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 2,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879218",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:331",
+    "away_goals": 0,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:349",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-02T20:15:00+00:00",
+    "match_id": "espn:401879223",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879223",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:368",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:362",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-02T20:15:00+00:00",
+    "match_id": "espn:401878751",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401878751",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:359",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:337",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-02T20:15:00+00:00",
+    "match_id": "espn:401878750",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401878750",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:360",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:361",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-02T20:15:00+00:00",
+    "match_id": "espn:401879217",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879217",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:86",
+    "away_goals": 4,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:89",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-02T18:00:00+00:00",
+    "match_id": "espn:401882698",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 4,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882698",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:1068",
+    "away_goals": 1,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:83",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-02T20:30:00+00:00",
+    "match_id": "espn:401882700",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882700",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:370",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:367",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-03T20:00:00+00:00",
+    "match_id": "espn:401878749",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401878749",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:7112",
+    "away_goals": 0,
+    "cohort": "jpn.1",
+    "competition": "jpn.1",
+    "home": "espn:3384",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-04T09:30:00+00:00",
+    "match_id": "espn:401877522",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/summary?event=401877522",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:510",
+    "away_goals": 5,
+    "cohort": "nor.1",
+    "competition": "nor.1",
+    "home": "espn:2715",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-04T18:00:00+00:00",
+    "match_id": "espn:401843502",
+    "period_scores": [
+      {
+        "away": 2,
+        "home": 2,
+        "period": 1
+      },
+      {
+        "away": 3,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/summary?event=401843502",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:88",
+    "away_goals": 2,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:96",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-04T20:00:00+00:00",
+    "match_id": "espn:401882786",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882786",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:160",
+    "away_goals": 2,
+    "cohort": "fra.1",
+    "competition": "fra.1",
+    "home": "espn:179",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-04T19:45:00+00:00",
+    "match_id": "espn:401876378",
+    "period_scores": [
+      {
+        "away": 2,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/summary?event=401876378",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:3307",
+    "away_goals": 0,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:132",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-04T19:30:00+00:00",
+    "match_id": "espn:401884718",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884718",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:104",
+    "away_goals": 0,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:107",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-04T19:45:00+00:00",
+    "match_id": "espn:401874984",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401874984",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:145",
+    "away_goals": 1,
+    "cohort": "ned.1",
+    "competition": "ned.1",
+    "home": "espn:3735",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-04T19:00:00+00:00",
+    "match_id": "espn:401875522",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/summary?event=401875522",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:5322",
+    "away_goals": 0,
+    "cohort": "aus.1",
+    "competition": "aus.1",
+    "home": "espn:13696",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-05T08:40:00+00:00",
+    "match_id": "espn:401892130",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/aus.1/summary?event=401892130",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:364",
+    "away_goals": 0,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:363",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-05T12:30:00+00:00",
+    "match_id": "espn:401879213",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879213",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:306",
+    "away_goals": 2,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:349",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-05T15:00:00+00:00",
+    "match_id": "espn:401879216",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879216",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:384",
+    "away_goals": 3,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:362",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-05T15:00:00+00:00",
+    "match_id": "espn:401879215",
+    "period_scores": [
+      {
+        "away": 3,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 3,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879215",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:373",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:357",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-05T15:00:00+00:00",
+    "match_id": "espn:401879211",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879211",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:388",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:360",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-05T16:35:00+00:00",
+    "match_id": "espn:401879210",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 3,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879210",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:331",
+    "away_goals": 0,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:393",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-05T17:30:00+00:00",
+    "match_id": "espn:401878747",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401878747",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:90",
+    "away_goals": 2,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:87",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-05T13:00:00+00:00",
+    "match_id": "espn:401882780",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882780",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:1538",
+    "away_goals": 1,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:101",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-05T15:15:00+00:00",
+    "match_id": "espn:401882779",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882779",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:89",
+    "away_goals": 1,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:102",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-05T17:30:00+00:00",
+    "match_id": "espn:401882777",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 3,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882777",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:172",
+    "away_goals": 1,
+    "cohort": "fra.1",
+    "competition": "fra.1",
+    "home": "espn:166",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-05T16:15:00+00:00",
+    "match_id": "espn:401876384",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/summary?event=401876384",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:127",
+    "away_goals": 2,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:598",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-05T14:30:00+00:00",
+    "match_id": "espn:401884712",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884712",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:268",
+    "away_goals": 1,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:131",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-05T14:30:00+00:00",
+    "match_id": "espn:401884716",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 3,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884716",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:122",
+    "away_goals": 0,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:3841",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-05T14:30:00+00:00",
+    "match_id": "espn:401884713",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884713",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:2950",
+    "away_goals": 3,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:11420",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-05T14:30:00+00:00",
+    "match_id": "espn:401884717",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 2,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884717",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:7911",
+    "away_goals": 1,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:126",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-05T14:30:00+00:00",
+    "match_id": "espn:401884715",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884715",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:137",
+    "away_goals": 1,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:125",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-05T17:30:00+00:00",
+    "match_id": "espn:401884714",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884714",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:2572",
+    "away_goals": 0,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:4007",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-05T14:00:00+00:00",
+    "match_id": "espn:401874975",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401874975",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:110",
+    "away_goals": 4,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:4057",
+    "home_goals": 4,
+    "kickoff_at": "2026-12-05T17:00:00+00:00",
+    "match_id": "espn:401875023",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 4,
+        "period": 1
+      },
+      {
+        "away": 3,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401875023",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:382",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:337",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-05T20:00:00+00:00",
+    "match_id": "espn:401879214",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879214",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:85",
+    "away_goals": 1,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:83",
+    "home_goals": 4,
+    "kickoff_at": "2026-12-05T20:00:00+00:00",
+    "match_id": "espn:401882783",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 3,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882783",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:7868",
+    "away_goals": 1,
+    "cohort": "fra.1",
+    "competition": "fra.1",
+    "home": "espn:174",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-05T19:45:00+00:00",
+    "match_id": "espn:401876382",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/summary?event=401876382",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:3236",
+    "away_goals": 1,
+    "cohort": "fra.1",
+    "competition": "fra.1",
+    "home": "espn:175",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-05T19:45:00+00:00",
+    "match_id": "espn:401876385",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/summary?event=401876385",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:2697",
+    "away_goals": 0,
+    "cohort": "fra.1",
+    "competition": "fra.1",
+    "home": "espn:6851",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-05T19:45:00+00:00",
+    "match_id": "espn:401876381",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/summary?event=401876381",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:273",
+    "away_goals": 2,
+    "cohort": "fra.1",
+    "competition": "fra.1",
+    "home": "espn:180",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-05T19:45:00+00:00",
+    "match_id": "espn:401876379",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 2,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/summary?event=401876379",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:113",
+    "away_goals": 1,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:114",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-05T19:45:00+00:00",
+    "match_id": "espn:401874788",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401874788",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:5328",
+    "away_goals": 2,
+    "cohort": "aus.1",
+    "competition": "aus.1",
+    "home": "espn:5327",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-06T06:00:00+00:00",
+    "match_id": "espn:401892129",
+    "period_scores": [
+      {
+        "away": 2,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/aus.1/summary?event=401892129",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:370",
+    "away_goals": 2,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:368",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-06T14:00:00+00:00",
+    "match_id": "espn:401879212",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879212",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:366",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:361",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-06T14:00:00+00:00",
+    "match_id": "espn:401878748",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401878748",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:359",
+    "away_goals": 1,
+    "cohort": "eng.1",
+    "competition": "eng.1",
+    "home": "espn:367",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-06T16:30:00+00:00",
+    "match_id": "espn:401879209",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=401879209",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:3751",
+    "away_goals": 0,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:97",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-06T13:00:00+00:00",
+    "match_id": "espn:401882781",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882781",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:86",
+    "away_goals": 1,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:93",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-06T15:15:00+00:00",
+    "match_id": "espn:401882785",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882785",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:94",
+    "away_goals": 3,
+    "cohort": "esp.1",
+    "competition": "esp.1",
+    "home": "espn:2922",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-06T17:30:00+00:00",
+    "match_id": "espn:401882782",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 3,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/summary?event=401882782",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:167",
+    "away_goals": 2,
+    "cohort": "fra.1",
+    "competition": "fra.1",
+    "home": "espn:170",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-06T14:00:00+00:00",
+    "match_id": "espn:401876377",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/summary?event=401876377",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:6997",
+    "away_goals": 3,
+    "cohort": "fra.1",
+    "competition": "fra.1",
+    "home": "espn:169",
+    "home_goals": 4,
+    "kickoff_at": "2026-12-06T16:15:00+00:00",
+    "match_id": "espn:401876380",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 2,
+        "period": 1
+      },
+      {
+        "away": 2,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/summary?event=401876380",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:124",
+    "away_goals": 1,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:133",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-06T14:30:00+00:00",
+    "match_id": "espn:401884711",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884711",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:134",
+    "away_goals": 2,
+    "cohort": "ger.1",
+    "competition": "ger.1",
+    "home": "espn:10388",
+    "home_goals": 5,
+    "kickoff_at": "2026-12-06T16:30:00+00:00",
+    "match_id": "espn:401884710",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 3,
+        "period": 1
+      },
+      {
+        "away": 2,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/summary?event=401884710",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:239",
+    "away_goals": 2,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:3263",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-06T11:30:00+00:00",
+    "match_id": "espn:401875017",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401875017",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:105",
+    "away_goals": 2,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:112",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-06T14:00:00+00:00",
+    "match_id": "espn:401875029",
+    "period_scores": [
+      {
+        "away": 2,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401875029",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:118",
+    "away_goals": 0,
+    "cohort": "ita.1",
+    "competition": "ita.1",
+    "home": "espn:111",
+    "home_goals": 4,
+    "kickoff_at": "2026-12-06T17:00:00+00:00",
+    "match_id": "espn:401875006",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 3,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ita.1/summary?event=401875006",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:7116",
+    "away_goals": 0,
+    "cohort": "jpn.1",
+    "competition": "jpn.1",
+    "home": "espn:7102",
+    "home_goals": 0,
+    "kickoff_at": "2026-12-06T06:00:00+00:00",
+    "match_id": "espn:401877511",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/summary?event=401877511",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:7107",
+    "away_goals": 0,
+    "cohort": "jpn.1",
+    "competition": "jpn.1",
+    "home": "espn:7476",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-06T07:00:00+00:00",
+    "match_id": "espn:401877521",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 0,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/summary?event=401877521",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:22522",
+    "away_goals": 1,
+    "cohort": "jpn.1",
+    "competition": "jpn.1",
+    "home": "espn:22167",
+    "home_goals": 1,
+    "kickoff_at": "2026-12-06T07:00:00+00:00",
+    "match_id": "espn:401877512",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 1,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/summary?event=401877512",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:3736",
+    "away_goals": 1,
+    "cohort": "ned.1",
+    "competition": "ned.1",
+    "home": "espn:146",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-06T11:15:00+00:00",
+    "match_id": "espn:401875524",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/summary?event=401875524",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:153",
+    "away_goals": 0,
+    "cohort": "ned.1",
+    "competition": "ned.1",
+    "home": "espn:139",
+    "home_goals": 4,
+    "kickoff_at": "2026-12-06T13:30:00+00:00",
+    "match_id": "espn:401875528",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 2,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/summary?event=401875528",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:152",
+    "away_goals": 2,
+    "cohort": "ned.1",
+    "competition": "ned.1",
+    "home": "espn:3706",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-06T13:30:00+00:00",
+    "match_id": "espn:401875525",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 2,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/ned.1/summary?event=401875525",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:620",
+    "away_goals": 2,
+    "cohort": "nor.1",
+    "competition": "nor.1",
+    "home": "espn:5002",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-06T13:30:00+00:00",
+    "match_id": "espn:401843501",
+    "period_scores": [
+      {
+        "away": 1,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/summary?event=401843501",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:3039",
+    "away_goals": 1,
+    "cohort": "nor.1",
+    "competition": "nor.1",
+    "home": "espn:22165",
+    "home_goals": 2,
+    "kickoff_at": "2026-12-06T16:00:00+00:00",
+    "match_id": "espn:401843504",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 0,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/summary?event=401843504",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:987",
+    "away_goals": 0,
+    "cohort": "nor.1",
+    "competition": "nor.1",
+    "home": "espn:6672",
+    "home_goals": 4,
+    "kickoff_at": "2026-12-06T16:00:00+00:00",
+    "match_id": "espn:401843503",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 2,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/summary?event=401843503",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:6750",
+    "away_goals": 0,
+    "cohort": "nor.1",
+    "competition": "nor.1",
+    "home": "espn:5270",
+    "home_goals": 5,
+    "kickoff_at": "2026-12-06T16:00:00+00:00",
+    "match_id": "espn:401843499",
+    "period_scores": [
+      {
+        "away": 0,
+        "home": 2,
+        "period": 1
+      },
+      {
+        "away": 0,
+        "home": 3,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/summary?event=401843499",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  },
+  {
+    "away": "espn:3279",
+    "away_goals": 3,
+    "cohort": "nor.1",
+    "competition": "nor.1",
+    "home": "espn:21380",
+    "home_goals": 3,
+    "kickoff_at": "2026-12-06T18:15:00+00:00",
+    "match_id": "espn:401843505",
+    "period_scores": [
+      {
+        "away": 2,
+        "home": 1,
+        "period": 1
+      },
+      {
+        "away": 1,
+        "home": 2,
+        "period": 2
+      }
+    ],
+    "score_basis": "regulation_90",
+    "source": "https://site.api.espn.com/apis/site/v2/sports/soccer/nor.1/summary?event=401843505",
+    "stage": "regular",
+    "status": "STATUS_FULL_TIME"
+  }
+]

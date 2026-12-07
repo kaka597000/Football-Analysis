@@ -1,0 +1,1195 @@
+{
+  "data_commit": "dc8b608b04aeb39006887517376de85feb4b1dae",
+  "frozen_high_scoring_levels": {
+    "high": 30,
+    "none": 47,
+    "watch": 17
+  },
+  "members": [
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-four-leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "07234bc82bb2592e-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401875095",
+      "record_sha256": "21436f81526b27b6884d95992c80b616aa5e4beb1c430e91222e46dbaa53d628"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-four-leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "54d29399a9b28e09-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401843496",
+      "record_sha256": "2572424b336fd7e1011367102ee52395ec2d1901be7961a9a688ba4148b4ed2b"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-four-leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "a7e7f0227e61ea33-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401875019",
+      "record_sha256": "8ed35544c41e4222123510d0344ccb1809deb83019a0b04866d53a4cc5267470"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-four-leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "a0c759279a0418d4-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401882792",
+      "record_sha256": "fde76964bd1ee4478968d94f8857639d688a12b00d915b37678f7d03944d5d7e"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-four-leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "0104c9dc0ff5108a-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401885386",
+      "record_sha256": "87fd2fe134b8eef9bfb45ac5f4a3bb1fb6c375cc7b4266f4d6d1e6c1ae111b05"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-four-leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "3d764a3219628c94-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401885391",
+      "record_sha256": "0d4c70b410c25ba7e7721a06e51278b46c7ca501df9323ea224088d64ae1bf9a"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-acl-elite-postlineup.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-01-acl-elite.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "aa15d132049a3481-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401912594",
+      "record_sha256": "2a5bc322fce702ca3d574b6ee70607d6e83bfcef58ff8751bbb43cf8a8cfaf61"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-acl-elite-postlineup.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-01-acl-elite.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "90e216660b9121a2-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401912583",
+      "record_sha256": "f897d173794436f42ce1160dedac4c45e4a1111c26a204efd70627d0f474e999"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-acl-elite-postlineup.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-01-acl-elite.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "2e1334d7e5bd3ac0-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401912595",
+      "record_sha256": "e670b67f919dcf487284848fbeb1a1adb9114393e59016d34fb3e291de249cda"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-acl-elite.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "29447df63f70f66f-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401912593",
+      "record_sha256": "26b2f89977effeac7818867fabf1071dd1f07360286d1b184dc22192f5a5f3ff"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-acl-elite.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "eed77761cd51b88f-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401912581",
+      "record_sha256": "b20e687b9823bff4ec336ecaa76694e9f63158d63def50a439e6cf921366329e"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-01-acl-elite.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "68d61d1823e33454-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401912582",
+      "record_sha256": "f4e11fb13bd189f28aecff2b82e1e0902072e8767fd8bf4f9dc046a55afdc799"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-acl-kor2.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "2078675ec3090583-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401912738",
+      "record_sha256": "8b4db14edaf774d2d7daafb104a7381009685c14300d3776d9e5b3726f0b9321"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "4691d74ffaee3349-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401882698",
+      "record_sha256": "1fd0da89ae1549b288f1c1e5d277e758a34d711345b63e9d050696de800afe03"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "a62fbae300fc5ceb-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401879218",
+      "record_sha256": "0c5e20d6b33cb00e6044a3a689b6b56002f042192e193a01be85382906a946b3"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "9141a973ba4824b9-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401879219",
+      "record_sha256": "690698e5d88029a328dda1dafe64193a43edc0d2b7f38a7094d02da765ab7de9"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "9bb5f0e21f39f4ff-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401879220",
+      "record_sha256": "6e6e2814fba08c99eeffc6dadf588bac6e24918ea90bea14634634fcb3f5db8e"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "7a18ceb86742896c-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401879222",
+      "record_sha256": "2ecb7db16afbc17ce41c55a157a62e428f9130eff55717a939e40ee7d9dc4bae"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "8e9de3b754926553-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401878750",
+      "record_sha256": "4eec7b6a14e53b32e98622b6ffbd29e246fd955b024bdee9338335eae5b53e4b"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "32cf91e9a05ad383-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401878751",
+      "record_sha256": "82b030fc0c7aa9f1b11a53c69870aa8d56b05c7f594c6d7e1e5b8c7376b3d530"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "eda8dd7302b6a659-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401879217",
+      "record_sha256": "21d110cc1440f80e95f76ae2ed4550484e5e06a689b8cad8b3c92743d6c76410"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-big5-epl-laliga.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "609f623f1ebbeb48-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401882700",
+      "record_sha256": "88e22843a4e6b9b745929aef6d3fba5d81285bbcb4a8658e4fe34a956ab8d678"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "5e440a9ec13cb072-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401879221",
+      "record_sha256": "753b7811041f6fbb8eec159e974b24b6e8d636c9045f31df22a9d10677b441a0"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "532c1f31f42c35ca-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401932919",
+      "record_sha256": "6694b8f0cbff771a8ade6600a9bf3eb15120b14d25b0d66f1ce6cc67af522c96"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "845353b3c6a3e8a8-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401932937",
+      "record_sha256": "32dd955689659c7d42f307044731f749bf19de1100a8fb27454002e5e5cc1ba9"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "76af93762e26d05a-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401932935",
+      "record_sha256": "dec29dcdde18492db68f8e32b777fffb4213fed0886a6b31757dbf857762e1ec"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "4fd98c3c4a7156e6-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401932915",
+      "record_sha256": "7020b2248da53575ce2bfa5c33ae7ba455a5b0440e95022dbaa421dd74a6240c"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "967d83dc988cd10c-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401912257",
+      "record_sha256": "3bc2f41d15fed9de1aa482d4a7018618f25e95bba5532510ed40917c70ef9a53"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "557e16561699fbe4-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401932564",
+      "record_sha256": "540d165c1d526f0ba42b84c50804e3837830140331570730284e3ca3929fc926"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "834d98bc64235a32-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401932560",
+      "record_sha256": "b21b668b74a8e364194bf69d734403a97c5701c71978d57149cc3ffe57b77529"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "1529cb394a19f548-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401932629",
+      "record_sha256": "59a939d593276e6db3362e746072cbcfca97cafbdc94164e6b3a2b3ef8c9c65f"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "32b8f72d9ddad552-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401932565",
+      "record_sha256": "54427fa271ef2cfb51e6f3145abe446df2323b13e536981c243317f9014fc8bc"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "b6b2149b7247846a-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401932628",
+      "record_sha256": "2f1d8a00cf9b744796e42a1b03ed672866aada26241261365bae06561084eb97"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa-first.json",
+          "settled": true
+        },
+        {
+          "report": "2026-12-02-epl-dfb-knvb-coppa.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "b0804b471a117c34-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401932566",
+      "record_sha256": "b0055404307787aaa38e8ebda339e5a0c604aaf6cc0dc8331b3f06e5b6ea4a74"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-04-acl2-epl-coppa-knvb.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "ab692ab1f0adcba9-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401878749",
+      "record_sha256": "08cf65af4a5d8852a0ca0173ac897ab194ec552c998748238feb41a5b91bd41b"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-04-acl2-epl-coppa-knvb.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "e701a0e2316cf076-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401912261",
+      "record_sha256": "00a4e32f43a52eccfc70a3cba1f4c1639f32298ca837084bf9411545119ff8fd"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-03-mls-ligamx.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "0471cb80aede3cba-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401931984",
+      "record_sha256": "df91b641bbfc1e47d36baa967f0ed0c4b35c3256ef33df9330bd88fefd919edd"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-05-j1-eredivisie-eliteserien-big5.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "a3cf9266f2d6a357-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401877522",
+      "record_sha256": "ebe193417bfbe6a7d63cabc50c92db22700ac22d603a73990973eacb737dba18"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-05-j1-eredivisie-eliteserien-big5.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "c20734d1ac2ef431-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401843502",
+      "record_sha256": "406f12668a8f1d7ef77698ff4e8e7dfbf900803a996614d3429cf6eb6467f76f"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-05-j1-eredivisie-eliteserien-big5.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "4b7e29a2f860f763-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401874984",
+      "record_sha256": "c44a370c6fba89933dd1c1fa1dfe683475ea3f23c89263c52371201bf0104709"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-05-j1-eredivisie-eliteserien-big5.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "58ea343c9f64b3e5-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401882786",
+      "record_sha256": "f59c09b4da92645d8379785513e2dba3310117ad93c96aa8da5c8f819ab134d3"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "768479b04161a8af-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401879213",
+      "record_sha256": "88a2348856e2d8931ac355b99c842d79372599b8e7703c205ea4c7c63773ecc2"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "989d29a3b284e49a-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401879216",
+      "record_sha256": "e58159d6cc0fc81f0f700bdf73fccfb8085b1c0fde6c777585f6e54be5d77f2f"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "2b131e88a2bb781c-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401879215",
+      "record_sha256": "d224cab0a10d2794456456389e4d852338c12f9efea6bbe7087367bc2f20d8d6"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "c3ba01156c47be4b-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401879211",
+      "record_sha256": "50b455a56176b62f55948733aa8493a2e69a0ea6bd99edca814ab427a7a43da8"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "60dc4db479d7d44e-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401878747",
+      "record_sha256": "8c7571bf7c1a3e481dc2b272333500cdfc8c2303ef5773b6e1d6422b27c31475"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "2e7576252b390d9f-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401879214",
+      "record_sha256": "f171a33784735446dac159e6b8fb008ca81421b40bcb5e1ee57b792adc914f19"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "f34b5e173c31565b-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401882780",
+      "record_sha256": "a9ad63bdf2afc96f8590d3e956218af5df474c4a20c02fada6ad87083a7c9e07"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "d82746ea27db1c5a-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401882779",
+      "record_sha256": "e202af7b150ecfcb3f365a49f73f4ed91f62bac5f17f298622a313c3bc2f6c23"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "8172ca529340890d-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401882777",
+      "record_sha256": "0d05ca47219ec23a07a1147e556a4ad3e5e56e1a73cec3c67014a51195786ba7"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "fe543aa0d7ccaf44-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401882783",
+      "record_sha256": "14d18b7b611af3ad7b9d0070a572280f4299e9f457149218591f918f4691153e"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "798e0e0439e099a4-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401884712",
+      "record_sha256": "9166a04970c7fc717437f3ba35289b4b8a4d80b83503f609fa229249aef415fb"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "d06c91b88835efb1-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401884716",
+      "record_sha256": "4771909b31c18719514362aa64b95b0a1d05782aeb0312d287f04ceca28c8985"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "a345193300f68d07-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401884713",
+      "record_sha256": "697b209b19f4d15f7d351533bf68f23c645b1cf7e127f0a3ee979675a3d69d5b"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "86f4d58f8a9ac4d5-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401884717",
+      "record_sha256": "43b11a4341bfd2bfb0f06d361491639cc7451ed025436893e9b5d687d64c83af"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "9e3f267678d6a52f-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401884715",
+      "record_sha256": "86b4c5916b89cf0de7c9e5b3fef318b84f3f3d42b9e3062b9ff6a8544c6c624b"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "01f1e0434a7c9a99-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401884714",
+      "record_sha256": "7c7f1fe17cc463d5452c838f22b65c93b98e489a19c02f5fdae276ed24900457"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "eaa0d6bef53b5d2e-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401874975",
+      "record_sha256": "0688131800ab0b3a59df626b98385eb8f823f34bf8f921bcb97f3e92c14badbd"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "e7f5bc797f5867de-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401875023",
+      "record_sha256": "d015da1f786b386385ef5303c00f169d95945fab6afa4e55776883ba53940037"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "4ee6c3fd9d53067e-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401874788",
+      "record_sha256": "acd9ba3cd6656badad48e80ac3d0e42ed21aab617b87693ed3f82a02b1b62480"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "5e68ab31f050954c-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401876384",
+      "record_sha256": "0b07f02fdf8fd8d2d347bab66d011ee0645c4db904a6054aaa15c21f86d4acdd"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "addac2a16c0eb9ba-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401876382",
+      "record_sha256": "20ef8d97e4d2b95a857f4de3da627caccfa91be71ce26fc2904b5e8ec9a2a7fc"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "e124132c4f7f8b2d-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401876385",
+      "record_sha256": "6fa0c2fdcfe0a11496d7fd68701f66a6ec1340f4ebe18674cc04f0120162add5"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "cf29bcf79e3fdbfb-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401876381",
+      "record_sha256": "bf7867edf268e9c7296b6debe3952828490c9b183b84ccecfed5e6a8e0a210ea"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-06-big5-saturday.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "2ad380419fe96bb6-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401876379",
+      "record_sha256": "82b595fd42d046d7bc5f78ce711e2199288ff822790d935d30266827f6fa6ebf"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-aus1-jpn1.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "03684bbcf3818abb-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401892129",
+      "record_sha256": "cc38b8d732ee3e12d3af4cc7553163f88ad856bdb6785edbc751e4969aeac02a"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-aus1-jpn1.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "46fb011c509d6428-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401877511",
+      "record_sha256": "ad8a74fd8a252bcfcded50bcc12076aeda5228f4736f0b08d3fb075f43e29d09"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-aus1-jpn1.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "525ba8abf19f1ee1-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401877512",
+      "record_sha256": "202ed6e0dcd51c5f2fc00f07b4c968983a45f38807e99eb529272976cb4ce6b9"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-aus1-jpn1.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "1f4c95151994dc63-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401877521",
+      "record_sha256": "259c160391e350e5d2be67567f8cb02e3a55a49d722d2d5152b9e00d393d86cb"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "98e398ab0585e662-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401875524",
+      "record_sha256": "f37a07553aab05981115d19ddd130b8df8eef2e921407328e667d0b7941211de"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "1dc6055eec164f92-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401875528",
+      "record_sha256": "49fa91845f0e24b8c35eac68c73b9cc46c3b2bd63a876b2b55dd472b4a6eee99"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "a914479e65de6cea-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401875525",
+      "record_sha256": "529cd7087270be268118d55b5d9346d5da79200eee4c04eff60869082ff7770e"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "9b6febbdb561705f-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401879212",
+      "record_sha256": "e0531ebec1373bb56d4994889c9c17482663c028ad5955df7108025960f5bf32"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "ed9b569b676b0601-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401878748",
+      "record_sha256": "86cf7937f7601d03fc7f75142cf9e72c00f2d59450ce998afd3e5fe01e220b10"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "6c461ca09768894d-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401879209",
+      "record_sha256": "0ebefd2a781a8520fb111182293874f1cfdb31017a64000dd1a74ed89ffd630c"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "30831e3b01ef50d0-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401882781",
+      "record_sha256": "351684960d0ac8e354b5d527c7cf52a0fa428e81e5e8ca63149ccbe0b8840a2c"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "7c08b39bdb8cdeb9-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401882785",
+      "record_sha256": "7f269fe133a86fc4ab1bc5f26d11d7ae20f46eb4170a9a5892e24fab9a07fddf"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "8130a809abad9fff-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401882782",
+      "record_sha256": "e37e0423929bb249b0ea5c3a8e7f5d669ab74d14d3ceca69e850a2ebcaa80522"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "a048f5b50b038ce5-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401882784",
+      "record_sha256": "e739ca4a271763eb43faacefae988112d6c3d4ce5f35a1c0754e05f1ba39a628"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "2026770b3baa536b-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401884711",
+      "record_sha256": "4f1ac2d78964396a9028e67fbd27fcf53267cdc3cb3cbe820eb97b82d7d9ece3"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "f264256468bc2ad9-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401884710",
+      "record_sha256": "6ac562d8b51509845bf153340f734e9756d3941c1755272bc0b70f05424870b1"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "309dcdbbd166884c-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401875017",
+      "record_sha256": "9ba399ec9f6e5b015263ab4f8f6038484d83a583dce8a80b98c0203b1e8b8fcf"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "998c936cffcdb809-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401875029",
+      "record_sha256": "883b40e0e18c94a1942a895d7e69676bc988ffd72cfa4775947809bcc0f12aa3"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "bf80004b120c3ff3-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401875006",
+      "record_sha256": "1b15d0f7b9ce5f3ca34cfa1f37620fdb9adbd6aee44d589340468e6463ca8917"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "20c8e1785f744237-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401874995",
+      "record_sha256": "67797d2155a8d3fe04fb8dcac4aee7b57b25c30611402d602c2c3969cd344054"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "037109719a345374-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401876377",
+      "record_sha256": "d41409381f6af31f28bf6a74e5797eeda8fc99cdf3ce840ad6214cd24fd668ce"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "aefc9f91e1d923fd-v000001",
+      "high_scoring_alert_level": "watch",
+      "match_id": "espn:401876380",
+      "record_sha256": "54950aa656d48801612435fd472294d2b48225edf9e5b119c288cafaed0b8e03"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "ed5ea46b66aab4bc-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401876383",
+      "record_sha256": "cd86f0b31baccaf169bac0f6d3d8f9ba8dfa52fbbcf371a72b9582f55252f2d6"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "37e36c73bcf0f2c3-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401843501",
+      "record_sha256": "49402910dadaf1a351c185c251b3fdd757b6f21ee3ec13ba8e242745d48b5f6b"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "c3f2d60058d48d82-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401843504",
+      "record_sha256": "cbf77d325dbba2f38d36f1786d055a01c1559e6c843df7baed9542883af1e57a"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "e28ca1d789374124-v000001",
+      "high_scoring_alert_level": "high",
+      "match_id": "espn:401843503",
+      "record_sha256": "f0adc2069f36e1bb087155be264f1cf94e6e213e55842b830873aa609dbe84ac"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "b269227629ebd4ca-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401843499",
+      "record_sha256": "577479685b7572ee64a248d97738b84fad539a8e26b77f2e2335e759628b4763"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "082ee0cf5ed3be02-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401843505",
+      "record_sha256": "0f331e0a182f52e7fbcc3de7602bb0ba5a6dbab06a61a38bce331426594fc355"
+    },
+    {
+      "archive_review_claims": [
+        {
+          "report": "2026-12-07-sunday-10leagues.json",
+          "settled": true
+        }
+      ],
+      "freeze_id": "6547631b1f2cf225-v000001",
+      "high_scoring_alert_level": "none",
+      "match_id": "espn:401880122",
+      "record_sha256": "98b8a106abab7cd9e73fcd8bc6c58e29b7cb12261785df66b423ccbf34e11dd7"
+    }
+  ],
+  "original_reported_settled": 94
+}

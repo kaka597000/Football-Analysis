@@ -1,0 +1,317 @@
+{
+  "core": {
+    "abstentions_exact": 27,
+    "available_matrices_exact": 100,
+    "baseline_head_protected_payloads_exact": 127,
+    "baseline_parent_protected_payloads_exact": 127,
+    "full_hs_objects_exact": 127,
+    "head_verified_drift_pairs": 0,
+    "matrix_cells_exact": 44100,
+    "parent_head_exact_counts": {
+      "entire_stable_payload": 127,
+      "market_movement": 127,
+      "match_alerts": 127,
+      "match_alerts.high_scoring_alert": 127,
+      "match_alerts.shadow_top3_arms": 127,
+      "match_alerts.upset_alert": 127,
+      "score_distribution_audit": 127,
+      "team_goal_analysis": 127
+    },
+    "parent_head_thresholds_exact": true,
+    "protected_field_comparisons": 4622,
+    "status_matrix_coverage": {
+      "baseline": {
+        "first_status_counts": {
+          "ABSTAIN": 26,
+          "AVAILABLE": 97
+        },
+        "matrix_cell_count": 44100,
+        "matrix_count": 100,
+        "matrix_dimensions": {
+          "21x21": 100
+        },
+        "revision_status_counts": {
+          "ABSTAIN": 1,
+          "AVAILABLE": 3
+        },
+        "status_counts": {
+          "ABSTAIN": 27,
+          "AVAILABLE": 100
+        }
+      },
+      "head": {
+        "first_status_counts": {
+          "ABSTAIN": 26,
+          "AVAILABLE": 97
+        },
+        "matrix_cell_count": 44100,
+        "matrix_count": 100,
+        "matrix_dimensions": {
+          "21x21": 100
+        },
+        "revision_status_counts": {
+          "ABSTAIN": 1,
+          "AVAILABLE": 3
+        },
+        "status_counts": {
+          "ABSTAIN": 27,
+          "AVAILABLE": 100
+        }
+      },
+      "parent": {
+        "first_status_counts": {
+          "ABSTAIN": 26,
+          "AVAILABLE": 97
+        },
+        "matrix_cell_count": 44100,
+        "matrix_count": 100,
+        "matrix_dimensions": {
+          "21x21": 100
+        },
+        "revision_status_counts": {
+          "ABSTAIN": 1,
+          "AVAILABLE": 3
+        },
+        "status_counts": {
+          "ABSTAIN": 27,
+          "AVAILABLE": 100
+        }
+      }
+    }
+  },
+  "data_commit": "dc8b608b04aeb39006887517376de85feb4b1dae",
+  "execution": {
+    "prediction_calls": {
+      "baseline": 127,
+      "head": 127,
+      "parent": 127,
+      "total": 381
+    },
+    "predictions_computed_in_this_run": true,
+    "prior_outputs_used": false,
+    "review_cli_calls": {
+      "baseline": 8,
+      "head": 8,
+      "parent": 8,
+      "total": 24
+    },
+    "runtime_versions": {
+      "numpy": "2.3.5",
+      "python": "3.12.14",
+      "scipy": "1.17.0"
+    }
+  },
+  "formal_ledgers": {
+    "model": {
+      "asian_total": {
+        "half_loss": 2,
+        "half_win": 0,
+        "loss": 1,
+        "non_push_count": 7,
+        "push": 3,
+        "win": 4
+      },
+      "eligibility": {
+        "D": {
+          "FAIL": 0,
+          "PASS": 0,
+          "PENDING": 0,
+          "UNKNOWN": 123
+        },
+        "F": {
+          "FAIL": 0,
+          "PASS": 123,
+          "PENDING": 0,
+          "UNKNOWN": 0
+        },
+        "Q": {
+          "FAIL": 46,
+          "PASS": 77,
+          "PENDING": 0,
+          "UNKNOWN": 0
+        },
+        "R": {
+          "FAIL": 59,
+          "PASS": 15,
+          "PENDING": 0,
+          "UNKNOWN": 49
+        }
+      },
+      "formal_eligible_count": 10,
+      "population": 123,
+      "top1": {
+        "evaluated": 10,
+        "hits": 3
+      },
+      "top3": {
+        "evaluated": 10,
+        "hits": 7
+      },
+      "wdl": {
+        "evaluated": 10,
+        "hits": 8
+      }
+    },
+    "publication": {
+      "asian_total": {
+        "half_loss": 0,
+        "half_win": 0,
+        "loss": 0,
+        "non_push_count": 0,
+        "push": 0,
+        "win": 0
+      },
+      "eligibility": {
+        "D": {
+          "FAIL": 0,
+          "PASS": 0,
+          "PENDING": 0,
+          "UNKNOWN": 123
+        },
+        "F": {
+          "FAIL": 0,
+          "PASS": 0,
+          "PENDING": 0,
+          "UNKNOWN": 123
+        },
+        "Q": {
+          "FAIL": 0,
+          "PASS": 0,
+          "PENDING": 0,
+          "UNKNOWN": 123
+        },
+        "R": {
+          "FAIL": 59,
+          "PASS": 15,
+          "PENDING": 0,
+          "UNKNOWN": 49
+        }
+      },
+      "formal_eligible_count": 0,
+      "population": 123,
+      "top1": {
+        "evaluated": 0,
+        "hits": 0
+      },
+      "top3": {
+        "evaluated": 0,
+        "hits": 0
+      },
+      "wdl": {
+        "evaluated": 0,
+        "hits": 0
+      }
+    }
+  },
+  "historical_frozen_arms": {
+    "full_batch": {
+      "diversified_top3": {
+        "arm_rate": null,
+        "cohort_count": 123,
+        "net_hits": null,
+        "paired_count": 0
+      },
+      "upset_hedge_top3": {
+        "arm_rate": null,
+        "cohort_count": 123,
+        "net_hits": null,
+        "paired_count": 0
+      }
+    },
+    "low_mid": {
+      "diversified_top3": {
+        "arm_rate": null,
+        "cohort_count": 68,
+        "net_hits": null,
+        "paired_count": 0
+      },
+      "upset_hedge_top3": {
+        "arm_rate": null,
+        "cohort_count": 68,
+        "net_hits": null,
+        "paired_count": 0
+      }
+    }
+  },
+  "input_verification": {
+    "archive_cutoff_at": "2026-12-07T07:38:11+08:00",
+    "data_commit": "dc8b608b04aeb39006887517376de85feb4b1dae",
+    "fixture_cutoff_range": [
+      "2026-11-30T20:26:22.414863+08:00",
+      "2026-12-06T23:47:50.023064+08:00"
+    ],
+    "pinned_git_blob_and_sha256_match_count": 251,
+    "prematch_fixture_count": 127,
+    "results_for_review_sha256": "29744c8e21084491c57ac7ac7d67afd180f2612eb2d3650ba75d42968efd90e8",
+    "slots": {
+      "FIRST_PREMATCH": 123,
+      "SEPARATE_REVISION_OR_STAGE": 4
+    },
+    "snapshot_file_count": 251,
+    "snapshot_file_hashes_sha256": "d4dc6514b5c0c33a78c670c6b3a54310d95316794ddb13228b797afb36c54afe",
+    "verified_regulation_finals": 74,
+    "verified_result_capture_range": [
+      "2026-12-01T10:00:40.819787+08:00",
+      "2026-12-07T04:29:50.174823+08:00"
+    ]
+  },
+  "retrospective_replay": {
+    "full_batch": {
+      "diversified_top3": {
+        "arm_hits": 11,
+        "baseline_hits": 11,
+        "gained_count": 0,
+        "lost_count": 0,
+        "net_hits": 0,
+        "paired_count": 14,
+        "scope_count": 123
+      },
+      "upset_hedge_top3": {
+        "arm_hits": 11,
+        "baseline_hits": 11,
+        "gained_count": 0,
+        "lost_count": 0,
+        "net_hits": 0,
+        "paired_count": 14,
+        "scope_count": 123
+      }
+    },
+    "low_mid": {
+      "diversified_top3": {
+        "arm_hits": 10,
+        "baseline_hits": 10,
+        "gained_count": 0,
+        "lost_count": 0,
+        "net_hits": 0,
+        "paired_count": 12,
+        "scope_count": 66
+      },
+      "upset_hedge_top3": {
+        "arm_hits": 10,
+        "baseline_hits": 10,
+        "gained_count": 0,
+        "lost_count": 0,
+        "net_hits": 0,
+        "paired_count": 12,
+        "scope_count": 66
+      }
+    }
+  },
+  "review": {
+    "baseline_head_existing_reports_exact": 8,
+    "formal_ledgers_all_versions_exact": true,
+    "original_views": {
+      "exact_rows": 138,
+      "method": "project original exact freeze IDs from fresh public first/latest batch reports",
+      "rows": 138,
+      "view_count": 15
+    },
+    "parent_head_reports_exact": 8
+  },
+  "sources": {
+    "baseline": "0cb4ca68bebec683f5840d681832aa54af05ba21",
+    "head": "a643f36456105d2dcc616b89f0b53f4637568424",
+    "parent": "bdc802854b717eb0f07d732a08a4343c096f5084"
+  },
+  "status": "PASS"
+}
