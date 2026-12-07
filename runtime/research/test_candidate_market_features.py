@@ -249,6 +249,21 @@ class NativeMarketFeaturesTests(unittest.TestCase):
         capture = _capture(event, stamp=CUTOFF, query_time='2026-12-07T20:00:00+08:00')
         self.assertEqual(market_features(_with_captures(capture))['team_totals']['status'], 'AVAILABLE')
 
+    def test_market_and_outcome_capture_clocks_must_match_the_verified_capture(self):
+        valid = '2026-12-07T19:50:00+08:00'
+        for field in ('captured_at', 'query_time'):
+            for stamp in (valid, QUOTED, '2026-12-07T12:00:01Z', '2026-12-07T11:50:00'):
+                for scope in ('market', 'outcome'):
+                    with self.subTest(field=field, stamp=stamp, scope=scope):
+                        totals = _market()
+                        target = totals if scope == 'market' else totals['outcomes'][0]
+                        target[field] = stamp
+                        spread = _market('spreads', _spread_outcomes(-1.0))
+                        fixture = _with_captures(_capture(_event(_book(totals, spread))))
+                        features = market_features(fixture)
+                        self.assertEqual(features['team_totals']['status'], 'AVAILABLE' if stamp == valid else 'UNAVAILABLE')
+                        self.assertEqual(features['spreads']['status'], 'AVAILABLE')
+
     def test_max_age_uses_fixture_cutoff_with_separate_archival_inventory(self):
         odds = _event(_book(_market(stamp='2026-12-07T10:59:59.999Z')))
         f = _with_captures(_capture(odds))

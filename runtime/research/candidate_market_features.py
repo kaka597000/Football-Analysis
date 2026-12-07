@@ -185,6 +185,8 @@ def _capture_proof(fixture, item, reference, retained, capture, sport, cutoff, l
                 if not source_receipt_matches(copy, capture.sha256, capture.source_url):
                     raise ValueError('retained receipt source claims disagree')
                 _check_source_claims(copy, fixture, capture, sport)
+                if copy is not item:
+                    _reference_clocks(copy, capture.captured_at, cutoff)
                 parsed = _raw_response(copy, capture.sha256, loaded)
                 if parsed is not None:
                     response = parsed
@@ -303,6 +305,11 @@ def _verified_capture(fixture, item, reference, retained, sport, cutoff, loaded,
     return capture, event, requested_markets
 
 
+def _check_price_capture_clock(item, captured_at):
+    if any(aware(item[clock]) != captured_at for clock in ('captured_at', 'query_time') if clock in item):
+        raise ValueError('market or outcome capture clock disagrees with verified capture')
+
+
 def _market_prices(fixture, event, capture, book, market):
     key = market['key']
     total = key in _TEAM_TOTAL_KEYS
@@ -310,6 +317,7 @@ def _market_prices(fixture, event, capture, book, market):
     team_names = {event[f'{side}_team'].strip().casefold(): side for side in ('home', 'away')}
     sport = event['sport_key']
     _check_source_claims(market, fixture, capture, sport)
+    _check_price_capture_clock(market, capture.captured_at)
     quoted_at = aware(market['last_update']).astimezone(timezone.utc)
     if (quoted_at >= capture.captured_at or has_proxy_time_metadata(market)
             or ('quoted_at' in market and aware(market['quoted_at']) != quoted_at)):
@@ -321,8 +329,7 @@ def _market_prices(fixture, event, capture, book, market):
         _check_source_claims(outcome, fixture, capture, sport)
         if any(aware(outcome[clock]) != quoted_at for clock in ('last_update', 'quoted_at') if clock in outcome):
             raise ValueError('mixed outcome quote clock')
-        if any(aware(outcome[clock]) != capture.captured_at for clock in ('captured_at', 'query_time') if clock in outcome):
-            raise ValueError('mixed outcome capture clock')
+        _check_price_capture_clock(outcome, capture.captured_at)
         name = outcome['name'].strip().casefold()
         team = team_names[outcome['description'].strip().casefold()] if total else ''
         side = name if total else team_names[name]

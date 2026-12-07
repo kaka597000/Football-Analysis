@@ -120,19 +120,26 @@ def write_league_case(data, fixture, captures):
     for position, capture in enumerate(captures):
         run = data / LEAGUE_RUNS / f'league-{position}'
         run.mkdir(parents=True)
-        raw = f"[{capture['payload']}]".encode('utf-8')
-        (run / 'odds.json').write_bytes(raw)
+        odds = league_capture(capture)
+        (run / 'odds.json').write_bytes(odds.pop('payload').encode('utf-8'))
         (run / 'identity.json').write_bytes(identity)
-        metadata = {key: value for key, value in capture.items() if key != 'payload'}
-        start, _, query = capture['url'].partition('/events/')
-        odds = dict(metadata, file='odds.json', sha256=hashlib.sha256(raw).hexdigest(),
-                    url=start + '/' + query.partition('/')[2])
+        odds['file'] = 'odds.json'
         board = {'file': 'identity.json', 'sha256': hashlib.sha256(identity).hexdigest(),
                  'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
                  'captured_at': capture['captured_at'], 'requested_at': capture['requested_at']}
         channel = {'status': 'VALIDATED', 'created_at': fixture['cutoff_at'], 'eligible_fixture_count': 1}
         (run / 'source-metadata.json').write_bytes(analysis_freeze.encoded({'odds': odds, 'identity': board}))
         (run / 'market-channel.json').write_bytes(analysis_freeze.encoded(channel))
+
+
+def league_capture(capture):
+    raw = f"[{capture['payload']}]"
+    start, _, event = capture['url'].partition('/events/')
+    league = dict(capture, payload=raw, sha256=hashlib.sha256(raw.encode()).hexdigest(),
+                  url=start + '/' + event.partition('/')[2])
+    if 'capture_receipt' in capture:
+        league['capture_receipt'] = dict(capture['capture_receipt'], sha256=league['sha256'], url=league['url'])
+    return league
 
 
 def status_cases(capture):
@@ -164,6 +171,58 @@ class CandidatePublicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             self._check_prediction_cases(Path(directory), fixture, tuple(status_cases(capture)),
                                          ('direct', 'archive', 'league'))
+
+    def test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review(self):
+        with patch.object(test_single_model_review, 'datetime', Yesterday):
+            fixture, capture = fixture_with_capture('espn:740152')
+        cutoff = datetime.fromisoformat(fixture['cutoff_at'])
+        captured = (cutoff - timedelta(minutes=1)).isoformat()
+        late = (cutoff + timedelta(minutes=1)).isoformat()
+        capture.update(captured_at=captured, requested_at=captured)
+        event = json.loads(capture['payload'])
+        market = event['bookmakers'][0]['markets'][0]
+        market['captured_at'] = captured
+        receipt = {'captured_at': captured, 'url': capture['url'], 'quoted_at': market['last_update'],
+                   'origin_cutoff_at': captured, 'origin_created_at': fixture['cutoff_at']}
+        cases = (
+            ('valid', {}, captured, {'C_Elo'}),
+            ('nested_quote', {'quoted_at': late}, captured, {'C_Elo', 'C_TT', 'C_AH'}),
+            ('nested_origin', {'origin_created_at': late, 'origin_channel_created_at': late},
+             captured, {'C_Elo', 'C_TT', 'C_AH'}),
+            ('market_capture', {}, late, {'C_Elo', 'C_TT'}),
+        )
+        base = prediction_service.run(fixture)
+        source = {'commit': 'a' * 40, 'status': 'GIT_IDENTIFIED', 'worktree_dirty': False}
+        with tempfile.TemporaryDirectory() as directory:
+            for name, clocks, market_capture, fallbacks in cases:
+                market['captured_at'] = market_capture
+                raw = json.dumps(event)
+                sha = hashlib.sha256(raw.encode()).hexdigest()
+                proof = dict(capture, payload=raw, sha256=sha, capture_receipt=dict(receipt, sha256=sha, **clocks))
+                for route in ('direct', 'archive', 'league', 'direct_league'):
+                    with self.subTest(case=name, route=route):
+                        work = Path(directory) / name / route
+                        arguments = write_clock_case(work / 'input', fixture, [
+                            league_capture(proof) if route == 'direct_league' else proof,
+                        ], 'direct' if route == 'direct_league' else route)
+                        checksums = file_checksums(work / 'input')
+                        out, freeze_root = work / 'first.json', work / 'freezes'
+                        argv = ['predict_active.py', *map(str, arguments), '--out', str(out),
+                                '--freeze-root', str(freeze_root)]
+                        with (patch.object(sys, 'argv', argv), patch.object(analysis_freeze, 'datetime', Yesterday),
+                              patch.object(prediction_service, 'source_identity', return_value=source),
+                              redirect_stdout(io.StringIO())):
+                            predict_active.main()
+                        record, = analysis_freeze.load_verified(freeze_root)
+                        self.assertEqual(record['evaluation_slot'], 'FIRST_PREMATCH')
+                        self.assertEqual(file_checksums(work / 'input'), checksums)
+                        prediction = record['payload']
+                        self.assertEqual(json.loads(out.read_bytes())['freeze_receipt']['sha256'], record['record_sha256'])
+                        for field in MODEL_FIELDS:
+                            self.assertEqual(prediction[field], base[field], field)
+                        arms = prediction['candidate_arms']['arms']
+                        self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+                        self._check_review_reports(work, fixture, prediction, fallbacks)
 
     def _check_prediction_cases(self, root, fixture, cases, routes):
         baseline = prediction_service.run(fixture)
@@ -300,14 +359,18 @@ class CandidatePublicationTests(unittest.TestCase):
         source = {'commit': 'a' * 40, 'status': 'GIT_IDENTIFIED', 'worktree_dirty': False}
         with patch.object(prediction_service, 'source_identity', return_value=source):
             prediction = prediction_service.run(fixture)
-        home, away = map(int, prediction['primary'].split('-'))
-        root = Path(__file__).resolve().parents[1]
         freeze_root = work / 'freezes'
         work.mkdir(parents=True, exist_ok=True)
         with patch.object(analysis_freeze, 'datetime', Yesterday):
             publication.publish(prediction, fixture, out=work / 'first.json', freeze_root=freeze_root)
         record, = analysis_freeze.load_verified(freeze_root)
         self.assertEqual(record['payload']['candidate_arms'], prediction['candidate_arms'])
+        self._check_review_reports(work, fixture, prediction, fallbacks)
+
+    def _check_review_reports(self, work, fixture, prediction, fallbacks):
+        home, away = map(int, prediction['primary'].split('-'))
+        root = Path(__file__).resolve().parents[1]
+        freeze_root = work / 'freezes'
         results = work / 'results.json'
         results.write_text(json.dumps([_ft(fixture['match_id'], home, away)]), encoding='utf-8')
         for entry in ((root / 'scripts/archive_and_review.py', 'review'), (root / 'runtime/single_model_review.py',)):
