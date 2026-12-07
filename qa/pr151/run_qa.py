@@ -267,7 +267,8 @@ def acceptance_receipts(target, pins):
     require(retained_quotes['status'] == 'PASS' and
             retained_quotes['source_kind'] == 'LAST_ENGINEERING_ACTIONS_EXACT_SYNTHETIC_BYTES' and
             (retained_quotes['parent'], retained_quotes['head']) == (parent, head) and
-            (retained_quotes['input_count'], retained_quotes['verified_predictions'], retained_quotes['new_freezes']) == (9, 18, 0),
+            (retained_quotes['input_count'], retained_quotes['verified_predictions'], retained_quotes['native_verified_predictions'],
+             retained_quotes['original_published_and_freeze_pairs_verified'], retained_quotes['new_freezes']) == (9, 18, 18, 9, 0),
             'published quote-donor input replay receipts differ')
     inputs = read(target / 'replay' / 'inputs' / 'fixed-input-verification.json')
     execution = replay['execution']
@@ -285,6 +286,8 @@ def acceptance_receipts(target, pins):
             'bridge_path_checks': bridge['bridge_path_checks'], 'bridge_donor_checks': bridge['donor_cases']['total_cases'],
             'public': 'public/summary.json', 'public_quote_first_prematch': public['verified_delivered_first_prematch'],
             'retained_quote_predictions': retained_quotes['verified_predictions'],
+            'retained_quote_native_predictions': retained_quotes['native_verified_predictions'],
+            'retained_quote_dispatch': retained_quotes['dispatch'],
             'auxiliary': 'auxiliary/summary.json', 'auxiliary_first_prematch': auxiliary['verified_delivered_first_prematch'],
             'replay': 'replay/summary.json', 'replay_execution': execution,
             'pinned_data_paths_verified': inputs['pinned_git_blob_and_sha256_match_count'],
@@ -312,8 +315,8 @@ def summary_markdown(receipt, *, github_actions=False):
                       f"两家提供商三条读取路径完成 {verified['bridge_path_checks']} 条一般回归和"
                       f" {verified['bridge_donor_checks']} 条供体专项。报价公开入口按三版核对"
                       f" {verified['public_quote_first_prematch']} 份首冻。两份非法报价原文只在报价修复前触发。", '',
-                      f"上一轮研发 Actions 工件中的 9 份既有报价输入完成 {verified['retained_quote_predictions']} 次只读复算，"
-                      '父版和新版均与上轮回执对齐。', '',
+                      '上一轮研发 Actions 工件内 9 份原始发布和 9 份首冻逐字节验真。相同的九份历史输入在固定和'
+                      '本机 NumPy 指令配置下分别完成 18 次只读复算，父版和修复版的完整稳定输出均精确匹配各自预登记的哈希。', '',
                       f"辅助身份公开入口核对 {verified['auxiliary_first_prematch']} 份首冻，"
                       '其中原审描述的四组场景完成 8 次。缺独立早期凭证始终为 `none`，两组合法输入始终为 `high`，'
                       '错误完整原文由父版的 `high`／−18.106 个百分点转为 `none`／`null`。', '',

@@ -14,13 +14,15 @@
 | `results/logs/`、`results/gates/` | 实际运行日志及四条仓库门控回执 |
 | `results/bridge/summary.json` | 两家提供商三条读取路径的 144 条回归检查及 84 条报价供体对照 |
 | `results/public/casebook.html` | 同一批报价输入在三版的 27 份公开预测、发布及首冻 |
-| `results/archived-quotes/` | 上轮公开 Actions 工件的 9 份报价输入按原字节读回复算，共两版 18 次 |
+| `results/archived-quotes/` | 上轮 9 份发布与首冻按字节校验，9 份报价输入在固定、本机两种 NumPy 配置分别复算 18 次 |
 | `results/auxiliary/README.md` | 辅助身份凭证逐例对照和输入、预测、发布、首冻路径 |
 | `results/replay/REPLAY.md`、`results/replay/by-freeze.json` | 固定归档重放摘要、三版 381 次预测、24 次公开复盘和逐场对照 |
 | `source-checkout.json`、`results/git-verification.json` | 独立源码检出及本地 Git 还原验证 |
 | `kit/`、`SHA256SUMS` | 复跑脚本、锁定依赖、源码包、数据包及文件校验清单 |
 
 工件中原始 CLI 回执保留运行时路径。逐例索引提供解压后可用的相对路径。数据包包含验收所需的 251 个固定文件，其余来源路径按清单提供完整 Git 树条目及所列附带文件。离线运行逐一核对所需文件的 Git blob 与 SHA-256。 [数据树与对象清单](objects/manifest.json) · [固定输入清单](replay/pinned-input-manifest.json)
+
+原报价输入的两种 NumPy 指令配置、原始发布和冻结文件均可逐例核查。[原件及数值运行条件](archived-quotes/README.md)
 
 ## 从离线工件重跑
 

@@ -1,0 +1,48 @@
+{
+  "source_commit": "a643f36456105d2dcc616b89f0b53f4637568424",
+  "source_manifest_sha256": "2de12ebf3eeb56ccdd6e512b8e3bb55a34fbcc32caf22a9f6284995617aebe2b",
+  "numpy_disable_cpu_features": "AVX512F",
+  "runtime": {
+    "python": "3.12.14",
+    "numpy": "2.3.5",
+    "scipy": "1.17.0"
+  },
+  "cases": {
+    "valid_payload_only": {
+      "portable_stable_sha256": "dfbd20235696cb39a425c4d3efdf9e9fe0cf10dc6645879fd18a267302403232",
+      "original_freeze_file_sha256": "d1c7a4f67b7610115714f6309fbb7f9c8113290a6b8720600f4a7963f3923943"
+    },
+    "valid_both_originals": {
+      "portable_stable_sha256": "83acdd61711d32393c52654c9341fac40dce9c5c76a9d13def1b8f8fd7349a3b",
+      "original_freeze_file_sha256": "b0545d808009607fc46e70baf2de2d0b70528859fe3a2ecd7b214c13819e6f60"
+    },
+    "invalid_secondary_file": {
+      "portable_stable_sha256": "763e1df863d9ac7b91c5e4245219f9366e39180d4c920bdcb52ee5fedf94d34f",
+      "original_freeze_file_sha256": "ee9e55091715642870a9ebb2d790ac754d791cbdad823bf675b64b358cda7842"
+    },
+    "invalid_cached_donor": {
+      "portable_stable_sha256": "ca4af5302852162bcf49e889840930d95c8899d113d6070c51f9dd3f09cb2b91",
+      "original_freeze_file_sha256": "f71e7de4cf0a2316e48a5de5781fc858b3d8af5916fc4b0c6a0d43b409164274"
+    },
+    "bad_primary": {
+      "portable_stable_sha256": "2f611e7322cf2bd9eb1cedd504a54481ae0002d18d321e4e9b97668eee7f0959",
+      "original_freeze_file_sha256": "ec038c32c843f77d08d3f26a3916d9c8b827763b0d6cb7e7048d51581d132278"
+    },
+    "bad_primary_good_secondary": {
+      "portable_stable_sha256": "e0e68b5b154380789d9baf9f9d23b8b2b320adab59682b9a71d0a3d52e08d4f0",
+      "original_freeze_file_sha256": "560441dc83a875d7fca00524564094bca23457a1b3786fa3d26995eabda07ae5"
+    },
+    "valid_cached_donor": {
+      "portable_stable_sha256": "6e65841440d119840f603718d793d884b6476bc6965a168bd620fcc6a3c234be",
+      "original_freeze_file_sha256": "cefd5a438ddc275501a26e90837cd1b9c2c1dff6474d1ddce67aa048cc09db2e"
+    },
+    "bound_receipt_valid": {
+      "portable_stable_sha256": "b90e463c4bf59f61d3b8c1ee5d45c358293dd63165f6dffe4ef0f20902badf88",
+      "original_freeze_file_sha256": "bd38ffb7f0550fced60320438f54e1b5cb8b031b839723d829e020e103085c8b"
+    },
+    "bound_receipt_wrong_sha": {
+      "portable_stable_sha256": "58b0ee9d3a189f813f22ec958e8492dfcdb2406e30aeef716edd8c6649d867cd",
+      "original_freeze_file_sha256": "9a1d4a47abf5be0e5a9ce59c5d4bb64719b3f9d722573561d3795f448bbe21c6"
+    }
+  }
+}
