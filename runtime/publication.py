@@ -8,9 +8,11 @@ import uuid
 
 try:
     from runtime.research.analysis_freeze import aware, digest, reject_credentials, save, verify
+    from runtime.research.candidate_context import core_fixture
     from runtime.storage_lock import exclusive_lock
 except ModuleNotFoundError:
     from research.analysis_freeze import aware, digest, reject_credentials, save, verify
+    from research.candidate_context import core_fixture
     from storage_lock import exclusive_lock
 
 DEFAULT_TRACK = 'sharp-consensus-kernel'
@@ -53,6 +55,14 @@ def validate_identity(output, fixture):
     expected = fixture['match_id']
     if 'match_id' in output and output['match_id'] != expected:
         raise ValueError('publication fixture/output identity mismatch')
+    if 'candidate_arms' in output:
+        envelope = output['candidate_arms']
+        audit = output.get('execution_audit')
+        checksum = digest(fixture)
+        if (not isinstance(envelope, dict) or envelope.get('input_sha256') != checksum
+                or not isinstance(audit, dict) or audit.get('fixture_sha256') != checksum):
+            raise ValueError('publication candidate input checksum mismatch')
+        fixture = core_fixture(fixture)
     if 'input' in output:
         _check_input_source(output.get('input'), fixture, expected)
     model = output.get('model')
@@ -135,7 +145,7 @@ def publish(output, fixture, *, out, freeze_root, stage='prematch',
                 raise ValueError('publication request checksum mismatch')
             verify_receipt(state)
             fixture, output = state['fixture'], state['output']
-            freeze_root, stage = state['freeze_root'], state['stage']
+            stage = state['stage']
             track = state.get('track', DEFAULT_TRACK)
         else:
             if out.exists() or journal.exists():
@@ -158,8 +168,16 @@ def publish(output, fixture, *, out, freeze_root, stage='prematch',
         validate_identity(output, fixture)
         receipt = save(
             output, fixture, stage=stage, track=track,
-            root=freeze_root, idempotency_key=state['id'],
+            root=state['freeze_root'], idempotency_key=state['id'],
         )
+        previous = state.get('receipt')
+        if previous is not None:
+            # save() has rechecked the hash chain. Keep the originally delivered
+            # path spelling and field order, including receipts from older versions.
+            if (Path(previous['path']).resolve() != Path(receipt['path']).resolve()
+                    or any(previous[key] != receipt[key] for key in ('freeze_id', 'sha256', 'recorded_at', 'evaluation_slot'))):
+                raise ValueError('publication freeze receipt mismatch')
+            receipt = previous
         state['status'] = 'FROZEN'
         state['receipt'] = receipt
         atomic_json(journal, state)

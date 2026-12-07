@@ -1,5 +1,6 @@
 """Offline regressions: fail closed on identity conflicts and recover one freeze."""
 import copy
+from contextlib import chdir
 from datetime import datetime, timedelta, timezone
 import json
 from pathlib import Path
@@ -173,6 +174,38 @@ class PublicationRecoveryTests(unittest.TestCase):
                 result['freeze_receipt']['sha256'],
                 verify(json.loads(original_record))['record_sha256'],
             )
+
+    def test_relative_freeze_root_can_resume_from_another_working_directory(self):
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+            out = Path('out.json').resolve()
+            first = publication.publish({'value': 1}, self.fixture(), out=out, freeze_root='freezes')
+            self.assertTrue(Path(first['freeze_receipt']['path']).is_absolute())
+            original = out.read_bytes()
+            Path('other').mkdir()
+            with chdir('other'):
+                resumed = publication.publish(None, None, out=out, freeze_root='freezes', resume=True)
+            self.assertEqual(resumed, first)
+            self.assertEqual(out.read_bytes(), original)
+            self.assertEqual(len(list(Path('freezes').glob('*/*.json'))), 1)
+
+    def test_legacy_relative_receipt_preserves_previously_delivered_bytes(self):
+        real_save = publication.save
+
+        def older_writer(*args, **kwargs):
+            receipt = real_save(*args, **kwargs)
+            receipt['path'] = str(Path(receipt['path']).resolve().relative_to(Path.cwd().resolve()))
+            return receipt
+
+        with tempfile.TemporaryDirectory() as folder, chdir(folder):
+            out = Path('out.json')
+            with patch.object(publication, 'save', side_effect=older_writer):
+                first = publication.publish({'value': 1}, self.fixture(), out=out, freeze_root='freezes')
+            original = out.read_bytes()
+            self.assertFalse(Path(first['freeze_receipt']['path']).is_absolute())
+            resumed = publication.publish(None, None, out=out, freeze_root='freezes', resume=True)
+            self.assertEqual(resumed['freeze_receipt'], first['freeze_receipt'])
+            self.assertEqual(out.read_bytes(), original)
+            self.assertEqual(len(list(Path('freezes').glob('*/*.json'))), 1)
 
     def test_atomic_writes_and_identical_redelivery_sync_directory(self):
         with tempfile.TemporaryDirectory() as d, patch('publication.sync_directory') as sync:

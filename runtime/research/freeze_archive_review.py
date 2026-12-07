@@ -37,6 +37,7 @@ try:
         resolve_fixture_team_identities,
     )
     from runtime.research.analysis_freeze import aware, digest, reject_credentials, verify
+    from runtime.research.candidate_context import core_fixture
     from runtime.research.score_distribution_audit import (
         canonical_score as _canonical_score,
         extract_explicit_top3,
@@ -60,6 +61,7 @@ except ModuleNotFoundError:
         resolve_fixture_team_identities,
     )
     from research.analysis_freeze import aware, digest, reject_credentials, verify
+    from research.candidate_context import core_fixture
     from research.score_distribution_audit import (
         canonical_score as _canonical_score,
         extract_explicit_top3,
@@ -1340,10 +1342,18 @@ def _evaluate_formal_kpi_eligibility(rec, *, batch_formal_kpi_eligible=None):
     sel_audit = rec.get('selection_audit') or {}
     if 'formal_kpi_eligible' in sel_audit and sel_audit.get('formal_kpi_eligible') is not True:
         reasons.append('SELECTION_AUDIT_FORMAL_KPI_FALSE')
-    if has_proxy_time_metadata(payload):
+    # Optional shadow evidence has its own time checks. Keep the formal quote
+    # gate on the same inputs that were available to the active model.
+    quote_payload = {key: value for key, value in payload.items() if key != 'candidate_arms'}
+    if 'input' in quote_payload:
+        quote_payload['input'] = core_fixture(quote_payload['input'])
+    model = quote_payload.get('model')
+    if isinstance(model, dict) and 'input' in model:
+        quote_payload['model'] = dict(model, input=core_fixture(model['input']))
+    if has_proxy_time_metadata(quote_payload):
         reasons.append('PROXY_OR_UNVERIFIED_QUOTE_TIME_BASIS')
 
-    sources = [src for src in (fixture, payload.get('input')) if isinstance(src, dict)]
+    sources = [src for src in (core_fixture(fixture), quote_payload.get('input')) if isinstance(src, dict)]
     if not sources:
         reasons.append('MISSING_CERTIFIED_QUOTE_EVIDENCE')
     else:
@@ -1593,7 +1603,7 @@ def _bound_total_matches(source, fixture, line):
         return False
     # Other markets cannot vouch for this line. Use the issuing fixture's cutoff, including
     # when the quote and its original response were retained only in the model input.
-    proof = dict(source, cutoff_at=fixture.get('cutoff_at'), market_snapshots=[])
+    proof = dict(core_fixture(source), cutoff_at=fixture.get('cutoff_at'), market_snapshots=[])
     return quote_audit(proof)['eligible'] and quote_time_authenticity(proof, quote)['authentic']
 
 
@@ -1943,6 +1953,7 @@ def _evaluate_review(
     batch_formal_kpi_eligible=None,
     display_receipts=None,
     archive_records=None,
+    candidate_match_ids=None,
 ):
     """Keep the requested revision view and independently account for the two formal tracks."""
     selected_records = list(selected_records)
@@ -1970,6 +1981,10 @@ def _evaluate_review(
     receipts = load_display_receipts(display_receipts) if isinstance(display_receipts, (str, Path)) else display_receipts
     displays = resolve_first_display(archive, receipts, match_ids={r['match_id'] for r in models})
     rows = [review(rec, display_dimension=_delivery_for_version(rec, displays)) for rec in selected_records]
+    if candidate_match_ids is None:
+        candidate_match_ids = {rec['match_id'] for rec in selected_records if rec.get('track') != 'top3-selection'}
+    candidate_batch_rows = dict.fromkeys(candidate_match_ids)
+    candidate_batch_rows.update((row['match_id'], row) for row in rows if row['match_id'] in candidate_batch_rows)
     quarantined_records = [
         {'match_id': row['match_id'], 'freeze_id': row['freeze_id'], 'error': row['display_contract_error'],
          'scope': 'scores' if row['status'] == 'AVAILABLE' else 'selection'}
@@ -2001,7 +2016,9 @@ def _evaluate_review(
         'legacy_dual_model_archive_tag': LEGACY_ARCHIVE_TAG,
         'overall': _summarize_rows(rows, require_formal_kpi=True),
         'formal_kpis': formal_kpis,
-        'market_diagnostics': review_market_diagnostics(formal_kpis['model']['matches'], frozen_records=verified),
+        'market_diagnostics': review_market_diagnostics(
+            formal_kpis['model']['matches'], frozen_records=verified, candidate_batch_rows=candidate_batch_rows,
+        ),
         'informal_research': _summarize_rows(informal_rows, require_formal_kpi=False),
         'buckets': {
             'formal_kpi_eligibility': eligibility_buckets,
@@ -2034,10 +2051,13 @@ def evaluate_freezes(
             f'checkout git tag {LEGACY_ARCHIVE_TAG} to replay historical dual-model freezes.'
         )
     verified = iter_freeze_records(freeze_root, stage=stage)
-    if match_ids is not None:
-        wanted = set(match_ids)
-        verified = [item for item in verified if item['record']['match_id'] in wanted]
+    candidate_match_ids = set(match_ids) if match_ids is not None else None
+    if candidate_match_ids is not None:
+        verified = [item for item in verified if item['record']['match_id'] in candidate_match_ids]
     requested = [item for item in verified if track is None or item['record']['track'] == track]
+    if candidate_match_ids is None:
+        candidate_match_ids = {item['record']['match_id'] for item in requested
+                               if item['record']['track'] != 'top3-selection'}
     selected = _select_records(requested, revision_policy=revision_policy)
     return _evaluate_review(
         selected,
@@ -2047,6 +2067,7 @@ def evaluate_freezes(
         track=track,
         display_receipts=display_receipts,
         archive_records=[item['record'] for item in verified],
+        candidate_match_ids=candidate_match_ids,
         revision_policy=revision_policy,
         batch_formal_kpi_eligible=batch_formal_kpi_eligible,
     )

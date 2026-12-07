@@ -1,0 +1,324 @@
+"""Exercise native comparisons against verified archive records and public review outputs."""
+import copy
+from datetime import datetime, timedelta
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from runtime import prediction_service
+from runtime.sharp_consensus_kernel import SHAPE, score_picks, top_three_scores
+from runtime.research import analysis_freeze, freeze_archive_review
+from runtime.research.candidate_arms import BASELINE_ARM, VERSION
+from runtime.research.test_candidate_elo import event, scoreboard
+from runtime.research.test_candidate_market_features import _book, _capture, _market, _team_outcomes
+from runtime.research.test_first_display_evidence import make_display_receipts
+from runtime.research.test_freeze_archive_review import _ft, _make_fixture
+from runtime.research.test_match_alerts import _retain_drift_capture, _snapshot
+
+
+ROOT = Path(__file__).resolve().parents[2]
+TRACK = freeze_archive_review.DEFAULT_SINGLE_MODEL_TRACK
+HOME = 'Arsenal'
+AWAY = 'Chelsea'
+SOURCE = {'status': 'GIT_IDENTIFIED', 'commit': '1' * 40, 'worktree_dirty': False}
+
+
+def _fixture(match_id, line=3.25, *, quote_age=8, native=False, past=False):
+    fixture = _make_fixture(match_id, 'eng.1', HOME, AWAY, include_certified_quote=False)
+    fixture['stage'] = 'regular'
+    if past:
+        for key in ('cutoff_at', 'kickoff_at'):
+            fixture[key] = (datetime.fromisoformat(fixture[key]) - timedelta(days=1)).isoformat()
+    quoted = (datetime.fromisoformat(fixture['cutoff_at']) - timedelta(minutes=quote_age)).isoformat()
+    rows = [
+        dict(_snapshot('Pinnacle', market, prices, line=market_line, quoted_at=quoted, query_time=fixture['cutoff_at']),
+             match_id=match_id, provider_match_id=f"retained-{match_id.replace(':', '-')}")
+        for market, prices, market_line in (
+            ('1x2', {'home': 1.72, 'draw': 4.10, 'away': 4.60}, None),
+            ('totals', {'over': 1.85, 'under': 2.02}, line),
+        )
+    ]
+    _retain_drift_capture(fixture, *rows)
+    fixture['market_snapshots'] = rows
+    fixture['total_quote'] = dict(rows[1], market='asian_total', verified=True, over_odds=1.85, under_odds=2.02)
+    if native:
+        event_id = rows[0]['provider_match_id']
+        url = f'https://api.the-odds-api.com/v4/sports/soccer_epl/events/{event_id}/odds?markets=team_totals'
+        event = {'id': event_id, 'sport_key': 'soccer_epl', 'commence_time': fixture['kickoff_at'],
+                 'home_team': HOME, 'away_team': AWAY,
+                 'bookmakers': [_book(_market(outcomes=_team_outcomes(HOME, 1.5) + _team_outcomes(AWAY, .5),
+                                              stamp=quoted), key='pinnacle')]}
+        fixture['candidate_market_captures'] = [_capture(event, stamp=fixture['cutoff_at'], url=url)]
+    return fixture
+
+
+def _prediction(fixture, *, source=SOURCE):
+    with patch.object(prediction_service, 'source_identity', return_value=source):
+        return prediction_service.run(fixture)
+
+
+def _arm(payload, name):
+    return payload['candidate_arms']['arms'][name]
+
+
+def _native_team_total(payload, scores):
+    # Give the scoring fixture a deterministic alternative matrix with known outcomes.
+    candidate = _arm(payload, 'C_TT')
+    matrix = np.zeros(SHAPE)
+    for score, probability in zip(scores, (.5, .3, .2)):
+        home, away = map(int, score.split('-'))
+        matrix[home, away] = probability
+    picks = score_picks(matrix, line=candidate['line'])
+    checksum = analysis_freeze.digest(matrix.tolist())
+    candidate.update(matrix=matrix.tolist(), matrix_sha256=checksum, direction_matrix_sha256=checksum,
+                     primary=picks['primary'], top3=top_three_scores(matrix), wdl=picks['wdl'],
+                     wdl_probabilities=picks['wdl_probabilities'], total_direction=picks['total']['direction'],
+                     total_settlements=picks['total']['settlements'])
+
+
+class CandidateArmReviewTests(unittest.TestCase):
+    def setUp(self):
+        workspace = tempfile.TemporaryDirectory()
+        self.addCleanup(workspace.cleanup)
+        self.temp = Path(workspace.name)
+        self.root = self.temp / 'archive'
+
+    def freeze(self, fixture, payload, *, track=TRACK, root=None):
+        cutoff = datetime.fromisoformat(fixture['cutoff_at'])
+
+        class RecordedAt(datetime):
+            @classmethod
+            def now(cls, tz=None):
+                return (cutoff + timedelta(minutes=2)).astimezone(tz)
+
+        with patch.object(analysis_freeze, 'datetime', RecordedAt):
+            receipt = analysis_freeze.save(payload, fixture, stage='prematch', track=track, root=root or self.root)
+        return json.loads(Path(receipt['path']).read_bytes())
+
+    def review(self, results, **kwargs):
+        report = freeze_archive_review.evaluate_freezes(self.root, results, **kwargs)
+        return report['market_diagnostics']['candidate_arms']
+
+    def test_native_pairs_have_shared_denominators_without_fallback_or_asian_push(self):
+        cases = (
+            ('espn:6101', 3.25, ('AVAILABLE', 'none'), (2, 1), ['2-1', '1-1', '1-0']),
+            ('espn:6102', 3.25, ('AVAILABLE', 'high'), (1, 1), ['0-0', '0-1', '1-0']),
+            ('espn:6103', 3.25, ('AVAILABLE', 'watch'), (1, 1), None),
+            ('espn:6104', 3, ('UNAVAILABLE', 'none'), (2, 1), ['2-1', '2-0', '0-1']),
+        )
+        results = {}
+        for match_id, line, hs, score, picks in cases:
+            fixture = _fixture(match_id, line, native=picks is not None)
+            payload = _prediction(fixture)
+            status, level = hs
+            payload['match_alerts']['high_scoring_alert'].update(status=status, level=level)
+            if picks:
+                self.assertEqual(_arm(payload, 'C_TT')['status'], 'AVAILABLE')
+                _native_team_total(payload, picks)
+            self.freeze(fixture, payload)
+            results[match_id] = _ft(match_id, *score)
+
+        section = self.review(results)
+        self.assertEqual(section['version'], VERSION)
+        groups = section['cohorts']
+        self.assertEqual([groups[key]['match_count'] for key in ('full_batch', 'low_mid', 'high', 'unknown')], [4, 2, 1, 1])
+        arm = groups['full_batch']['arms']['C_TT']
+        self.assertEqual((arm['available_count'], arm['settled_count'], arm['fallback_count'], arm['fallback_settled_count']),
+                         (3, 3, 1, 1))
+        top1, top3, wdl, total = (arm['metrics'][key] for key in ('top1', 'top3', 'wdl', 'asian_total'))
+        self.assertEqual((top1['paired_count'], top3['paired_count'], wdl['paired_count'], total['paired_count']), (3, 3, 3, 2))
+        self.assertEqual((top1['baseline_hits'], top1['candidate_hits'], top1['gained_count'], top1['lost_count'],
+                          top1['net_gain'], top1['batch_coverage']), (1, 2, 2, 1, 1, .75))
+        self.assertEqual(top1['baseline_wilson_95'], [0.061492, 0.79234])
+        self.assertEqual(top1['candidate_wilson_95'], [0.20766, 0.938508])
+        self.assertEqual((total['quote_settled_count'], total['push_count'], total['baseline_hits'],
+                          total['candidate_hits'], total['net_gain']), (3, 1, 0, 1, 1))
+        self.assertEqual(total['baseline_outcomes']['half_loss'], 1)
+        self.assertEqual(total['candidate_outcomes']['half_win'], 1)
+        self.assertEqual(total['candidate_outcomes']['push'], 1)
+        low_mid = groups['low_mid']['arms']['C_TT']
+        self.assertEqual((low_mid['metrics']['top1']['baseline_hits'], low_mid['metrics']['top1']['candidate_hits']), (0, 1))
+        for key in ('top1', 'top3'):
+            metric = low_mid['metrics'][key]
+            self.assertEqual((metric['paired_count'], metric['cohort_coverage'], metric['batch_coverage']), (1, .5, .25))
+
+    def test_both_cli_outputs_use_first_qualified_model_and_historical_arms_stay_missing(self):
+        fixture = _fixture('espn:6201', past=True)
+        output = _prediction(fixture)
+        self.freeze(fixture, dict(output, formal_kpi_eligible=False))
+        first = self.freeze(fixture, output)
+        last = self.freeze(fixture, {key: value for key, value in output.items() if key != 'candidate_arms'})
+
+        historical = _fixture('espn:6202', past=True)
+        new = _prediction(historical)
+        old = self.freeze(historical, {key: value for key, value in new.items() if key != 'candidate_arms'})
+        self.freeze(historical, new)
+        results = self.temp / 'results.json'
+        receipts = self.temp / 'receipts.json'
+        results.write_text(json.dumps([_ft(fixture['match_id'], 2, 1), _ft(historical['match_id'], 2, 1)]))
+        receipts.write_text(json.dumps(make_display_receipts(last, primary='2-1', wdl='主胜', total='小 3.25')))
+        for cli in ((ROOT / 'scripts/archive_and_review.py', 'review'), (ROOT / 'runtime/single_model_review.py',)):
+            with self.subTest(cli=cli):
+                out, markdown = self.temp / 'report.json', self.temp / 'report.md'
+                completed = subprocess.run(
+                    [sys.executable, *cli, '--freeze-root', self.root, '--revision-policy', 'latest', '--results',
+                     results, '--display-receipts', receipts, '--out', out, '--markdown-out', markdown],
+                    text=True, capture_output=True, timeout=30,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                report = json.loads(out.read_bytes())
+                model_row = report['formal_kpis']['model']['matches'][0]
+                pub_row = report['formal_kpis']['publication']['matches'][0]
+                self.assertEqual(model_row['record_sha256'], first['record_sha256'])
+                self.assertEqual(pub_row['record_sha256'], last['record_sha256'])
+                section = report['market_diagnostics']['candidate_arms']
+                present, absent = section['matches']
+                self.assertEqual(present['record_sha256'], first['record_sha256'])
+                self.assertEqual(absent['record_sha256'], old['record_sha256'])
+                self.assertEqual(absent['reason'], 'NO_FROZEN_CANDIDATE_ARMS')
+                comparison = section['cohorts']['full_batch']['arms']['B_c2b_primary']['metrics']['top1']
+                self.assertEqual((comparison['paired_count'], comparison['gained_count']), (1, 1))
+                text = markdown.read_text(encoding='utf-8')
+                self.assertIn('首次模型冻结候选臂同场复盘', text)
+                self.assertIn('Wilson 95%', text)
+                self.assertIn('实盘大小球全赢', text)
+
+    def test_forged_candidate_binding_stays_out_of_the_pair(self):
+        fixture = _fixture('espn:6301', native=True)
+        output = _prediction(fixture)
+        cases = (
+            ('source', BASELINE_ARM, lambda data: data['candidate_arms'].update(source_commit='2' * 40)),
+            ('match', BASELINE_ARM, lambda data: data['candidate_arms'].update(match_id='espn:9999')),
+            ('fixture', BASELINE_ARM, lambda data: data['candidate_arms'].update(input_sha256='2' * 64)),
+            ('matrix', BASELINE_ARM, lambda data: data['candidate_arms'].update(matrix_hash='2' * 64)),
+            ('line', BASELINE_ARM, lambda data: data['candidate_arms'].update(line=3.5)),
+            ('baseline', BASELINE_ARM, lambda data: _arm(data, BASELINE_ARM).update(wdl='away')),
+            ('c2b', 'B_c2b_primary', lambda data: _arm(data, 'B_c2b_primary').update(matrix_sha256='2' * 64)),
+            ('fallback', 'C_AH', lambda data: _arm(data, 'C_AH').update(wdl='away')),
+            ('feature_hash', 'C_TT', lambda data: _arm(data, 'C_TT').update(matrix_sha256='2' * 64)),
+            ('feature_picks', 'C_TT', lambda data: _arm(data, 'C_TT').update(top3=['1-1', '3-0', '0-1'])),
+            ('feature_proof', 'C_TT', lambda data: _arm(data, 'C_TT').update(evidence={'quotes': []})),
+            ('feature_source', 'C_TT', lambda data: _arm(data, 'C_TT')['evidence'].update(source={})),
+            ('concentrated', 'D_top3_concentrated',
+             lambda data: _arm(data, 'D_top3_concentrated').update(top3=['1-1', '0-0', '0-1'])),
+        )
+        for label, name, tamper in cases:
+            with self.subTest(label=label):
+                payload = copy.deepcopy(output)
+                tamper(payload)
+                root = self.root / label
+                self.freeze(fixture, payload, root=root)
+                report = freeze_archive_review.evaluate_freezes(root, {fixture['match_id']: _ft(fixture['match_id'], 2, 1)})
+                section = report['market_diagnostics']['candidate_arms']
+                match = section['matches'][0]
+                self.assertTrue(match['qualified_model'])
+                self.assertEqual(match['arms'][name]['status'], 'INVALID')
+                stats = section['cohorts']['full_batch']['arms'][name]['metrics']['top1']
+                self.assertEqual(stats['paired_count'], 0)
+                self.assertIsNone(stats['candidate_wilson_95'])
+
+    def test_stale_quoted_line_with_otherwise_valid_source_cannot_pair(self):
+        fixture = _fixture('espn:6401')
+        payload = _prediction(fixture)
+        stale = _fixture(fixture['match_id'], quote_age=90)
+        checksum = analysis_freeze.digest(stale)
+        payload.update(input=stale)
+        payload['model']['input'] = stale
+        payload['execution_audit']['fixture_sha256'] = checksum
+        payload['candidate_arms'].update(input_sha256=checksum, cutoff_at=stale['cutoff_at'], kickoff_at=stale['kickoff_at'])
+        self.freeze(stale, payload)
+        section = self.review({stale['match_id']: _ft(stale['match_id'], 2, 1)})
+        match = section['matches'][0]
+        self.assertTrue(match['qualified_model'])
+        self.assertEqual(match['reason'], 'CANDIDATE_TOTAL_QUOTE_BINDING_MISMATCH')
+        self.assertEqual(match['arms'][BASELINE_ARM]['metrics'], {})
+
+    def test_population_keeps_pending_abstained_missing_and_other_track_registrations(self):
+        pending = _fixture('espn:6501')
+        output = _prediction(pending)
+        sharp = self.freeze(pending, output)
+        self.freeze(pending, output, track='auxiliary')
+
+        abstain = _make_fixture('espn:6502', 'eng.1', HOME, AWAY, include_certified_quote=False)
+        self.freeze(abstain, _prediction(abstain))
+        other_track = _fixture('espn:6503')
+        self.freeze(other_track, _prediction(other_track), track='auxiliary')
+        missing_id = 'espn:6504'
+        results = {
+            pending['match_id']: _ft(pending['match_id'], 0, 0, status='STATUS_IN_PROGRESS'),
+            abstain['match_id']: _ft(abstain['match_id'], 1, 1),
+            other_track['match_id']: _ft(other_track['match_id'], 2, 1),
+        }
+        section = self.review(results, match_ids=[*results, missing_id])
+        full = section['cohorts']['full_batch']
+        self.assertEqual((full['match_count'], full['settled_count'], full['pending_count'], full['abstain_count'],
+                          full['missing_model_count']), (4, 2, 2, 1, 2))
+        present, abstained, auxiliary, missing = section['matches']
+        self.assertEqual(present['record_sha256'], sharp['record_sha256'])
+        self.assertEqual((present['result']['state'], present['arms'][BASELINE_ARM]['status']), ('PENDING', 'AVAILABLE'))
+        self.assertEqual(abstained['reason'], 'MODEL_ABSTAIN')
+        self.assertEqual((auxiliary['reason'], missing['reason']), ('NO_ARCHIVED_SHARP_MODEL', 'NO_ARCHIVED_SHARP_MODEL'))
+        baseline = full['arms'][BASELINE_ARM]
+        self.assertEqual((baseline['available_count'], baseline['unavailable_count'], baseline['missing_count'],
+                          baseline['pending_count'], baseline['metrics']['top1']['paired_count']), (1, 1, 2, 1, 0))
+
+    def test_dirty_source_counts_frozen_native_arms_without_forward_pairing(self):
+        fixture = _fixture('espn:6601')
+        payload = _prediction(fixture, source=dict(SOURCE, worktree_dirty=True))
+        record = self.freeze(fixture, payload)
+        results = {fixture['match_id']: _ft(fixture['match_id'], 2, 1)}
+        section = self.review(results)
+        match = section['matches'][0]
+        self.assertFalse(match['forward_pairable'])
+        self.assertEqual(match['anchors']['forward_pairability_reason'], 'SOURCE_WORKTREE_DIRTY')
+        arm = section['cohorts']['full_batch']['arms'][BASELINE_ARM]
+        self.assertEqual((arm['available_count'], arm['settled_count'], arm['source_blocked_count'], arm['forward_pairable_count']),
+                         (1, 1, 1, 0))
+        self.assertEqual(arm['metrics']['top1']['paired_count'], 0)
+
+        without_archive = freeze_archive_review.evaluate_records([record], results)
+        absent = without_archive['market_diagnostics']['candidate_arms']['matches'][0]
+        self.assertEqual(absent['reason'], 'NO_VERIFIED_PREMATCH_FREEZE')
+
+    def test_invalid_regulation_result_cannot_pair_even_with_a_qualified_freeze(self):
+        fixture = _fixture('espn:6701')
+        self.freeze(fixture, _prediction(fixture))
+        result = _ft(fixture['match_id'], 2, 1, home=AWAY, away=HOME)
+        section = self.review({fixture['match_id']: result})
+        self.assertEqual(section['matches'][0]['result']['state'], 'REJECTED')
+        self.assertEqual(section['cohorts']['full_batch']['arms'][BASELINE_ARM]['rejected_result_count'], 1)
+        self.assertEqual(section['cohorts']['full_batch']['arms'][BASELINE_ARM]['metrics']['top1']['paired_count'], 0)
+
+    def test_frozen_elo_pairs_only_with_verified_history_at_its_original_cutoff(self):
+        fixture = _fixture('espn:6801')
+        cutoff = datetime.fromisoformat(fixture['cutoff_at'])
+        fixture.update(home_id='espn:1', away_id='espn:2', elo_history=[
+            scoreboard([event('6802', (cutoff - timedelta(days=2, hours=3)).isoformat(), 1, 3, (2, 0))],
+                       (cutoff - timedelta(days=2)).isoformat()),
+            scoreboard([event('6803', (cutoff - timedelta(days=1, hours=3)).isoformat(), 2, 4, (0, 1))],
+                       (cutoff - timedelta(days=1)).isoformat()),
+        ])
+        prediction = _prediction(fixture)
+        self.assertEqual(_arm(prediction, 'C_Elo')['status'], 'AVAILABLE')
+        results = {fixture['match_id']: _ft(fixture['match_id'], 2, 1)}
+        self.freeze(fixture, prediction)
+        section = self.review(results)
+        self.assertEqual(section['cohorts']['full_batch']['arms']['C_Elo']['metrics']['top1']['paired_count'], 1)
+
+        forged = copy.deepcopy(prediction)
+        _arm(forged, 'C_Elo')['evidence']['as_of'] = fixture['cutoff_at']
+        alternate_root = self.temp / 'forged'
+        self.freeze(fixture, forged, root=alternate_root)
+        report = freeze_archive_review.evaluate_freezes(alternate_root, results)
+        arm = report['market_diagnostics']['candidate_arms']['matches'][0]['arms']['C_Elo']
+        self.assertEqual((arm['status'], arm['reason']), ('INVALID', 'CANDIDATE_FEATURE_EVIDENCE_MISMATCH'))
+
+
+if __name__ == '__main__':
+    unittest.main()

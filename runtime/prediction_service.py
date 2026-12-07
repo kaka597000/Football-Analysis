@@ -1,5 +1,6 @@
 """Compose single-model WCPP-SHARP-KERNEL-1 predictions with read-only diagnostics."""
 try:
+    from runtime.research.candidate_context import core_fixture
     from runtime.prediction_diagnostics import attach
     from runtime.prediction_engine import (
         ROOT,
@@ -9,6 +10,7 @@ try:
         source_identity,
     )
 except ModuleNotFoundError:
+    from research.candidate_context import core_fixture
     from prediction_diagnostics import attach
     from prediction_engine import (
         ROOT,
@@ -21,7 +23,8 @@ except ModuleNotFoundError:
 
 def run(fixture):
     """Run WCPP-SHARP-KERNEL-1 as the sole prediction engine and attach diagnostics."""
-    state = predict_match(fixture)
+    primary_fixture = core_fixture(fixture)
+    state = predict_match(primary_fixture)
     prediction = state['prediction']
     output = {
         'match_id': fixture.get('match_id'),
@@ -73,4 +76,4 @@ def run(fixture):
         'prediction_values_modified': False,
         'selection_policy': 'SINGLE_MODEL_SHARP_CONSENSUS_KERNEL',
     }
-    return attach(output, fixture)
+    return attach(output, primary_fixture, candidate_fixture=fixture)
