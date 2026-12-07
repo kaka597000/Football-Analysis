@@ -1,0 +1,81 @@
+name: PR 152 nested quote clocks recheck delta
+
+on:
+  push:
+    branches: [qa/pr152-nested-clock-recheck-20261208]
+    paths:
+      - '.github/workflows/pr152-nested-clock-recheck.yml'
+      - 'qa/pr152-nested-clock-recheck/**'
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    env:
+      PREVIOUS: fae4ed37c2a6d1eb07059c8f983100b840827a8c
+      REVIEWED: fb74239f0d39bc0f37775deb51e0549b2829ca0f
+      REVISION: 0c40f1757ce38a3fe023e66c0466ec8759a5f871
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+      - name: Build and re-import the source increment
+        shell: bash
+        run: |
+          out="$RUNNER_TEMP/pr152-nested-clock-recheck"
+          upstream="$RUNNER_TEMP/pinned-source.git"
+          proof="$RUNNER_TEMP/prerequisite"
+          mkdir "$out"
+          git init --quiet --bare "$upstream"
+          git -C "$upstream" fetch --depth=5 --no-tags https://github.com/kaka597000/Football-Analysis.git \
+            "$PREVIOUS:refs/heads/original" "$REVISION:refs/heads/pr152-nested-clock-recheck"
+          test "$(git -C "$upstream" rev-parse "$REVISION^")" = "$REVIEWED"
+          test "$(git -C "$upstream" rev-parse "$REVISION~4")" = "$PREVIOUS"
+          git -C "$upstream" bundle create --version=2 "$out/source.bundle" \
+            refs/heads/pr152-nested-clock-recheck "^$PREVIOUS"
+          {
+            IFS= read -r version
+            IFS=' ' read -r prerequisite subject
+            IFS= read -r bundled_ref
+            IFS= read -r header_end
+          } < "$out/source.bundle"
+          test "$version" = '# v2 git bundle'
+          test "$prerequisite" = "-$PREVIOUS"
+          test "$bundled_ref" = "$REVISION refs/heads/pr152-nested-clock-recheck"
+          test -z "$header_end"
+
+          export GIT_ALLOW_PROTOCOL=file GIT_NO_LAZY_FETCH=1 GIT_NO_REPLACE_OBJECTS=1
+          git clone --quiet --no-tags --depth=1 --branch original "file://$upstream" "$proof"
+          test "$(git -C "$proof" rev-parse HEAD)" = "$PREVIOUS"
+          if git -C "$proof" cat-file -e "$REVISION^{commit}" 2>/dev/null; then
+            exit 1
+          fi
+          git -C "$proof" bundle verify "$out/source.bundle"
+          git -C "$proof" fetch --quiet --no-tags "$out/source.bundle" refs/heads/pr152-nested-clock-recheck
+          test "$(git -C "$proof" rev-parse FETCH_HEAD)" = "$REVISION"
+          git -C "$proof" fsck --full --strict --no-reflogs --no-dangling
+
+          cp qa/pr152-nested-clock-recheck/{README.md,gates.md,recheck.sh,before.txt,targeted.txt} "$out/"
+          printf '%s\n' "$REVIEWED" > "$out/reviewed.txt"
+          printf '%s\n' "$REVISION" > "$out/revision.txt"
+          git -C "$proof" rev-parse "$REVISION^{tree}" > "$out/tree.txt"
+          (cd "$out" && sha256sum README.md gates.md recheck.sh before.txt targeted.txt reviewed.txt revision.txt tree.txt source.bundle > SHA256SUMS)
+          test "$(du -sb "$out" | cut -f 1)" -lt $((450 * 1024 * 1024))
+      - name: Upload the recheck delta
+        id: delta
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pr152-nested-clock-recheck-${{ env.REVISION }}
+          path: ${{ runner.temp }}/pr152-nested-clock-recheck/
+          if-no-files-found: error
+          retention-days: 90
+      - name: Link the archive
+        env:
+          DELTA_URL: ${{ steps.delta.outputs.artifact-url }}
+          DELTA_SHA256: ${{ steps.delta.outputs.artifact-digest }}
+        run: |
+          printf '[下载 PR #152 嵌套回执和盘口时钟复验增量](%s)\n\n审核提交 `%s`\n\nZIP SHA-256 `%s`\n' \
+            "$DELTA_URL" "$REVISION" "$DELTA_SHA256" >> "$GITHUB_STEP_SUMMARY"

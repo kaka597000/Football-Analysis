@@ -1,0 +1,134 @@
+test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) ...
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_quote', route='direct') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_quote', route='archive') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_quote', route='league') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_quote', route='direct_league') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_origin', route='direct') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_origin', route='archive') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_origin', route='league') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_origin', route='direct_league') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='market_capture', route='direct') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='market_capture', route='archive') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='market_capture', route='league') ... FAIL
+  test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='market_capture', route='direct_league') ... FAIL
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_quote', route='direct')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_AH'
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_quote', route='archive')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_AH'
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_quote', route='league')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_AH'
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_quote', route='direct_league')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_AH'
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_origin', route='direct')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_AH'
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_origin', route='archive')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_AH'
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_origin', route='league')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_AH'
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='nested_origin', route='direct_league')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_AH'
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='market_capture', route='direct')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='market_capture', route='archive')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='market_capture', route='league')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_TT'
+
+======================================================================
+FAIL: test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review (runtime.test_candidate_publication.CandidatePublicationTests.test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review) (case='market_capture', route='direct_league')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "runtime/test_candidate_publication.py", line 224, in test_late_nested_receipt_and_market_clocks_are_excluded_from_first_freeze_and_review
+    self.assertEqual({key for key, arm in arms.items() if arm['status'] == 'FALLBACK'}, fallbacks)
+AssertionError: Items in the second set but not the first:
+'C_TT'
+
+----------------------------------------------------------------------
+Ran 1 test in 7.151s
+
+FAILED (failures=12)
