@@ -1,0 +1,155 @@
+{
+  "status": "PASS",
+  "source_kind": "LAST_ENGINEERING_ACTIONS_EXACT_SYNTHETIC_BYTES",
+  "parent": "a643f36456105d2dcc616b89f0b53f4637568424",
+  "head": "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+  "input_count": 9,
+  "verified_predictions": 18,
+  "new_freezes": 0,
+  "cases": {
+    "valid_payload_only": {
+      "fixture_sha256": "4533bd22e82b38c40b2b604d1e89d99cb06a813d6103e0e5e4c2f6ba22a488de",
+      "stable_prediction_sha256": "3c0d9fbab2e98fef647dd0d1d97a6b3447b289346380115de46cad839ff16b4a",
+      "level": "none",
+      "drift": null,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ]
+    },
+    "valid_both_originals": {
+      "fixture_sha256": "6e1f3880a5ee7ab6dfe2e2e94cd0977655ecfbf5cd31656dde28129ea222735d",
+      "stable_prediction_sha256": "da596a73f8ab48f142dd701e7cd22962429cf1d1aa5a5c590fb32a88ee7c9361",
+      "level": "high",
+      "drift": -0.18106019022144249,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "1-2"
+      ]
+    },
+    "invalid_secondary_file": {
+      "fixture_sha256": "476e8c2401ee3eb1b459e4dd214e9d6f5d86faa943e507b3ad87d137260de3df",
+      "stable_prediction_sha256": "ca1ab3c3862a313452c354be1a736ac8492027a7a7c263115cf2d386d54e7425",
+      "level": "none",
+      "drift": null,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ]
+    },
+    "invalid_cached_donor": {
+      "fixture_sha256": "7d674b543fbac9ac10f71a67fe3c8283f630eea3492fa5c5ec5d190fc503ea41",
+      "stable_prediction_sha256": "746eb471c1f888900b3b79bb0dba1bce12df25137d91f882bb52e87ef57b74de",
+      "level": "none",
+      "drift": null,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ]
+    },
+    "bad_primary": {
+      "fixture_sha256": "37e00cb39ba11238afe4e27a3b361cb4bf9fbfae39aa51f1464d538031545893",
+      "stable_prediction_sha256": "9161d4ed10d18eb7fd5ef7a6bf53d401fa532da40a9246af08debb075be8d960",
+      "level": "none",
+      "drift": null,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ]
+    },
+    "bad_primary_good_secondary": {
+      "fixture_sha256": "9b56cc8bef24c885ccd27cb3be0dda444d36394fe81d800cd62660f3e8b88b64",
+      "stable_prediction_sha256": "9694a60d6b91fe2d0f434b41b07d717efbb11f46688220a3e49156b8f4154fd4",
+      "level": "none",
+      "drift": null,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ]
+    },
+    "valid_cached_donor": {
+      "fixture_sha256": "93595c2b9198c7620a03db2fd38684bbda38a3989a4bd329545f157f6bdf1f9a",
+      "stable_prediction_sha256": "b9f45e67bd3162152b8466c00588c29bae8a84ef58bc06c4d87914a9a827f5b3",
+      "level": "high",
+      "drift": -0.18106019022144249,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "1-2"
+      ]
+    },
+    "bound_receipt_valid": {
+      "fixture_sha256": "61f2085c8b9d135edc244901718390b7af2a10cbfdfb383264f71efcb3ec777c",
+      "stable_prediction_sha256": "708d86d5fd74c66ae97505c3c20bb4b7601b20f4863d14468310ba277a6ac3ad",
+      "level": "high",
+      "drift": -0.18106019022144249,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "1-2"
+      ]
+    },
+    "bound_receipt_wrong_sha": {
+      "fixture_sha256": "870b7dd62a434a9344a0c7837b3c03ab7488eb0d57bfdceb02f7a33aff2befe4",
+      "stable_prediction_sha256": "e3f4c098b43573bf0fc133d6f7cadec655ee23934f0fff3ca75b6c6c5e968517",
+      "level": "none",
+      "drift": null,
+      "d1": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ],
+      "hedge": [
+        "1-1",
+        "2-2",
+        "2-1"
+      ]
+    }
+  }
+}

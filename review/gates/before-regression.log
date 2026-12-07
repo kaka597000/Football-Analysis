@@ -1,0 +1,133 @@
+test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) ... 
+  test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='identity_evidence', receipt='wrong_payload') ... FAIL
+  test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='identity_evidence', receipt='wrong_file') ... FAIL
+  test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='identity_evidence', receipt='conflicting_representations') ... FAIL
+  test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='identity_evidence', receipt='wrong_nested_receipt') ... FAIL
+  test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='provider_event_evidence', receipt='wrong_payload') ... FAIL
+  test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='provider_event_evidence', receipt='wrong_file') ... FAIL
+  test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='provider_event_evidence', receipt='conflicting_representations') ... FAIL
+  test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='provider_event_evidence', receipt='wrong_nested_receipt') ... FAIL
+test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response (runtime.automation.test_market_bridge.MarketBridgeTests.test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response) ... 
+  test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response (runtime.automation.test_market_bridge.MarketBridgeTests.test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response) (raw='untimed_file') ... FAIL
+  test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response (runtime.automation.test_market_bridge.MarketBridgeTests.test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response) (raw='timed_file_and_payload') ... FAIL
+  test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response (runtime.automation.test_market_bridge.MarketBridgeTests.test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response) (raw='nested_clock') ... FAIL
+
+======================================================================
+FAIL: test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='identity_evidence', receipt='wrong_payload')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 341, in test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity
+    self.assertEqual(alert['level'], 'high' if valid else 'none')
+AssertionError: 'high' != 'none'
+- high
++ none
+
+
+======================================================================
+FAIL: test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='identity_evidence', receipt='wrong_file')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 341, in test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity
+    self.assertEqual(alert['level'], 'high' if valid else 'none')
+AssertionError: 'high' != 'none'
+- high
++ none
+
+
+======================================================================
+FAIL: test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='identity_evidence', receipt='conflicting_representations')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 341, in test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity
+    self.assertEqual(alert['level'], 'high' if valid else 'none')
+AssertionError: 'high' != 'none'
+- high
++ none
+
+
+======================================================================
+FAIL: test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='identity_evidence', receipt='wrong_nested_receipt')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 341, in test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity
+    self.assertEqual(alert['level'], 'high' if valid else 'none')
+AssertionError: 'high' != 'none'
+- high
++ none
+
+
+======================================================================
+FAIL: test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='provider_event_evidence', receipt='wrong_payload')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 341, in test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity
+    self.assertEqual(alert['level'], 'high' if valid else 'none')
+AssertionError: 'high' != 'none'
+- high
++ none
+
+
+======================================================================
+FAIL: test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='provider_event_evidence', receipt='wrong_file')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 341, in test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity
+    self.assertEqual(alert['level'], 'high' if valid else 'none')
+AssertionError: 'high' != 'none'
+- high
++ none
+
+
+======================================================================
+FAIL: test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='provider_event_evidence', receipt='conflicting_representations')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 341, in test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity
+    self.assertEqual(alert['level'], 'high' if valid else 'none')
+AssertionError: 'high' != 'none'
+- high
++ none
+
+
+======================================================================
+FAIL: test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity (runtime.automation.test_market_bridge.MarketBridgeTests.test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity) (source='provider_event_evidence', receipt='wrong_nested_receipt')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 341, in test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity
+    self.assertEqual(alert['level'], 'high' if valid else 'none')
+AssertionError: 'high' != 'none'
+- high
++ none
+
+
+======================================================================
+FAIL: test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response (runtime.automation.test_market_bridge.MarketBridgeTests.test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response) (raw='untimed_file')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 363, in test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response
+    with self.subTest(raw=name), self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response (runtime.automation.test_market_bridge.MarketBridgeTests.test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response) (raw='timed_file_and_payload')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 363, in test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response
+    with self.subTest(raw=name), self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+======================================================================
+FAIL: test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response (runtime.automation.test_market_bridge.MarketBridgeTests.test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response) (raw='nested_clock')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/automation/test_market_bridge.py", line 363, in test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response
+    with self.subTest(raw=name), self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ValueError not raised
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.294s
+
+FAILED (failures=11)

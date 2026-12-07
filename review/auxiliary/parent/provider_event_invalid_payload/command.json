@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+    "-B",
+    "/workspace/pr151-aux-20261207/public/results-5e90eab/qa-checkouts-jrw49kyk/parent/runtime/predict_active.py",
+    "/workspace/pr151-aux-20261207/public/results-5e90eab/parent/provider_event_invalid_payload/fixture.json",
+    "--out",
+    "/workspace/pr151-aux-20261207/public/results-5e90eab/parent/provider_event_invalid_payload/prediction.json",
+    "--freeze-root",
+    "/workspace/pr151-aux-20261207/public/results-5e90eab/parent/provider_event_invalid_payload/freezes",
+    "--stage",
+    "prematch"
+  ],
+  "cwd": "/workspace/pr151-aux-20261207/public/results-5e90eab/parent/provider_event_invalid_payload",
+  "exit_code": 0,
+  "started_beijing": "2026-12-07T19:54:51.280359+08:00",
+  "finished_beijing": "2026-12-07T19:54:53.452630+08:00"
+}
