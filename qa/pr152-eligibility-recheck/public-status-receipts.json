@@ -1,0 +1,268 @@
+{
+  "fixture_origin": "synthetic: reconstructed from the status conditions in the PR #152 review",
+  "same_input_files": true,
+  "verified_first_freezes": {
+    "before": 6,
+    "after": 6
+  },
+  "protected_values_equal": true,
+  "identical_legacy_wrong_candidate_hashes": true,
+  "before": {
+    "revision": "d6c894cf67088fc1fa46cf57dcb6d415eac0828b",
+    "odds_sha256": "f7cb9afbd159ef7f81fdb92c9785c265535f639ac2a508df7ff8d8a838e3c6ae",
+    "cases": [
+      {
+        "case": "valid",
+        "route": "direct",
+        "input_hashes": {
+          "fixture.json": "c3c186687a7c1964c7c4f859000a71e98327de92cd153242dcdcb4e724995b63"
+        },
+        "record_sha256": "8f688dfd040ae483a4192b0166446111be5204a28a6b6633a516d7687c24544c",
+        "arms": {
+          "C_TT": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "30da733508275494f3f167ab2976b7fbcf1c019bf7c9fd16ec804fdb8b5122d1"
+          },
+          "C_AH": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "5f481acedd09c0db8f94b47444ec206f13cc8f9758036d09fd56d76ff6945f10"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "valid",
+        "route": "archive",
+        "input_hashes": {
+          "fixture.json": "0c12c12160eb1d74b66ab812d1c9bab13351a38d60a52dcda0c243373de14a3a",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/targets.json": "d5795b956a63fae6b729f58cf400873879f12e2663815e4c8cca5fcdba3ef188",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/requests.json": "0c0a12bb486f96c511481d09b92542c9cc981a9c75bfe7cacccf44665c8970ea",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/odds.json": "f7cb9afbd159ef7f81fdb92c9785c265535f639ac2a508df7ff8d8a838e3c6ae"
+        },
+        "record_sha256": "610b22f9215be3d124dd82122f522571dca010fcc2b76af8ec1a531613e5cb0b",
+        "arms": {
+          "C_TT": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "30da733508275494f3f167ab2976b7fbcf1c019bf7c9fd16ec804fdb8b5122d1"
+          },
+          "C_AH": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "5f481acedd09c0db8f94b47444ec206f13cc8f9758036d09fd56d76ff6945f10"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "stale",
+        "route": "direct",
+        "input_hashes": {
+          "fixture.json": "db288efb0f7d4b365d26f2f43193187583cf89f9008798e0eaeb000e25e5a9f6"
+        },
+        "record_sha256": "b02bc7cae23637bb1cd26e46a9d398f39a373bb73c013ce84f81973db03a67fd",
+        "arms": {
+          "C_TT": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          },
+          "C_AH": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "stale",
+        "route": "archive",
+        "input_hashes": {
+          "fixture.json": "0c12c12160eb1d74b66ab812d1c9bab13351a38d60a52dcda0c243373de14a3a",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/targets.json": "d5795b956a63fae6b729f58cf400873879f12e2663815e4c8cca5fcdba3ef188",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/requests.json": "0a0c435cae125a43ae7674d4c2a2b872fbd4e1e937f9af30bdca606206b41e39",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/odds.json": "f7cb9afbd159ef7f81fdb92c9785c265535f639ac2a508df7ff8d8a838e3c6ae"
+        },
+        "record_sha256": "3215cfc85a9c2b55274f0b7f4a300dbe79534ad501407ee7545bddaaad7b28da",
+        "arms": {
+          "C_TT": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "30da733508275494f3f167ab2976b7fbcf1c019bf7c9fd16ec804fdb8b5122d1"
+          },
+          "C_AH": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "5f481acedd09c0db8f94b47444ec206f13cc8f9758036d09fd56d76ff6945f10"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "live",
+        "route": "direct",
+        "input_hashes": {
+          "fixture.json": "155263e0b0fbde59182668a047a0eb49d98e1fc0f4da117214176197d47dc5cb"
+        },
+        "record_sha256": "61e60971bf72886532aca8b3a8c58ed4d6248ab3e2fd30e319de9103a3235133",
+        "arms": {
+          "C_TT": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          },
+          "C_AH": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "live",
+        "route": "archive",
+        "input_hashes": {
+          "fixture.json": "0c12c12160eb1d74b66ab812d1c9bab13351a38d60a52dcda0c243373de14a3a",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/targets.json": "d5795b956a63fae6b729f58cf400873879f12e2663815e4c8cca5fcdba3ef188",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/requests.json": "d442737201aaf7ce714d2da3bdb7f59e00825605c31a890581e901cc4fae3ece",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/odds.json": "f7cb9afbd159ef7f81fdb92c9785c265535f639ac2a508df7ff8d8a838e3c6ae"
+        },
+        "record_sha256": "61bbd8cb0e54a6b5a15964c3f8a389fb4223d65b46446bc07ad0a4e835004417",
+        "arms": {
+          "C_TT": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "30da733508275494f3f167ab2976b7fbcf1c019bf7c9fd16ec804fdb8b5122d1"
+          },
+          "C_AH": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "5f481acedd09c0db8f94b47444ec206f13cc8f9758036d09fd56d76ff6945f10"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      }
+    ]
+  },
+  "after": {
+    "revision": "fb74239f0d39bc0f37775deb51e0549b2829ca0f",
+    "odds_sha256": "f7cb9afbd159ef7f81fdb92c9785c265535f639ac2a508df7ff8d8a838e3c6ae",
+    "cases": [
+      {
+        "case": "valid",
+        "route": "direct",
+        "input_hashes": {
+          "fixture.json": "c3c186687a7c1964c7c4f859000a71e98327de92cd153242dcdcb4e724995b63"
+        },
+        "record_sha256": "207320f468fbb6e6d2dc088c5e4902f19987df14a0276d19183d36d36579c95d",
+        "arms": {
+          "C_TT": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "30da733508275494f3f167ab2976b7fbcf1c019bf7c9fd16ec804fdb8b5122d1"
+          },
+          "C_AH": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "5f481acedd09c0db8f94b47444ec206f13cc8f9758036d09fd56d76ff6945f10"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "valid",
+        "route": "archive",
+        "input_hashes": {
+          "fixture.json": "0c12c12160eb1d74b66ab812d1c9bab13351a38d60a52dcda0c243373de14a3a",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/targets.json": "d5795b956a63fae6b729f58cf400873879f12e2663815e4c8cca5fcdba3ef188",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/requests.json": "0c0a12bb486f96c511481d09b92542c9cc981a9c75bfe7cacccf44665c8970ea",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/odds.json": "f7cb9afbd159ef7f81fdb92c9785c265535f639ac2a508df7ff8d8a838e3c6ae"
+        },
+        "record_sha256": "399a16d4566991ee8e7bbc52552e14892cac1a26cf4028c6a4aaa371630ceffc",
+        "arms": {
+          "C_TT": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "30da733508275494f3f167ab2976b7fbcf1c019bf7c9fd16ec804fdb8b5122d1"
+          },
+          "C_AH": {
+            "status": "AVAILABLE",
+            "matrix_sha256": "5f481acedd09c0db8f94b47444ec206f13cc8f9758036d09fd56d76ff6945f10"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "stale",
+        "route": "direct",
+        "input_hashes": {
+          "fixture.json": "db288efb0f7d4b365d26f2f43193187583cf89f9008798e0eaeb000e25e5a9f6"
+        },
+        "record_sha256": "55435f0efa851bdef011a882b5f77af4d802270348be415c309e87089749e34d",
+        "arms": {
+          "C_TT": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          },
+          "C_AH": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "stale",
+        "route": "archive",
+        "input_hashes": {
+          "fixture.json": "0c12c12160eb1d74b66ab812d1c9bab13351a38d60a52dcda0c243373de14a3a",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/targets.json": "d5795b956a63fae6b729f58cf400873879f12e2663815e4c8cca5fcdba3ef188",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/requests.json": "0a0c435cae125a43ae7674d4c2a2b872fbd4e1e937f9af30bdca606206b41e39",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/odds.json": "f7cb9afbd159ef7f81fdb92c9785c265535f639ac2a508df7ff8d8a838e3c6ae"
+        },
+        "record_sha256": "ae37241dca7ff3b64bb4932ed1443e74128412e09b329120db9fc6c930cb6922",
+        "arms": {
+          "C_TT": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          },
+          "C_AH": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "live",
+        "route": "direct",
+        "input_hashes": {
+          "fixture.json": "155263e0b0fbde59182668a047a0eb49d98e1fc0f4da117214176197d47dc5cb"
+        },
+        "record_sha256": "91daba63c6b58c343430b6f2685d12e2530451cbd18fc177446935a3085f6e6c",
+        "arms": {
+          "C_TT": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          },
+          "C_AH": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      },
+      {
+        "case": "live",
+        "route": "archive",
+        "input_hashes": {
+          "fixture.json": "0c12c12160eb1d74b66ab812d1c9bab13351a38d60a52dcda0c243373de14a3a",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/targets.json": "d5795b956a63fae6b729f58cf400873879f12e2663815e4c8cca5fcdba3ef188",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/requests.json": "d442737201aaf7ce714d2da3bdb7f59e00825605c31a890581e901cc4fae3ece",
+          "data/workspace-updates/20261118-market-signals/team-markets/runs/event-run/odds.json": "f7cb9afbd159ef7f81fdb92c9785c265535f639ac2a508df7ff8d8a838e3c6ae"
+        },
+        "record_sha256": "8e59a02131d5ed0e79fddd9bb9771d5c02a7233d4f733fc837c7ef2f60850ef3",
+        "arms": {
+          "C_TT": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          },
+          "C_AH": {
+            "status": "FALLBACK",
+            "matrix_sha256": "aface4dfcbb2c63613dbf804f6c5aaadc0c5af1f90ab2ee96aab537c00af93e2"
+          }
+        },
+        "protected_sha256": "e08a1794eb5c3b7a932264e2db96e7e1942d00677146719c78eb862409ca62e9"
+      }
+    ]
+  }
+}

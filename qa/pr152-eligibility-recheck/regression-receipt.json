@@ -1,0 +1,395 @@
+{
+  "commit_identities": {
+    "base": "52de4105bca9da0eb77e8b868a26224c0f6bbb10",
+    "data": "d03d64d30c98002d3fe5ebe1655d52848a561485",
+    "head": "fb74239f0d39bc0f37775deb51e0549b2829ca0f",
+    "history_data": "d8dbad50b1e45a250716fa84050af3a18412f55c",
+    "reviewed": "d6c894cf67088fc1fa46cf57dcb6d415eac0828b"
+  },
+  "coverage": {
+    "changed_first_freezes_vs_d6c894c": [],
+    "coverage_sha256": "d273789666112aeee97cca84042c74d4b1c9b96fb76a44de3770c7439524a613",
+    "first_freezes": 123,
+    "population": {
+      "duplicate_fixture_rows": 0,
+      "input_fixture_rows": 123,
+      "records_outside_cohort": 4,
+      "track": "sharp-consensus-kernel",
+      "verified_records": 127
+    },
+    "prior_coverage_equal": true,
+    "prior_retained_at_cutoff": {
+      "elo": {
+        "categories": {
+          "error": 3,
+          "incomplete": 31,
+          "usable": 89
+        },
+        "complete_at_cutoff_without_max_age": 89,
+        "historical_asof_rate": 0.7235772357723578,
+        "historical_reasons": {
+          "AVAILABLE": 89,
+          "INSUFFICIENT_ELO_HISTORY": 7,
+          "INVALID_ELO_FIXTURE": 3,
+          "MISSING_ELO_TEAM_IDENTITY": 24
+        },
+        "reasons": {
+          "AVAILABLE": 89,
+          "INSUFFICIENT_ELO_HISTORY": 7,
+          "INVALID_ELO_FIXTURE": 3,
+          "MISSING_ELO_TEAM_IDENTITY": 24
+        },
+        "usable": 89,
+        "usable_rate": 0.7235772357723578
+      },
+      "redundant_spreads": {
+        "categories": {
+          "unknown": 97,
+          "unknown_provider_mapping": 26
+        },
+        "complete_at_cutoff_without_max_age": 0,
+        "historical_asof_rate": 0.0,
+        "historical_reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_COMPLEMENTARY_SPREADS": 69,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_COMPLEMENTARY_SPREADS": 69,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "usable": 0,
+        "usable_rate": 0.0
+      },
+      "spreads": {
+        "categories": {
+          "unknown": 97,
+          "unknown_provider_mapping": 26
+        },
+        "complete_at_cutoff_without_max_age": 0,
+        "historical_asof_rate": 0.0,
+        "historical_reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_COMPLEMENTARY_SPREADS": 69,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_COMPLEMENTARY_SPREADS": 69,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "usable": 0,
+        "usable_rate": 0.0
+      },
+      "team_totals": {
+        "categories": {
+          "stale_at_cutoff": 6,
+          "unknown": 91,
+          "unknown_provider_mapping": 26
+        },
+        "complete_at_cutoff_without_max_age": 6,
+        "historical_asof_rate": 0.04878048780487805,
+        "historical_reasons": {
+          "AVAILABLE": 6,
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_BILATERAL_TEAM_TOTALS": 63,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_BILATERAL_TEAM_TOTALS": 63,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28,
+          "STALE_AT_CUTOFF": 6
+        },
+        "usable": 0,
+        "usable_rate": 0.0
+      }
+    },
+    "retained_at_cutoff": {
+      "elo": {
+        "categories": {
+          "error": 3,
+          "incomplete": 31,
+          "usable": 89
+        },
+        "complete_at_cutoff_without_max_age": 89,
+        "historical_asof_rate": 0.7235772357723578,
+        "historical_reasons": {
+          "AVAILABLE": 89,
+          "INSUFFICIENT_ELO_HISTORY": 7,
+          "INVALID_ELO_FIXTURE": 3,
+          "MISSING_ELO_TEAM_IDENTITY": 24
+        },
+        "reasons": {
+          "AVAILABLE": 89,
+          "INSUFFICIENT_ELO_HISTORY": 7,
+          "INVALID_ELO_FIXTURE": 3,
+          "MISSING_ELO_TEAM_IDENTITY": 24
+        },
+        "usable": 89,
+        "usable_rate": 0.7235772357723578
+      },
+      "redundant_spreads": {
+        "categories": {
+          "unknown": 97,
+          "unknown_provider_mapping": 26
+        },
+        "complete_at_cutoff_without_max_age": 0,
+        "historical_asof_rate": 0.0,
+        "historical_reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_COMPLEMENTARY_SPREADS": 69,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_COMPLEMENTARY_SPREADS": 69,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "usable": 0,
+        "usable_rate": 0.0
+      },
+      "spreads": {
+        "categories": {
+          "unknown": 97,
+          "unknown_provider_mapping": 26
+        },
+        "complete_at_cutoff_without_max_age": 0,
+        "historical_asof_rate": 0.0,
+        "historical_reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_COMPLEMENTARY_SPREADS": 69,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_COMPLEMENTARY_SPREADS": 69,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "usable": 0,
+        "usable_rate": 0.0
+      },
+      "team_totals": {
+        "categories": {
+          "stale_at_cutoff": 6,
+          "unknown": 91,
+          "unknown_provider_mapping": 26
+        },
+        "complete_at_cutoff_without_max_age": 6,
+        "historical_asof_rate": 0.04878048780487805,
+        "historical_reasons": {
+          "AVAILABLE": 6,
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_BILATERAL_TEAM_TOTALS": 63,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28
+        },
+        "reasons": {
+          "INVALID_FIXTURE_OR_CUTOFF": 26,
+          "NO_BILATERAL_TEAM_TOTALS": 63,
+          "NO_VERIFIED_NATIVE_CAPTURE": 28,
+          "STALE_AT_CUTOFF": 6
+        },
+        "usable": 0,
+        "usable_rate": 0.0
+      }
+    }
+  },
+  "finished_at_beijing": "2026-12-08T00:38:50+08:00",
+  "flight_checks": {
+    "first_freezes_verified_per_revision": 6,
+    "original_status_conditions": 6,
+    "parameterized_conditions": 104,
+    "parameterized_paths_per_condition": 3,
+    "public_cli_clock_scenarios": 14,
+    "public_cli_status_scenarios": 15
+  },
+  "gates": {
+    "check_module_portfolio": {
+      "active_model": "WCPP-SHARP-KERNEL-1",
+      "errors": [],
+      "missing_competitions": [],
+      "module_groups": 18,
+      "open_regulation_90": true,
+      "runtime_sources": 69,
+      "scope_count": 20
+    },
+    "check_repository": {
+      "findings": 0,
+      "source_files": 315
+    },
+    "full": {
+      "groups": [
+        91,
+        122,
+        61,
+        28,
+        262
+      ],
+      "passed": 564,
+      "ran": 564,
+      "skipped": 0
+    },
+    "portable": {
+      "groups": [
+        287
+      ],
+      "passed": 287,
+      "ran": 287,
+      "skipped": 0
+    }
+  },
+  "history": {
+    "data_commit": "d8dbad50b1e45a250716fa84050af3a18412f55c",
+    "fixed_comparison_exit_code": 0,
+    "history_rows_sha256": "c8384839bfdd46c512d3b10b45187c55ca63ea1eef7195177fbea8e66ebf25a3",
+    "matches": 4004,
+    "prior_per_fixture_equal": true
+  },
+  "real_archive_reviews": {
+    "first_and_latest": {
+      "first": {
+        "candidate_diagnostics_equal_to_d6c894c": true,
+        "candidate_diagnostics_sha256": "cd14cfb67562eb59499ca3002076cfa15fa1a2f099bfb3f5b56914a8025632e1",
+        "candidate_full_batch_paired_counts": {
+          "A_baseline": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "B_c2b_primary": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "C_AH": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "C_Elo": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "C_TT": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "D_top3_concentrated": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          }
+        },
+        "legacy_fields_equal": true,
+        "match_rows": 123
+      },
+      "latest": {
+        "candidate_diagnostics_equal_to_d6c894c": true,
+        "candidate_diagnostics_sha256": "cd14cfb67562eb59499ca3002076cfa15fa1a2f099bfb3f5b56914a8025632e1",
+        "candidate_full_batch_paired_counts": {
+          "A_baseline": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "B_c2b_primary": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "C_AH": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "C_Elo": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "C_TT": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          },
+          "D_top3_concentrated": {
+            "asian_total": 0,
+            "top1": 0,
+            "top3": 0,
+            "wdl": 0
+          }
+        },
+        "legacy_fields_equal": true,
+        "match_rows": 123
+      }
+    },
+    "runs": {
+      "base-first-archive": {
+        "exit_code": 0,
+        "source_commit": "52de4105bca9da0eb77e8b868a26224c0f6bbb10"
+      },
+      "base-first-single_model": {
+        "exit_code": 0,
+        "source_commit": "52de4105bca9da0eb77e8b868a26224c0f6bbb10"
+      },
+      "base-latest-archive": {
+        "exit_code": 0,
+        "source_commit": "52de4105bca9da0eb77e8b868a26224c0f6bbb10"
+      },
+      "base-latest-single_model": {
+        "exit_code": 0,
+        "source_commit": "52de4105bca9da0eb77e8b868a26224c0f6bbb10"
+      },
+      "head-first-archive": {
+        "exit_code": 0,
+        "source_commit": "fb74239f0d39bc0f37775deb51e0549b2829ca0f"
+      },
+      "head-first-single_model": {
+        "exit_code": 0,
+        "source_commit": "fb74239f0d39bc0f37775deb51e0549b2829ca0f"
+      },
+      "head-latest-archive": {
+        "exit_code": 0,
+        "source_commit": "fb74239f0d39bc0f37775deb51e0549b2829ca0f"
+      },
+      "head-latest-single_model": {
+        "exit_code": 0,
+        "source_commit": "fb74239f0d39bc0f37775deb51e0549b2829ca0f"
+      }
+    },
+    "verified_raw_results": 77
+  },
+  "real_frozen_forecasts": {
+    "abstain": 27,
+    "available": 100,
+    "differences": 0,
+    "distinct_matches": 123,
+    "first_prematch": 123,
+    "identical_to_d6c894c": true,
+    "matrix_cells": 44100,
+    "projection_sha256": "ca800bf677f1339db1690cfe7f92dfc2bf51cf809e613fdbad10374a5b3fd699",
+    "protected_values": 2540,
+    "records": 127,
+    "revisions": 4
+  },
+  "receipt_sha256": {
+    "complete_validation_manifest": "cb5b52dbce3e5c5475855f2e6755962d96666c7b89b8c6f7b6dea5b37210680b",
+    "public_status_inputs": "25eb8d0a915e56db639607096e9f64dfad1558e5889ff471c95aef0774748a6e"
+  },
+  "scope": "engineering regression",
+  "started_at_beijing": "2026-12-08T00:33:19+08:00"
+}
