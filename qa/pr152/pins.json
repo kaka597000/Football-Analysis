@@ -1,0 +1,18 @@
+{
+  "source": {
+    "repository": "kaka597000/Football-Analysis",
+    "revisions": {
+      "head": "fae4ed37c2a6d1eb07059c8f983100b840827a8c",
+      "previous": "65d24645dbcaef1a3011faeadc592eee18f767d5",
+      "base": "52de4105bca9da0eb77e8b868a26224c0f6bbb10",
+      "b0": "ef523b02a18846596cae9eed1bb54da8e638fe4b"
+    }
+  },
+  "data": {
+    "repository": "kaka597000/kaka597000-Football-Analysis-Data",
+    "revisions": {
+      "data": "d03d64d30c98002d3fe5ebe1655d52848a561485",
+      "historical_splits": "d8dbad50b1e45a250716fa84050af3a18412f55c"
+    }
+  }
+}

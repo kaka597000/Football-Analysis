@@ -1,0 +1,70 @@
+name: PR 152 offline verification kit
+
+on:
+  push:
+    branches: [qa/pr152-offline-20261207]
+    paths:
+      - '.github/workflows/pr152-offline-qa.yml'
+      - 'qa/pr152/**'
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Check out packaging scripts
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Acquire exact public Git revisions
+        run: python3 -B qa/pr152/assemble.py fetch --out "$RUNNER_TEMP/inputs"
+
+      - name: Build full offline inputs and verify vendor checksums
+        run: |
+          python3 -B qa/pr152/assemble.py build \
+            --source "$RUNNER_TEMP/inputs/source.git" --data "$RUNNER_TEMP/inputs/data.git" \
+            --out "$RUNNER_TEMP/pr152-offline"
+
+      - name: Run the reviewer's entry point with only loopback
+        run: |
+          set -euo pipefail
+          sudo -n unshare --net -- sh -ec '
+            ip link set lo up
+            exec setpriv --reuid="$1" --regid="$2" --init-groups -- \
+              env -i PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin HOME="$3" LANG=C.UTF-8 \
+              sh "$4/kit/run-offline.sh" "$5"
+          ' sh "$(id -u)" "$(id -g)" "$HOME" "$RUNNER_TEMP/pr152-offline" "$RUNNER_TEMP/reviewer-result"
+
+      - name: Seal the freshly executed receipts
+        run: |
+          python3 -B qa/pr152/assemble.py seal --out "$RUNNER_TEMP/pr152-offline" \
+            --results "$RUNNER_TEMP/reviewer-result" --qa-sha "$GITHUB_SHA" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
+      - name: Upload the complete offline kit
+        id: artifact
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pr152-fae4ed37c2a6d1eb07059c8f983100b840827a8c-offline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr152-offline/
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 90
+          compression-level: 1
+
+      - name: Publish artifact identity
+        env:
+          ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+          ARTIFACT_DIGEST: ${{ steps.artifact.outputs.artifact-digest }}
+        run: |
+          {
+            echo '审核提交 `fae4ed37c2a6d1eb07059c8f983100b840827a8c` 的离线复验资料已生成。'
+            echo
+            printf '[完整工件](%s) · ZIP SHA-256 `%s`\n' "$ARTIFACT_URL" "$ARTIFACT_DIGEST"
+            echo
+            echo '解压后运行 `sh kit/run-offline.sh ../pr152-review`。独立裁定由审核人填写。'
+          } >> "$GITHUB_STEP_SUMMARY"
