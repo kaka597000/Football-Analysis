@@ -1,0 +1,199 @@
+{
+  "commits": {
+    "pre_quote_fix": "bdc802854b717eb0f07d732a08a4343c096f5084",
+    "parent": "a643f36456105d2dcc616b89f0b53f4637568424",
+    "fix": "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5"
+  },
+  "invariants_equal": [
+    "core_sha256",
+    "kernel_sha256",
+    "matrix_hash",
+    "high_scoring_alert_sha256",
+    "d1",
+    "fixture_file_sha256",
+    "freeze_id"
+  ],
+  "matched_cases": 9,
+  "cases": {
+    "valid_payload_only": {
+      "pre_quote_fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "1ed650cd64914089f1f6764b2a00bc0936754593f5c554d5f6c6ee00493cb00b"
+      },
+      "parent": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "9ad40980591511b06be6eaaaa820a85f34aa683820a15ac1a97e1f1224f68b08"
+      },
+      "fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "28d19f0bae432e5df895515bc1257089a54b0e6f88d6c01404ff668062e9831c"
+      }
+    },
+    "valid_both_originals": {
+      "pre_quote_fix": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "1b833be2526a2b580f50a36decef382b40f348af28914bf6b5dcf8410e816060"
+      },
+      "parent": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "a0fe42c13a0a67a63adef0c1b2baad5f04115349839f6707102a9130bb917bf0"
+      },
+      "fix": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "ccaca6da17758400abdb394b368b10fc54c6646068e3e5074c10a5e5f878769b"
+      }
+    },
+    "invalid_secondary_file": {
+      "pre_quote_fix": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "1a69632ca42b736381d1d2f1c8a9e35c8e9a5e5c8b90a0371acff586bf05db78"
+      },
+      "parent": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "642078d80df219f06792cc22d8c01e7a673d572d5d3dba4e4a85022cd1eacea2"
+      },
+      "fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "2c461783e322dd356500e8a4bb6d059d31a3e8360d3341f59e2a90f15a3c0f14"
+      }
+    },
+    "invalid_cached_donor": {
+      "pre_quote_fix": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "3ad41cd1637776e93889c80698c956f9f7e025dfe627158a9a3c7229f8fee54f"
+      },
+      "parent": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "a9a343ff2ae72b69b8983357893a98296a5dd11a9795c31495d4750b35939944"
+      },
+      "fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "004d3e7f958f743ef54f11b577722f02cc644fd9df85b8fe19ba44f7cbe10d99"
+      }
+    },
+    "bad_primary": {
+      "pre_quote_fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "f6997550b7a1f3c4e58ad1a03b39ae17db4eaee3597b2e8cc426454ad746b772"
+      },
+      "parent": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "1a8224af0a2727dc16cc0e3c4068139abf2c74bd7e22310c1e90ab4099cc334d"
+      },
+      "fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "a5d833764fae4624df1219be2e23978958b014bcaf69171fc388a21f849ae83b"
+      }
+    },
+    "bad_primary_good_secondary": {
+      "pre_quote_fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "e0c77ca68ffb19ac508be58a9802b398db27f1b7952aa21371e35b5e228f5860"
+      },
+      "parent": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "d001512a9fe0a13a6ad5245d13550ff881bb691595760eef3358d084b574a424"
+      },
+      "fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "245e8fcf95fcb79f024401042957fe00c7d528c4078a016b2619a5608fedcbed"
+      }
+    },
+    "valid_cached_donor": {
+      "pre_quote_fix": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "dfecfa3cd19ab42f447c669c8788ad1bd548450a820d199efc8eae8f7ea47091"
+      },
+      "parent": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "e36a27775273a2a8fa072674600a401868edd016f55d9c9cf0900dd17bcc530b"
+      },
+      "fix": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "2fff56d13f174c3c0d8574a794beca59f985376802771cf56c400fae027f0962"
+      }
+    },
+    "bound_receipt_valid": {
+      "pre_quote_fix": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "be4ce0dc2c7171107be64a73dc4cafd2f30a0ff8df0f91a0aab81ae0e6ce0f1f"
+      },
+      "parent": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "c57a006a19b85845688e2b3d5f02063757c29dabd71d6ad0b875bf9a21a1bde5"
+      },
+      "fix": {
+        "upset": "high",
+        "drift": -0.18106019022144249,
+        "hedge_third": "1-2",
+        "record_sha256": "847d9d92c839d90fef518b9b60cb9b92d5c17ffbddad0b064b2e793e11fe4183"
+      }
+    },
+    "bound_receipt_wrong_sha": {
+      "pre_quote_fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "5d35a514bb8846a7f422c0f7d9b084d52d62291cd30c0ef761b9c91fe8eef5a9"
+      },
+      "parent": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "e639d656c974902ddf686d0c8b2732dd207c3fa4d5e14c12039748c4c34fefe2"
+      },
+      "fix": {
+        "upset": "none",
+        "drift": null,
+        "hedge_third": "2-1",
+        "record_sha256": "21842668bb787d0d36e6e8388233e63aa352fe72eb3bd69dee4979bae4fc513f"
+      }
+    }
+  }
+}

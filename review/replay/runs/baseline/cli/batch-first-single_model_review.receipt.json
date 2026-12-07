@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python",
+    "-B",
+    "-m",
+    "runtime.single_model_review",
+    "--mode",
+    "batch",
+    "--revision-policy",
+    "first",
+    "--freeze-root",
+    "/workspace/pr151-aux-20261207/original-replay/run-5e90eab/inputs/snapshot/forecasts/issued-analyses",
+    "--track",
+    "sharp-consensus-kernel",
+    "--results",
+    "/workspace/pr151-aux-20261207/original-replay/run-5e90eab/inputs/results-for-review.json",
+    "--out",
+    "/workspace/pr151-aux-20261207/original-replay/scratch/pr151-offline-replay-ft2wk83w/review-baseline/batch-first-single_model_review.json",
+    "--markdown-out",
+    "/workspace/pr151-aux-20261207/original-replay/run-5e90eab/runs/baseline/cli/batch-first-single_model_review.md"
+  ],
+  "environment": {
+    "OMP_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "PYTHONPATH": "runtime"
+  },
+  "exit_code": 0,
+  "json_sha256": "06bf023f01f08bed4ea7b8ef98ffce819f276b6193937aa537a2ba52283ccaeb",
+  "markdown_sha256": "3dc7a09170082638c6bb40ce87b68f573975eff0fe004a7e38df0f5ef76506be",
+  "working_directory": "/workspace/pr151-aux-20261207/original-replay/scratch/pr151-offline-replay-ft2wk83w/source-baseline"
+}

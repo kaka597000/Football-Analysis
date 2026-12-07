@@ -1,0 +1,98 @@
+{
+  "bridge_path_checks": 144,
+  "commits": {
+    "candidate": "5e90eab3c111eec22dab4a6deeb2143eb5e30bf5",
+    "parent": "a643f36456105d2dcc616b89f0b53f4637568424",
+    "pre_quote_fix": "bdc802854b717eb0f07d732a08a4343c096f5084"
+  },
+  "counts": {
+    "candidate": {
+      "directory": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_1x2_row_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      }
+    },
+    "parent": {
+      "directory": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_1x2_row_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      }
+    },
+    "pre_quote_fix": {
+      "directory": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_1x2_row_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      }
+    }
+  },
+  "donor_cases": {
+    "cases_per_revision": 28,
+    "counts": {
+      "candidate": {
+        "invalid_blocked_at_bridge": 2,
+        "invalid_blocked_at_timed_quote_proof": 12,
+        "invalid_donors_accepted": 0,
+        "valid_hedges": 14
+      },
+      "parent": {
+        "invalid_blocked_at_bridge": 2,
+        "invalid_blocked_at_timed_quote_proof": 12,
+        "invalid_donors_accepted": 0,
+        "valid_hedges": 14
+      },
+      "pre_quote_fix": {
+        "invalid_blocked_at_bridge": 2,
+        "invalid_blocked_at_timed_quote_proof": 0,
+        "invalid_donors_accepted": 12,
+        "valid_hedges": 14
+      }
+    },
+    "protected_outputs_and_input_bytes_equal": true,
+    "reports_sha256": {
+      "candidate": "6439bfdd986f9f6a5396efdc993be5c2530d4cdb7c0e220b53c576119ebc30a4",
+      "parent": "6439bfdd986f9f6a5396efdc993be5c2530d4cdb7c0e220b53c576119ebc30a4",
+      "pre_quote_fix": "bccb9c5036b647db45261fb710e0bcd2730adf87bed4a710a9a4b56082b34739"
+    },
+    "total_cases": 84
+  },
+  "fixture_helper_sha256": "8bfe69383db50224f8b22a126a86d0746436105eac6f85dc69c459d6666f61cc",
+  "fixture_kind": "synthetic_bridge_protocol_cases",
+  "paths_per_case": [
+    "directory",
+    "json_reuse",
+    "json_1x2_row_reuse"
+  ],
+  "projected_reports_byte_identical": true,
+  "protected_core_and_high_scoring_equal": true,
+  "reports_sha256": {
+    "candidate": "6e7231fb9c9c146eb18da1b61746a1ff4cce50f67067f6d0cd18bbb46b9782ed",
+    "parent": "6e7231fb9c9c146eb18da1b61746a1ff4cce50f67067f6d0cd18bbb46b9782ed",
+    "pre_quote_fix": "6e7231fb9c9c146eb18da1b61746a1ff4cce50f67067f6d0cd18bbb46b9782ed"
+  },
+  "status": "PASS",
+  "total_cases_per_revision": 16
+}
