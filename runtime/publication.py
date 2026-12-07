@@ -145,7 +145,7 @@ def publish(output, fixture, *, out, freeze_root, stage='prematch',
                 raise ValueError('publication request checksum mismatch')
             verify_receipt(state)
             fixture, output = state['fixture'], state['output']
-            freeze_root, stage = state['freeze_root'], state['stage']
+            stage = state['stage']
             track = state.get('track', DEFAULT_TRACK)
         else:
             if out.exists() or journal.exists():
@@ -168,8 +168,16 @@ def publish(output, fixture, *, out, freeze_root, stage='prematch',
         validate_identity(output, fixture)
         receipt = save(
             output, fixture, stage=stage, track=track,
-            root=freeze_root, idempotency_key=state['id'],
+            root=state['freeze_root'], idempotency_key=state['id'],
         )
+        previous = state.get('receipt')
+        if previous is not None:
+            # save() has rechecked the hash chain. Keep the originally delivered
+            # path spelling and field order, including receipts from older versions.
+            if (Path(previous['path']).resolve() != Path(receipt['path']).resolve()
+                    or any(previous[key] != receipt[key] for key in ('freeze_id', 'sha256', 'recorded_at', 'evaluation_slot'))):
+                raise ValueError('publication freeze receipt mismatch')
+            receipt = previous
         state['status'] = 'FROZEN'
         state['receipt'] = receipt
         atomic_json(journal, state)
