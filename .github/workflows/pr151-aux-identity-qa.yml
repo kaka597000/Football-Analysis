@@ -1,0 +1,50 @@
+name: PR 151 Auxiliary Identity QA
+
+on:
+  push:
+    branches: [qa/pr151-aux-identity-20261207]
+    paths:
+      - '.github/workflows/pr151-aux-identity-qa.yml'
+      - 'qa/pr151/**'
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - name: Check out QA scripts and pinned data
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          path: evidence
+          persist-credentials: false
+
+      - name: Read the pinned product commit
+        id: pins
+        run: python3 -B evidence/qa/pr151/run_qa.py pin >> "$GITHUB_OUTPUT"
+
+      - name: Check out the exact product commit independently
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ steps.pins.outputs.product_sha }}
+          fetch-depth: 0
+          path: product
+          persist-credentials: false
+
+      - name: Verify and assemble offline evidence
+        id: verify
+        run: >-
+          python3 -B evidence/qa/pr151/run_qa.py assemble --product-checkout product
+          --out "$RUNNER_TEMP/pr151-aux-identity-offline" --github-summary "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload offline evidence and raw logs
+        if: ${{ always() && steps.verify.outcome != 'skipped' }}
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
+        with:
+          name: pr151-aux-identity-${{ steps.pins.outputs.product_sha }}-offline-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pr151-aux-identity-offline/
+          if-no-files-found: error
+          retention-days: 90
+          compression-level: 6
