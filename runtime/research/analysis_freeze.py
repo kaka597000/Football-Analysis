@@ -78,17 +78,21 @@ def save(payload, fixture, *, stage, track, root=DEFAULT_ROOT, idempotency_key=N
             from score_distribution_audit import audit_issued
     selection_audit = audit_issued(payload, fixture, stage=stage, track=track,
                                    verify_record=verify)
-    scope = {'match_id': fixture['match_id'], 'stage': stage, 'track': track}
+    selection_batch = stage == 'prematch' and track == 'top3-selection'
+    scope_id = selection_audit['batch_id'] if selection_batch else fixture['match_id']
+    scope = {'match_id': scope_id, 'stage': stage, 'track': track}
     folder = Path(root) / digest(scope)
     folder.mkdir(parents=True, exist_ok=True)
     with exclusive_lock(folder / '.lock'):
         records = sorted(folder.glob('[0-9]*.json'))
         previous_hash = None
-        for path in records:
+        for ordinal, path in enumerate(records):
             previous = verify(json.loads(path.read_text(encoding='utf-8')))
             if previous['previous_sha256'] != previous_hash:
                 raise ValueError('freeze chain mismatch')
             previous_hash = previous['record_sha256']
+            if selection_batch and ordinal == 0:
+                kickoff = min(kickoff, aware(previous['fixture']['kickoff_at']))
         if idempotency_key is not None:
             for path in records:
                 prior = verify(json.loads(path.read_text(encoding='utf-8')))

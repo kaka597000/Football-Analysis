@@ -11,8 +11,10 @@ from pathlib import Path
 import numpy as np
 try:
     from .team_goal_analysis import summarize_prediction
+    from .selected_three_ledger import ordered_selections, prematch_window, reference_identity, selection_batch_id
 except ImportError:
     from team_goal_analysis import summarize_prediction
+    from selected_three_ledger import ordered_selections, prematch_window, reference_identity, selection_batch_id
 
 VERSION = 'WCPP-SCORE-DISTRIBUTION-AUDIT-0.3'
 DECISION_POLICY = 'WCPP-COMPREHENSIVE-REPAIR-1'
@@ -605,6 +607,45 @@ def _same_fixture(left, right, *, require_identity=False):
             raise ValueError('paired reference fixture identity mismatch: '+key)
 
 
+def validate_top3_reference_window(resolved, batch_kickoff):
+    target = resolved['target_rec']
+    _, target_kickoff = prematch_window(target)
+    if target['fixture'].get('match_id') != target['match_id']:
+        raise ValueError('TOP3 reference fixture identity mismatch')
+    if batch_kickoff > target_kickoff:
+        raise ValueError('batch kickoff must not follow selected match kickoff')
+    model = resolved['model_rec']
+    if model is not None and model is not target:
+        prematch_window(model)
+        if model['fixture'].get('match_id') != model['match_id']:
+            raise ValueError('TOP3 model fixture identity mismatch')
+        _same_fixture(target['fixture'], model['fixture'])
+
+
+def validate_top3_recommendation_reference(item, resolved, *, require_comprehensive_fields=False):
+    """Confirm that the selection carries the recommendation of its exact cited freeze."""
+    record = resolved['target_rec']
+    payload = record['payload']
+    if resolved['mode'] == 'single_model':
+        fwt = payload.get('full_win_total') or {}
+        fields = {'primary': payload.get('primary'), 'wdl': payload.get('wdl'),
+                  'total_line': fwt.get('line'), 'total_direction': fwt.get('strict_full_win_direction')}
+        label = 'single-model'
+    else:
+        fields = {key: payload.get(key) for key in ('primary', 'wdl', 'total_line', 'total_direction')}
+        label = 'comprehensive'
+    for key, value in fields.items():
+        if (key in item or (label == 'comprehensive' and require_comprehensive_fields)) and item.get(key) != value:
+            raise ValueError(f'TOP3 recommendation differs from referenced {label} freeze: {key}')
+    displayed = item.get('displayed_output')
+    if isinstance(displayed, dict) and 'primary' in displayed:
+        frozen_primary = resolve_authoritative_primary(payload)
+        display_primary = None if _is_top3_abstain(displayed['primary']) else canonical_score(
+            displayed['primary'], context='TOP3 displayed primary')
+        if frozen_primary != display_primary:
+            raise ValueError(f'TOP3 recommendation differs from referenced {label} freeze: primary')
+
+
 def _research_pair(payload, fixture, cutoff, verify_record):
     """Read an explicit existing candidate schema without promoting its roles."""
     record = _reference(payload.get('candidate_reference'),
@@ -682,19 +723,23 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
                             match_id=fixture['match_id'], cutoff=cutoff, verify_record=verify_record)
         _same_fixture(record['fixture'], fixture)
         return comprehensive_audit(payload, record['payload'])
+    batch_id = selection_batch_id(payload, fixture)
+    kickoff = _aware(fixture['kickoff_at'])
     items = payload.get('top3')
     if not isinstance(items, list) or len(items) > 3:
         raise ValueError('TOP3 requires a list of at most three issued selections')
-    seen = set()
+    slots = []
     ref_modes = set()
-    for rank, item in enumerate(items, 1):
-        if not isinstance(item, dict) or not isinstance(item.get('match_id'), str) or not item['match_id'].strip():
+    for rank, (item, issue) in enumerate(ordered_selections(items), 1):
+        if issue == 'TOP3_MATCH_ID_MISSING':
             raise ValueError('TOP3 selection requires an explicit match identity')
+        if issue is not None:
+            raise ValueError('TOP3 ranks must be consecutive with unique matches')
+        if item is None:
+            slots.append({'rank': rank, 'match_id': None, 'reference': None})
+            continue
         validate_displayed_top3(item)
         match_id = item['match_id']
-        if item.get('rank') != rank or match_id in seen:
-            raise ValueError('TOP3 ranks must be consecutive with unique matches')
-        seen.add(match_id)
         resolved = resolve_top3_item_references(
             item,
             verify_record=verify_record,
@@ -702,6 +747,9 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
             cutoff=cutoff,
             require_single_model_inner=False,
         )
+        validate_top3_reference_window(resolved, kickoff)
+        validate_top3_recommendation_reference(item, resolved, require_comprehensive_fields=True)
+        slots.append({'rank': rank, 'match_id': match_id, 'reference': reference_identity(resolved['target_rec'])})
         model_payload = (resolved['model_rec'] or {}).get('payload') or {}
         comp_payload = resolved['comp_rec']['payload'] if resolved['comp_rec'] is not None else None
         resolve_selection_score_picks(item, model_payload, comprehensive_payload=comp_payload)
@@ -712,18 +760,6 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
             rec_payload = record['payload']
             if rec_payload.get('status') != 'AVAILABLE':
                 raise ValueError('TOP3 requires AVAILABLE single-model freeze output')
-            fwt = rec_payload.get('full_win_total') or {}
-            expected_fields = {
-                'primary': rec_payload.get('primary'),
-                'wdl': rec_payload.get('wdl'),
-                'total_line': fwt.get('line'),
-                'total_direction': fwt.get('strict_full_win_direction'),
-            }
-            for key, expected_val in expected_fields.items():
-                if key in item and item.get(key) != expected_val:
-                    raise ValueError('TOP3 recommendation differs from referenced single-model freeze: ' + key)
-            if _aware(fixture['kickoff_at']) > _aware(record['fixture']['kickoff_at']):
-                raise ValueError('batch kickoff must not follow selected match kickoff')
             ref_modes.add('single_model')
             continue
         record = resolved['comp_rec']
@@ -731,13 +767,9 @@ def audit_issued(payload, fixture, *, stage, track, verify_record):
             raise ValueError('TOP3 requires resolved score/zero-goal/total comparisons; freeze the full analysis first')
         if record['selection_audit'].get('selection_scope', 'active_reference') != scope:
             raise ValueError('TOP3 scope must match referenced comprehensive analysis')
-        for key in ('primary', 'wdl', 'total_line', 'total_direction'):
-            if item.get(key) != record['payload'].get(key):
-                raise ValueError('TOP3 recommendation differs from referenced comprehensive freeze: '+key)
-        if _aware(fixture['kickoff_at']) > _aware(record['fixture']['kickoff_at']):
-            raise ValueError('batch kickoff must not follow selected match kickoff')
         ref_modes.add('comprehensive')
     result = {'version': VERSION, 'status': 'COMPARISONS_DOCUMENTED', 'n': len(items),
+              'batch_id': batch_id, 'slots': slots,
               'completeness_is_not_accuracy_evidence': True, 'numeric_output_modified': False}
     if ref_modes == {'single_model'}:
         result.update(reference_track=SINGLE_MODEL_TRACK, model_mode='single_model')

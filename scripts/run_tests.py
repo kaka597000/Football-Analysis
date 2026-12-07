@@ -17,6 +17,12 @@ PORTABLE_MODULES = [
     'test_publication_recovery',
     'test_refactor_contracts',
     'test_review_contracts',
+    'test_dual_review_ledgers',
+    'research.test_review_evidence_dimensions',
+    'research.test_published_freeze_reference',
+    'research.test_first_display_evidence',
+    'research.test_review_market_diagnostics',
+    'research.test_selected_three_ledger',
     'test_single_model_review',
 ]
 

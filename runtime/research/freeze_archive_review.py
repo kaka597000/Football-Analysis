@@ -25,6 +25,7 @@ import subprocess
 import sys
 import tempfile
 import urllib.request
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 try:
@@ -44,6 +45,10 @@ try:
         resolve_top3_item_references,
         validate_displayed_top3,
     )
+    from runtime.research.first_display_evidence import load_display_receipts, resolve_first_display
+    from runtime.research.published_freeze_reference import published_model_reference
+    from runtime.research.review_evidence_dimensions import qualification_dimensions
+    from runtime.research.review_market_diagnostics import market_diagnostics_markdown, review_market_diagnostics
     from runtime.storage_lock import exclusive_lock
 except ModuleNotFoundError:
     from quote_contract import (
@@ -62,6 +67,10 @@ except ModuleNotFoundError:
         resolve_top3_item_references,
         validate_displayed_top3,
     )
+    from research.first_display_evidence import load_display_receipts, resolve_first_display
+    from research.published_freeze_reference import published_model_reference
+    from research.review_evidence_dimensions import qualification_dimensions
+    from research.review_market_diagnostics import market_diagnostics_markdown, review_market_diagnostics
     from storage_lock import exclusive_lock
 
 
@@ -1551,6 +1560,317 @@ def _batch_manifest_vetoes(freeze_root):
     return all_records, vetoed
 
 
+def _model_quote_reference(quote):
+    if not isinstance(quote, dict):
+        return {}
+    fields = ('line', 'source_sha256', 'bookmaker', 'verified', 'match_id', 'quoted_at')
+    reference = {key: quote[key] for key in fields if key in quote}
+    try:
+        source = urlsplit(quote.get('source_url') or '')
+        if source.scheme in ('http', 'https') and source.hostname:
+            reference['source_url'] = f'{source.scheme}://{source.hostname}'
+    except (TypeError, ValueError):
+        pass
+    return reference
+
+
+def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=None,
+                  verified_chain=False, display_dimension=None, picks_payload=None):
+    """Score a single set of picks using the original fixture and its certified result."""
+    _guard_legacy_dual_model(rec, track=track)
+    fixture = rec.get('fixture') or {}
+    payload = rec.get('payload') or {}
+    picks = payload if picks_payload is None else picks_payload
+    mid = rec['match_id']
+    display_contract_error = rec.get('display_contract_error')
+    score_picks = {'primary': None, 'top3': [], 'consensus_top3': []}
+    try:
+        if display_contract_error is None:
+            validate_displayed_top3(picks)
+            score_picks = resolve_authoritative_score_picks(picks)
+    except ValueError as exc:
+        display_contract_error = str(exc)
+    if display_contract_error is not None:
+        try:
+            score_picks['primary'] = resolve_authoritative_primary(picks)
+        except ValueError:
+            pass
+    cert_res = None
+    if isinstance(results_by_match_id, CertifiedResultMap):
+        cert_res = results_by_match_id.certify_for_fixture(mid, fixture)
+    elif isinstance(results_by_match_id, dict) and mid in results_by_match_id:
+        raw_res = results_by_match_id[mid]
+        if isinstance(raw_res, dict):
+            raw_res = {'match_id': mid, **raw_res}
+        cert_res = certify_result(raw_res, expected_fixture=fixture)
+    if cert_res is not None:
+        res = cert_res if cert_res.get('settleable') else None
+        result_status = cert_res['certification_status']
+        result_reasons = list(cert_res.get('reasons') or [])
+        reg90_evidence = cert_res.get('regulation_90_evidence')
+    else:
+        res = None
+        result_status = 'UNSETTLED'
+        result_reasons = ['RESULT_NOT_PROVIDED']
+        reg90_evidence = None
+    status = payload.get('status', 'UNKNOWN')
+    formal_ok, formal_reasons = _evaluate_formal_kpi_eligibility(
+        rec,
+        batch_formal_kpi_eligible=batch_formal_kpi_eligible,
+    )
+    kpi_bucket = (
+        'invalid_display_contract' if display_contract_error is not None and status != 'AVAILABLE'
+        else ('abstain' if status != 'AVAILABLE'
+              else ('formal_kpi' if formal_ok else 'informal_research'))
+    )
+
+    in_primary = payload.get('in_primary_scope')
+    if in_primary is True:
+        primary_scope_bucket = 'primary_scope'
+    elif in_primary is False:
+        primary_scope_bucket = 'open_scope_other'
+    else:
+        primary_scope_bucket = 'unknown'
+
+    cal_domain = payload.get('calibration_domain') or 'unknown'
+    tier = payload.get('market_quality_tier') or 'unknown'
+    comp = payload.get('competition') or fixture.get('competition') or 'unknown'
+
+    alerts = payload.get('match_alerts') or {}
+    hs_alert = alerts.get('high_scoring_alert') or {}
+    up_alert = alerts.get('upset_alert') or {}
+    hs_level = hs_alert.get('level') if hs_alert.get('status') == 'AVAILABLE' else 'unavailable'
+    up_level = up_alert.get('level') if up_alert.get('status') in ('AVAILABLE', 'NO_CLEAR_FAVORITE') else 'unavailable'
+
+    primary = score_picks['primary']
+    top3 = score_picks['top3']
+    cons_top3 = score_picks['consensus_top3']
+
+    raw_wdl = picks.get('wdl')
+    pred_wdl = (
+        None if _is_abstain_value(raw_wdl)
+        else _WDL_MAP.get(str(raw_wdl).strip().casefold(), _WDL_MAP.get(str(raw_wdl).strip()))
+    )
+
+    wdl_probs = picks.get('wdl_probabilities') or {}
+    fwt = picks.get('full_win_total') or {}
+    raw_line = fwt.get('line')
+    total_line = None if _is_abstain_value(raw_line) else raw_line
+    raw_total_dir = fwt.get('strict_full_win_direction')
+    total_dir = (
+        None if _is_abstain_value(raw_total_dir)
+        else _TOTAL_DIR_MAP.get(str(raw_total_dir).strip().casefold(), _TOTAL_DIR_MAP.get(str(raw_total_dir).strip()))
+    )
+    fav_side = _extract_favorite_side(payload)
+
+    original = (payload.get('model_output') or {}) if track == 'top3-selection' else _frozen_model(payload)
+    model_input = original.get('input') or payload.get('input') or {}
+    raw_quote = model_input.get('total_quote') or fixture.get('total_quote') or {}
+    original_total = original.get('full_win_total') or {}
+    row = {
+        'match_id': mid,
+        'freeze_id': rec.get('freeze_id'),
+        'recorded_at': rec.get('recorded_at'),
+        'record_sha256': rec.get('record_sha256'),
+        'revision': rec.get('revision'),
+        'qualification': qualification_dimensions(
+            rec, formal_ok=formal_ok, formal_reasons=formal_reasons,
+            certified_result=cert_res, verified_chain=verified_chain, display=display_dimension,
+        ),
+        'primary_probability': original.get('primary_probability') if primary and primary == original.get('primary') else None,
+        'model_total_quote': _model_quote_reference(raw_quote),
+        'model_full_win_total': {k: original_total[k] for k in ('line', 'strict_full_win_direction', 'legacy_net_direction', 'quarter_line_asymmetry_flip') if k in original_total},
+        'kickoff_at': fixture.get('kickoff_at'),
+        'competition': comp,
+        'home': fixture.get('home'),
+        'away': fixture.get('away'),
+        'status': status,
+        'formal_kpi_eligible': formal_ok,
+        'formal_kpi_ineligible_reasons': formal_reasons,
+        'display_contract_error': display_contract_error,
+        'kpi_bucket': kpi_bucket,
+        'in_primary_scope': in_primary,
+        'primary_scope_bucket': primary_scope_bucket,
+        'calibration_domain': cal_domain,
+        'market_quality_tier': tier,
+        'h2h_overround': payload.get('h2h_overround'),
+        'sharp_book_count': payload.get('sharp_book_count'),
+        'high_scoring_alert_level': hs_level,
+        'high_scoring_signals': list(hs_alert.get('triggered_signals') or []),
+        'upset_alert_level': up_level,
+        'upset_signals': list(up_alert.get('triggered_signals') or []),
+        'favorite_side': fav_side,
+        'predicted_primary': primary,
+        'underlying_model_primary': payload.get('underlying_model_primary', original.get('primary')),
+        'predicted_top3': top3,
+        'predicted_consensus_top3': cons_top3,
+        'predicted_wdl': pred_wdl,
+        'predicted_total_line': total_line,
+        'predicted_total_direction': total_dir,
+        'settled': False,
+        'result_status': result_status,
+        'result_reasons': result_reasons,
+        'regulation_90_evidence': reg90_evidence,
+        'actual_score': None,
+        'actual_wdl': None,
+        'actual_total_goals': None,
+        'actual_margin': None,
+        'actual_total_ge_4': None,
+        'actual_total_ge_5': None,
+        'actual_margin_ge_3': None,
+        'actual_favorite_upset': None,
+        'exact_primary_hit': None,
+        'top3_hit': None,
+        'consensus_top3_hit': None,
+        'wdl_hit': None,
+        'wdl_brier': None,
+        'wdl_log_loss': None,
+        'asian_total_outcome': None,
+    }
+
+    if res is not None:
+        row['settled'] = True
+        row['actual_score'] = res['score']
+        row['actual_wdl'] = res['wdl']
+        row['actual_total_goals'] = res['total_goals']
+        row['actual_margin'] = res['margin']
+        row['actual_total_ge_4'] = res['total_goals'] >= 4
+        row['actual_total_ge_5'] = res['total_goals'] >= 5
+        row['actual_margin_ge_3'] = res['margin'] >= 3
+        if fav_side in ('home', 'away'):
+            row['actual_favorite_upset'] = res['wdl'] != fav_side
+        if status == 'AVAILABLE':
+            row['exact_primary_hit'] = (primary == res['score']) if (isinstance(primary, str) and '-' in primary) else None
+            row['top3_hit'] = (res['score'] in top3) if top3 else None
+            row['consensus_top3_hit'] = (res['score'] in cons_top3) if cons_top3 else None
+            row['wdl_hit'] = (pred_wdl == res['wdl']) if pred_wdl in ('home', 'draw', 'away') else None
+            if isinstance(wdl_probs, dict) and {'home', 'draw', 'away'}.issubset(wdl_probs):
+                p_true = max(float(wdl_probs[res['wdl']]), EPS)
+                row['wdl_log_loss'] = round(-math.log(p_true), 6)
+                brier = sum(
+                    (float(wdl_probs[s]) - (1.0 if s == res['wdl'] else 0.0)) ** 2
+                    for s in ('home', 'draw', 'away')
+                )
+                row['wdl_brier'] = round(brier, 6)
+            if total_line is not None and total_dir in ('over', 'under'):
+                row['asian_total_outcome'] = settle_asian_total(res['total_goals'], total_line, total_dir)
+    return row
+
+
+def _delivery_for_version(record, displays):
+    receipt = displays.get(record['match_id'])
+    if not receipt:
+        return None
+    dimension = receipt['dimension']
+    if dimension['status'] == 'PASS' and receipt['record_sha256'] != record.get('record_sha256'):
+        return {'status': 'FAIL', 'reasons': ['FIRST_DISPLAY_REFERENCES_ANOTHER_REVISION'],
+                'evidence': dimension['evidence']}
+    return dimension
+
+
+def _frozen_model(payload):
+    # The issuance service stores the kernel output inside its envelope. Old freezes are flat.
+    model = payload.get('model')
+    return model if isinstance(model, dict) and 'primary' in model else payload
+
+
+def _model_picks_payload(record):
+    model = _frozen_model(record.get('payload') or {})
+    return {key: model[key] for key in ('primary', 'top3', 'decoupled_top3', 'consensus_top3',
+                                        'wdl', 'wdl_probabilities', 'full_win_total') if key in model}
+
+
+def _published_picks(receipt):
+    picks = (receipt.get('picks') or {}) if receipt and receipt['dimension']['status'] == 'PASS' else {}
+    return {
+        'primary': picks.get('primary'), 'top3': picks.get('top3') or [], 'wdl': picks.get('wdl'),
+        'full_win_total': {'line': picks.get('total_line'), 'strict_full_win_direction': picks.get('total_direction')},
+    }
+
+
+def _publication_row(target, registered, receipt, archive, review):
+    display = receipt['dimension'] if receipt else None
+    picks = _published_picks(receipt)
+    if target is None:
+        row = review(registered, display_dimension=display, picks_payload=picks)
+        # The fixture contributes to the full batch and to result coverage even without a delivery.
+        row.update(status='UNKNOWN', model_total_quote={}, model_full_win_total={})
+        for field in ('freeze_id', 'revision', 'record_sha256', 'recorded_at', 'underlying_model_primary'):
+            row[field] = None
+        for key in ('Q', 'F'):
+            row['qualification'][key] = {'status': 'UNKNOWN', 'reasons': ['NO_BOUND_PUBLISHED_FREEZE'], 'evidence': []}
+        return row
+
+    model, reasons = published_model_reference(target, archive)
+    if model is None:
+        row = review(target, display_dimension=display, picks_payload=picks)
+        status = 'UNKNOWN' if all(code.endswith('_MISSING') for code in reasons) else 'FAIL'
+        row['qualification']['Q'] = {'status': status, 'reasons': reasons,
+                                     'evidence': row['qualification']['F']['evidence']}
+        return row
+
+    row = review(model, display_dimension=display, picks_payload=picks, publication_target=target)
+    if target['record_sha256'] != model['record_sha256']:
+        row['model_freeze_id'] = model['freeze_id']
+        row['model_record_sha256'] = model['record_sha256']
+        # Both the quote-bearing model and the exact published version must have a verified chain.
+        bound_f = qualification_dimensions(target, formal_ok=False, formal_reasons=[], certified_result=None,
+                                           verified_chain=True, display=None)['F']
+        model_f = row['qualification']['F']
+        combined = bound_f if bound_f['status'] != 'PASS' else model_f
+        row['qualification']['F'] = {**combined, 'evidence': model_f['evidence'] + bound_f['evidence']}
+        for field in ('freeze_id', 'revision', 'record_sha256', 'recorded_at'):
+            row[field] = target[field]
+    line = row['predicted_total_line']
+    if line is not None and line != row['model_total_quote'].get('line'):
+        row['asian_total_outcome'] = None
+        row['total_exclusion_reason'] = 'PUBLISHED_TOTAL_LINE_NOT_IN_BOUND_QUOTE'
+    return row
+
+
+def _formal_review(models, displays, review, archive):
+    """Choose both revisions from prematch evidence; a result can only settle those choices."""
+    grouped = {}
+    for record in models:
+        grouped.setdefault(record['match_id'], []).append(record)
+    scopes = {'model': {'criteria': ['Q', 'F', 'R'], 'matches': []},
+              'publication': {'criteria': ['Q', 'F', 'D', 'R'], 'matches': []}}
+    for mid, revisions in sorted(grouped.items()):
+        revisions.sort(key=lambda r: r.get('revision', 0))
+        first_row = None
+        for record in revisions:
+            row = review(record, display_dimension=_delivery_for_version(record, displays),
+                         picks_payload=_model_picks_payload(record))
+            if first_row is None:
+                first_row = row
+            if all(row['qualification'][key]['status'] == 'PASS' for key in ('Q', 'F')):
+                first_row = row
+                break
+        scopes['model']['matches'].append(first_row)
+
+        receipt = displays.get(mid)
+        bound_sha = receipt.get('record_sha256') if receipt else None
+        target = archive.get(bound_sha)
+        published = _publication_row(target, revisions[0], receipt, archive, review)
+        scopes['publication']['matches'].append(published)
+
+    for scope in scopes.values():
+        rows = scope['matches']
+        for row in rows:
+            dims = row['qualification']
+            missing = [k for k in scope['criteria'] if dims[k]['status'] != 'PASS']
+            row['formal_kpi_eligible'] = not missing
+            row['formal_kpi_ineligible_reasons'] = [code for k in missing for code in dims[k]['reasons']]
+            row['kpi_bucket'] = 'formal_kpi' if not missing else 'outside_formal_kpi'
+        scope['overall'] = _summarize_rows(rows)
+        scope['dimension_counts'] = {
+            key: {status: sum(row['qualification'][key]['status'] == status for row in rows)
+                  for status in ('PASS', 'FAIL', 'PENDING', 'UNKNOWN')}
+            for key in ('Q', 'F', 'D', 'R')
+        }
+    return scopes
+
+
 def evaluate_records(
     selected_records,
     results_by_match_id,
@@ -1561,186 +1881,66 @@ def evaluate_records(
     revision_policy='first',
     revoked_match_ids=(),
     batch_formal_kpi_eligible=None,
+    display_receipts=None,
 ):
-    """Evaluate selected verified single-model records against 90-minute results."""
+    """Score supplied records. Archive-based qualification requires their original verified chain."""
+    selected = list(selected_records)
+    archive = None
+    if freeze_root is not None and track != 'top3-selection':
+        wanted = {r['match_id'] for r in selected}
+        archive = [item['record'] for item in iter_freeze_records(freeze_root, stage=stage)
+                   if item['record']['match_id'] in wanted]
+    return _evaluate_review(selected, results_by_match_id, freeze_root=freeze_root, stage=stage, track=track,
+                            revision_policy=revision_policy, revoked_match_ids=revoked_match_ids,
+                            batch_formal_kpi_eligible=batch_formal_kpi_eligible,
+                            display_receipts=display_receipts, archive_records=archive)
+
+
+def _evaluate_review(
+    selected_records,
+    results_by_match_id,
+    *,
+    freeze_root=None,
+    stage='prematch',
+    track=DEFAULT_SINGLE_MODEL_TRACK,
+    revision_policy='first',
+    revoked_match_ids=(),
+    batch_formal_kpi_eligible=None,
+    display_receipts=None,
+    archive_records=None,
+):
+    """Keep the requested revision view and independently account for the two formal tracks."""
+    selected_records = list(selected_records)
+    archive = archive_records if archive_records is not None else []
+    verified = {r['record_sha256']: r for r in archive}
     veto_all, vetoed_ids = _batch_manifest_vetoes(freeze_root if track != 'top3-selection' else None)
-    certified_map = isinstance(results_by_match_id, CertifiedResultMap)
-    rows = []
-    quarantined_records = []
-    for rec in selected_records:
-        _guard_legacy_dual_model(rec, track=track)
-        fixture = rec.get('fixture') or {}
-        payload = rec.get('payload') or {}
-        mid = rec['match_id']
-        display_contract_error = rec.get('display_contract_error')
-        score_picks = {'primary': None, 'top3': [], 'consensus_top3': []}
-        try:
-            if display_contract_error is None:
-                validate_displayed_top3(payload)
-                score_picks = resolve_authoritative_score_picks(payload)
-        except ValueError as exc:
-            display_contract_error = str(exc)
-        if display_contract_error is not None:
-            try:
-                score_picks['primary'] = resolve_authoritative_primary(payload)
-            except ValueError:
-                pass
-        cert_res = None
-        if certified_map:
-            cert_res = results_by_match_id.certify_for_fixture(mid, fixture)
-        elif isinstance(results_by_match_id, dict) and mid in results_by_match_id:
-            raw_res = results_by_match_id[mid]
-            if isinstance(raw_res, dict):
-                raw_res = {'match_id': mid, **raw_res}
-            cert_res = certify_result(raw_res, expected_fixture=fixture)
-        if cert_res is not None:
-            res = cert_res if cert_res.get('settleable') else None
-            result_status = cert_res['certification_status']
-            result_reasons = list(cert_res.get('reasons') or [])
-            reg90_evidence = cert_res.get('regulation_90_evidence')
-        else:
-            res = None
-            result_status = 'UNSETTLED'
-            result_reasons = ['RESULT_NOT_PROVIDED']
-            reg90_evidence = None
-        status = payload.get('status', 'UNKNOWN')
-        vetoed = veto_all or mid in vetoed_ids or rec.get('freeze_id') in vetoed_ids
-        formal_ok, formal_reasons = _evaluate_formal_kpi_eligibility(
-            rec,
+
+    def review(rec, *, display_dimension=None, picks_payload=None, publication_target=None):
+        vetoed = veto_all or rec['match_id'] in vetoed_ids or rec.get('freeze_id') in vetoed_ids
+        if publication_target is not None and publication_target is not rec:
+            target = publication_target
+            vetoed = vetoed or target.get('freeze_id') in vetoed_ids or any(
+                'formal_kpi_eligible' in obj and obj['formal_kpi_eligible'] is not True
+                for obj in (target, target.get('payload') or {}, target.get('selection_audit') or {})
+            )
+        return _score_record(
+            rec, results_by_match_id, track=track, picks_payload=picks_payload,
+            verified_chain=bool(verified) and verified.get(rec.get('record_sha256')) == rec,
+            display_dimension=display_dimension,
             batch_formal_kpi_eligible=False if vetoed else batch_formal_kpi_eligible,
         )
-        if display_contract_error is not None:
-            quarantined_records.append({
-                'match_id': mid,
-                'freeze_id': rec.get('freeze_id'),
-                'error': display_contract_error,
-                'scope': 'scores' if status == 'AVAILABLE' else 'selection',
-            })
-        kpi_bucket = (
-            'invalid_display_contract' if display_contract_error is not None and status != 'AVAILABLE'
-            else ('abstain' if status != 'AVAILABLE'
-                  else ('formal_kpi' if formal_ok else 'informal_research'))
-        )
 
-        in_primary = payload.get('in_primary_scope')
-        if in_primary is True:
-            primary_scope_bucket = 'primary_scope'
-        elif in_primary is False:
-            primary_scope_bucket = 'open_scope_other'
-        else:
-            primary_scope_bucket = 'unknown'
-
-        cal_domain = payload.get('calibration_domain') or 'unknown'
-        tier = payload.get('market_quality_tier') or 'unknown'
-        comp = payload.get('competition') or fixture.get('competition') or 'unknown'
-
-        alerts = payload.get('match_alerts') or {}
-        hs_alert = alerts.get('high_scoring_alert') or {}
-        up_alert = alerts.get('upset_alert') or {}
-        hs_level = hs_alert.get('level') if hs_alert.get('status') == 'AVAILABLE' else 'unavailable'
-        up_level = up_alert.get('level') if up_alert.get('status') in ('AVAILABLE', 'NO_CLEAR_FAVORITE') else 'unavailable'
-
-        primary = score_picks['primary']
-        top3 = score_picks['top3']
-        cons_top3 = score_picks['consensus_top3']
-
-        raw_wdl = payload.get('wdl')
-        pred_wdl = (
-            None if _is_abstain_value(raw_wdl)
-            else _WDL_MAP.get(str(raw_wdl).strip().casefold(), _WDL_MAP.get(str(raw_wdl).strip()))
-        )
-
-        wdl_probs = payload.get('wdl_probabilities') or {}
-        fwt = payload.get('full_win_total') or {}
-        raw_line = fwt.get('line')
-        total_line = None if _is_abstain_value(raw_line) else raw_line
-        raw_total_dir = fwt.get('strict_full_win_direction')
-        total_dir = (
-            None if _is_abstain_value(raw_total_dir)
-            else _TOTAL_DIR_MAP.get(str(raw_total_dir).strip().casefold(), _TOTAL_DIR_MAP.get(str(raw_total_dir).strip()))
-        )
-        fav_side = _extract_favorite_side(payload)
-
-        row = {
-            'match_id': mid,
-            'freeze_id': rec.get('freeze_id'),
-            'recorded_at': rec.get('recorded_at'),
-            'kickoff_at': fixture.get('kickoff_at'),
-            'competition': comp,
-            'home': fixture.get('home'),
-            'away': fixture.get('away'),
-            'status': status,
-            'formal_kpi_eligible': formal_ok,
-            'formal_kpi_ineligible_reasons': formal_reasons,
-            'display_contract_error': display_contract_error,
-            'kpi_bucket': kpi_bucket,
-            'in_primary_scope': in_primary,
-            'primary_scope_bucket': primary_scope_bucket,
-            'calibration_domain': cal_domain,
-            'market_quality_tier': tier,
-            'h2h_overround': payload.get('h2h_overround'),
-            'sharp_book_count': payload.get('sharp_book_count'),
-            'high_scoring_alert_level': hs_level,
-            'high_scoring_signals': list(hs_alert.get('triggered_signals') or []),
-            'upset_alert_level': up_level,
-            'upset_signals': list(up_alert.get('triggered_signals') or []),
-            'favorite_side': fav_side,
-            'predicted_primary': primary,
-            'underlying_model_primary': payload.get('underlying_model_primary', primary),
-            'predicted_top3': top3,
-            'predicted_consensus_top3': cons_top3,
-            'predicted_wdl': pred_wdl,
-            'predicted_total_line': total_line,
-            'predicted_total_direction': total_dir,
-            'settled': False,
-            'result_status': result_status,
-            'result_reasons': result_reasons,
-            'regulation_90_evidence': reg90_evidence,
-            'actual_score': None,
-            'actual_wdl': None,
-            'actual_total_goals': None,
-            'actual_margin': None,
-            'actual_total_ge_4': None,
-            'actual_total_ge_5': None,
-            'actual_margin_ge_3': None,
-            'actual_favorite_upset': None,
-            'exact_primary_hit': None,
-            'top3_hit': None,
-            'consensus_top3_hit': None,
-            'wdl_hit': None,
-            'wdl_brier': None,
-            'wdl_log_loss': None,
-            'asian_total_outcome': None,
-        }
-
-        if res is not None:
-            row['settled'] = True
-            row['actual_score'] = res['score']
-            row['actual_wdl'] = res['wdl']
-            row['actual_total_goals'] = res['total_goals']
-            row['actual_margin'] = res['margin']
-            row['actual_total_ge_4'] = res['total_goals'] >= 4
-            row['actual_total_ge_5'] = res['total_goals'] >= 5
-            row['actual_margin_ge_3'] = res['margin'] >= 3
-            if fav_side in ('home', 'away'):
-                row['actual_favorite_upset'] = res['wdl'] != fav_side
-            if status == 'AVAILABLE':
-                row['exact_primary_hit'] = (primary == res['score']) if (isinstance(primary, str) and '-' in primary) else None
-                row['top3_hit'] = (res['score'] in top3) if top3 else None
-                row['consensus_top3_hit'] = (res['score'] in cons_top3) if cons_top3 else None
-                row['wdl_hit'] = (pred_wdl == res['wdl']) if pred_wdl in ('home', 'draw', 'away') else None
-                if isinstance(wdl_probs, dict) and {'home', 'draw', 'away'}.issubset(wdl_probs):
-                    p_true = max(float(wdl_probs[res['wdl']]), EPS)
-                    row['wdl_log_loss'] = round(-math.log(p_true), 6)
-                    brier = sum(
-                        (float(wdl_probs[s]) - (1.0 if s == res['wdl'] else 0.0)) ** 2
-                        for s in ('home', 'draw', 'away')
-                    )
-                    row['wdl_brier'] = round(brier, 6)
-                if total_line is not None and total_dir in ('over', 'under'):
-                    row['asian_total_outcome'] = settle_asian_total(res['total_goals'], total_line, total_dir)
-        rows.append(row)
-
+    models = [rec for rec in (archive if archive_records is not None else selected_records)
+              if rec.get('track') == DEFAULT_SINGLE_MODEL_TRACK and track != 'top3-selection']
+    receipts = load_display_receipts(display_receipts) if isinstance(display_receipts, (str, Path)) else display_receipts
+    displays = resolve_first_display(archive, receipts, match_ids={r['match_id'] for r in models})
+    rows = [review(rec, display_dimension=_delivery_for_version(rec, displays)) for rec in selected_records]
+    quarantined_records = [
+        {'match_id': row['match_id'], 'freeze_id': row['freeze_id'], 'error': row['display_contract_error'],
+         'scope': 'scores' if row['status'] == 'AVAILABLE' else 'selection'}
+        for row in rows if row['display_contract_error'] is not None
+    ]
+    formal_kpis = _formal_review(models, displays, review, verified)
     informal_rows = [r for r in rows if r['kpi_bucket'] == 'informal_research']
     eligibility_buckets = {}
     for bucket_name, req_formal in (
@@ -1765,6 +1965,8 @@ def evaluate_records(
         'quarantined_records': quarantined_records,
         'legacy_dual_model_archive_tag': LEGACY_ARCHIVE_TAG,
         'overall': _summarize_rows(rows, require_formal_kpi=True),
+        'formal_kpis': formal_kpis,
+        'market_diagnostics': review_market_diagnostics(formal_kpis['model']['matches']),
         'informal_research': _summarize_rows(informal_rows, require_formal_kpi=False),
         'buckets': {
             'formal_kpi_eligibility': eligibility_buckets,
@@ -1787,6 +1989,8 @@ def evaluate_freezes(
     track=None,
     revision_policy='first',
     batch_formal_kpi_eligible=None,
+    display_receipts=None,
+    match_ids=None,
 ):
     """Evaluate verified frozen predictions against regulation-90 results with bucket breakdowns."""
     if track == 'current-test-pair':
@@ -1794,14 +1998,20 @@ def evaluate_freezes(
             'Legacy dual-model track "current-test-pair" is archived; '
             f'checkout git tag {LEGACY_ARCHIVE_TAG} to replay historical dual-model freezes.'
         )
-    verified = iter_freeze_records(freeze_root, stage=stage, track=track)
-    selected = _select_records(verified, revision_policy=revision_policy)
-    return evaluate_records(
+    verified = iter_freeze_records(freeze_root, stage=stage)
+    if match_ids is not None:
+        wanted = set(match_ids)
+        verified = [item for item in verified if item['record']['match_id'] in wanted]
+    requested = [item for item in verified if track is None or item['record']['track'] == track]
+    selected = _select_records(requested, revision_policy=revision_policy)
+    return _evaluate_review(
         selected,
         results_by_match_id,
         freeze_root=freeze_root,
         stage=stage,
         track=track,
+        display_receipts=display_receipts,
+        archive_records=[item['record'] for item in verified],
         revision_policy=revision_policy,
         batch_formal_kpi_eligible=batch_formal_kpi_eligible,
     )
@@ -1809,6 +2019,43 @@ def evaluate_freezes(
 
 def _fmt_pct(value):
     return f'{value * 100:.1f}%' if value is not None else '-'
+
+
+def _formal_kpi_markdown(scopes):
+    if not scopes:
+        return []
+    lines = [
+        '## 正式 KPI 双口径', '',
+        '模型取赛前首个 Q、F 均合格的冻结版本。发布取首条可核验实际发送的内容，按其所引冻结版本结算。各项观望保留在全批内。', '',
+        '| 口径 | 全批 | 90 分钟已认证 | 正式已结算 | 首选 命中/有效 | 三选 命中/有效 | 胜平负 命中/有效 | 大小球 全赢/非走盘 |',
+        '| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |',
+    ]
+    labels = {'model': '模型正式 Q/F/R', 'publication': '发布正式 Q/F/D/R'}
+    for key, label in labels.items():
+        stats = scopes[key]['overall']
+        cells = [f"{stats[m + '_hits']}/{stats[m + '_evaluated_count']}（{_fmt_pct(stats[m + '_rate'])}）"
+                 for m in ('top1', 'top3', 'wdl')]
+        total = stats['asian_total']
+        cells.append(f"{total['strict_full_win']}/{total['non_push_count']}（{_fmt_pct(total['strict_full_win_rate'])}）")
+        lines.append(f"| {label} | {stats['total_batch_count']} | {stats['settled_batch_count']} | {stats['eligible_settled_count']} | "
+                     + ' | '.join(cells) + ' |')
+    lines.extend(['', '| 口径 | 证据 | PASS | FAIL | PENDING | UNKNOWN |',
+                  '| --- | --- | ---: | ---: | ---: | ---: |'])
+    for key, label in labels.items():
+        for dim, counts in scopes[key]['dimension_counts'].items():
+            lines.append(f"| {label} | {dim} | {counts['PASS']} | {counts['FAIL']} | {counts['PENDING']} | {counts['UNKNOWN']} |")
+    lines.append('')
+    return lines
+
+
+def review_console_summary(report):
+    summary = dict(report['overall'])
+    if 'formal_kpis' in report:
+        summary['formal_kpis'] = {k: {'overall': v['overall'], 'dimension_counts': v['dimension_counts']}
+                                  for k, v in report['formal_kpis'].items()}
+    if 'selected_three_summary' in report:
+        summary['selected_three_summary'] = report['selected_three_summary']
+    return summary
 
 
 def render_markdown(report):
@@ -1822,7 +2069,10 @@ def render_markdown(report):
         f"- 冻结目录：`{report['freeze_root']}`",
         f"- 评估口径：`{report['stage']}` / `revision_policy={report['revision_policy']}`（正式 KPI 严格过滤 `formal_kpi_eligible=True`，并列展示全批分母与正式有效分母）",
         '',
-        '## 1. 总体汇总（双分母并列）',
+        *_formal_kpi_markdown(report.get('formal_kpis')),
+        '## 1. 所选版本逐场汇总（双分母并列）',
+        '',
+        '下表保留所选修订版的既有逐场统计。正式签发以双口径表为准。',
         '',
         '| 指标 | 正式有效分母 (`eligible_settled`) | 正式命中 / 全批完场分母 (`settled_batch / total_batch`) |',
         '| --- | --- | --- |',
@@ -1922,6 +2172,14 @@ def render_markdown(report):
             f"| `{m['predicted_primary'] or '-'}` / `{','.join(m['predicted_top3']) or '-'}` / `{m['predicted_wdl'] or '-'}` / `{pred_total}` "
             f"| `{actual}` | `{hits}` |"
         )
+    if report.get('market_diagnostics') is not None:
+        lines.extend(market_diagnostics_markdown(report['market_diagnostics']))
+    if 'selected_three_summary' in report:
+        try:
+            from runtime.research.selected_three_ledger import selected_three_markdown
+        except ModuleNotFoundError:
+            from research.selected_three_ledger import selected_three_markdown
+        lines.extend(selected_three_markdown(report))
     return '\n'.join(lines) + '\n'
 
 
@@ -2061,6 +2319,7 @@ def main(argv=None):
     p_rev = sub.add_parser('review', help='Run full-denominator post-match bucketed review on verified freezes.')
     p_rev.add_argument('--freeze-root', required=True, help='Issued-analyses freeze root directory')
     p_rev.add_argument('--mode', choices=['batch', 'top3'], default='batch')
+    p_rev.add_argument('--display-receipts', help='经独立留存的首次实际展示回执 JSON')
     p_rev.add_argument('--results', default=None, help='JSON or JSONL file of settled regulation-90 match results')
     p_rev.add_argument('--fetch-espn', action='store_true', help='Fetch settled regulation-90 scores from ESPN scoreboards')
     p_rev.add_argument('--stage', default='prematch')
@@ -2095,7 +2354,7 @@ def main(argv=None):
             from single_model_review import resolve_top3_eval_records, review_top3_selections
         results = CertifiedResultMap()
         if args.fetch_espn:
-            resolved, _ = resolve_top3_eval_records(args.freeze_root, revision_policy=args.revision_policy)
+            resolved, _ = resolve_top3_eval_records(args.freeze_root, revision_policy=args.revision_policy, include_first_for_fetch=True)
             results.merge(fetch_espn_results(resolved))
         if args.results:
             results.merge(load_results(args.results))
@@ -2103,6 +2362,7 @@ def main(argv=None):
             args.freeze_root,
             results,
             revision_policy=args.revision_policy,
+            display_receipts=args.display_receipts,
         )
     else:
         results = CertifiedResultMap()
@@ -2118,6 +2378,7 @@ def main(argv=None):
             stage=args.stage,
             track=args.track,
             revision_policy=args.revision_policy,
+            display_receipts=args.display_receipts,
         )
     if args.out:
         out_path = Path(args.out)
@@ -2135,9 +2396,9 @@ def main(argv=None):
             commit=True,
             push=not args.no_push,
         )
-        print(json.dumps({'overall': report['overall'], 'archive_receipt': receipt}, ensure_ascii=False, indent=2))
+        print(json.dumps({'overall': review_console_summary(report), 'archive_receipt': receipt}, ensure_ascii=False, indent=2))
         return 0
-    print(json.dumps(report['overall'], ensure_ascii=False, indent=2))
+    print(json.dumps(review_console_summary(report), ensure_ascii=False, indent=2))
     return 0
 
 
