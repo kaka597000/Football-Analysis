@@ -11,6 +11,9 @@ for path in (str(RUNTIME.parent), str(RUNTIME)):
 from runtime.research.review_market_diagnostics import market_diagnostics_markdown, review_market_diagnostics
 
 
+SHADOW_BASELINE = ['2-1', '1-0', '0-1']
+
+
 def _quote(match_id, line):
     return {
         'verified': True,
@@ -72,6 +75,37 @@ def _flip_row(match_id, strict, legacy, goals, *, line=2.75, quote_line=None, **
             'quarter_line_asymmetry_flip': True,
         },
         **changes,
+    )
+
+
+def _shadow_match(match_id, *, score='1-1', upset='1-1', diversified='0-0', **changes):
+    row = _row(
+        match_id, actual_score=score, record_sha256=f'sha-{match_id}',
+        qualification={'F': {'status': 'PASS'}, 'R': {'status': 'PASS'}}, **changes,
+    )
+    payload = {
+        'version': 'WCPP-SHARP-KERNEL-1',
+        'primary': '2-1',
+        'matrix': [[1 / 12] * 3 for _ in range(4)],
+        'decoupled_top3': list(SHADOW_BASELINE),
+        'top3': list(SHADOW_BASELINE),
+        'match_alerts': {
+            'shadow_top3_arms': {
+                'version': 'WCPP-ALERT-TOP3-1',
+                'status': 'AVAILABLE',
+                'baseline_d1': list(SHADOW_BASELINE),
+                'upset_hedge_top3': [*SHADOW_BASELINE[:2], upset],
+                'diversified_top3': [*SHADOW_BASELINE[:2], diversified],
+            },
+        },
+    }
+    return row, {'match_id': match_id, 'record_sha256': row['record_sha256'], 'payload': payload}
+
+
+def _diagnostics_for_shadow(matches):
+    return review_market_diagnostics(
+        [row for row, _ in matches],
+        frozen_records={row['record_sha256']: freeze for row, freeze in matches},
     )
 
 
@@ -213,6 +247,182 @@ class MarketReviewDiagnosticsTests(unittest.TestCase):
         self.assertIn('大小球改边同场对照', markdown)
         self.assertIn('证据不足', markdown)
         self.assertIn('缺少经核验的 90 分钟赛果 1 场', markdown)
+
+    def test_shadow_scores_pair_per_arm_using_identical_results_and_retain_coverage(self):
+        legacy = _shadow_match('legacy')
+        legacy[1]['payload']['match_alerts'].pop('shadow_top3_arms')
+        pending = _shadow_match('pending', formal_kpi_eligible=False)
+        pending[0]['qualification']['R']['status'] = 'PENDING'
+        matches = [
+            _shadow_match('gain'),
+            _shadow_match('loss', score='0-1', diversified='0-1', high_scoring_alert_level='watch'),
+            _shadow_match('high', diversified='1-1', high_scoring_alert_level='high', formal_kpi_eligible=False),
+            _shadow_match('unknown', score='2-1', upset='0-1', diversified='0-1', high_scoring_alert_level='unavailable'),
+            pending,
+            legacy,
+        ]
+        original = copy.deepcopy(matches)
+        diagnostics = _diagnostics_for_shadow(matches)
+        section = diagnostics['shadow_top3_arms']
+        self.assertEqual(section['version'], 'WCPP-ALERT-TOP3-1')
+        self.assertEqual(matches, original)
+        self.assertIsNone(section['matches'][4]['actual_score'])
+        self.assertIsNone(section['matches'][4]['arms']['upset_hedge_top3']['arm_hit'])
+        self.assertTrue(section['matches'][4]['arms']['upset_hedge_top3']['changed'])
+
+        full = section['cohorts']['full_batch']
+        hedge = full['all']['upset_hedge_top3']
+        self.assertEqual((hedge['batch_count'], hedge['frozen_arm_count'], hedge['paired_count']), (6, 5, 4))
+        self.assertEqual((hedge['baseline_hits'], hedge['baseline_rate']), (2, 0.5))
+        self.assertEqual((hedge['arm_hits'], hedge['arm_rate']), (3, 0.75))
+        self.assertEqual((hedge['changed_count'], hedge['gained_count'], hedge['lost_count']), (3, 2, 1))
+        self.assertEqual((hedge['net_hits'], hedge['rate_delta']), (1, 0.25))
+        self.assertEqual(hedge['missing_evidence_counts'], {
+            'NO_FROZEN_SHADOW_ARMS': 1, 'NO_CERTIFIED_REGULATION_RESULT': 1,
+        })
+        diversified = full['all']['diversified_top3']
+        self.assertEqual((diversified['paired_count'], diversified['changed_count']), (4, 2))
+        self.assertEqual((diversified['gained_count'], diversified['lost_count'], diversified['net_hits']), (1, 0, 1))
+
+        formal = full['formal']['upset_hedge_top3']
+        self.assertEqual((formal['scope_count'], formal['paired_count']), (4, 3))
+        self.assertEqual((formal['baseline_hits'], formal['arm_hits'], formal['net_hits']), (2, 2, 0))
+        low_mid = section['cohorts']['low_mid']['formal']['upset_hedge_top3']
+        self.assertEqual((low_mid['scope_count'], low_mid['cohort_count'], low_mid['batch_count']), (3, 4, 6))
+        self.assertEqual((low_mid['scope_coverage'], low_mid['cohort_coverage'], low_mid['batch_coverage']),
+                         (0.666667, 0.5, 0.333333))
+
+        markdown = '\n'.join(market_diagnostics_markdown(diagnostics))
+        self.assertIn('冻结影子三比分同场对照', markdown)
+        self.assertIn('冷门对冲', markdown)
+        self.assertIn('情景多样化', markdown)
+        self.assertIn('+0（+0.0 个百分点）', markdown)
+        self.assertIn('原冻结缺少影子方案 1 场', markdown)
+
+    def test_a_malformed_alternative_excludes_only_its_own_pair(self):
+        cases = (
+            (None, 'INVALID_FROZEN_SHADOW_ARM'),
+            (['2-1', '1-0'], 'INVALID_FROZEN_SHADOW_ARM'),
+            (['2-1', '1-0', '1-0'], 'INVALID_FROZEN_SHADOW_ARM'),
+            (['2-1', '1-0', '01-1'], 'INVALID_FROZEN_SHADOW_ARM'),
+            (['2-1', '1-0', [1, 1]], 'INVALID_FROZEN_SHADOW_ARM'),
+            (['1-0', '2-1', '1-1'], 'INVALID_FROZEN_SHADOW_ARM'),
+            (['2-1', '3-0', '1-1'], 'FROZEN_SHADOW_ARM_CHANGED_FIRST_TWO'),
+        )
+        for alternative, reason in cases:
+            with self.subTest(alternative=alternative):
+                match = _shadow_match('match', diversified='1-1')
+                match[1]['payload']['match_alerts']['shadow_top3_arms']['upset_hedge_top3'] = alternative
+                diagnostics = _diagnostics_for_shadow([match])
+                arms = diagnostics['shadow_top3_arms']['cohorts']['full_batch']['all']
+                hedge = arms['upset_hedge_top3']
+                self.assertEqual((hedge['paired_count'], hedge['cohort_count'], hedge['cohort_coverage']), (0, 1, 0.0))
+                self.assertEqual(hedge['missing_evidence_counts'], {reason: 1})
+                for field in ('baseline_rate', 'arm_rate', 'net_hits', 'rate_delta'):
+                    self.assertIsNone(hedge[field])
+                self.assertEqual(arms['diversified_top3']['net_hits'], 1)
+                self.assertIn('证据不足', '\n'.join(market_diagnostics_markdown(diagnostics)))
+
+    def test_shadow_pairs_require_the_original_d1_and_supported_frozen_version(self):
+        cases = (
+            ({'decoupled_top3': None}, {}, 'INVALID_FROZEN_D1'),
+            ({'decoupled_top3': ['1-0', '2-1', '0-1']}, {}, 'INVALID_FROZEN_D1'),
+            ({}, {'baseline_d1': ['2-1', '1-0', '1-1']}, 'FROZEN_D1_MISMATCH'),
+            ({}, {'version': 'WCPP-ALERT-TOP3-2'}, 'UNSUPPORTED_SHADOW_ARMS_VERSION'),
+            ({}, {'status': 'UNAVAILABLE'}, 'FROZEN_SHADOW_ARMS_UNAVAILABLE'),
+            ({}, {'status': None}, 'INVALID_FROZEN_SHADOW_ARMS'),
+        )
+        for model_changes, arm_changes, reason in cases:
+            with self.subTest(reason=reason, model_changes=model_changes):
+                match = _shadow_match('match')
+                payload = match[1]['payload']
+                payload.update(model_changes)
+                payload['match_alerts']['shadow_top3_arms'].update(arm_changes)
+                arms = _diagnostics_for_shadow([match])['shadow_top3_arms']['matches'][0]['arms']
+                self.assertEqual({arm['status'] for arm in arms.values()}, {reason})
+                self.assertTrue(all(arm['scores'] is None for arm in arms.values()))
+
+        match = _shadow_match('match')
+        match[1]['record_sha256'] = 'different-revision'
+        arms = _diagnostics_for_shadow([match])['shadow_top3_arms']['matches'][0]['arms']
+        self.assertEqual({arm['status'] for arm in arms.values()}, {'NO_VERIFIED_PREMATCH_FREEZE'})
+
+    def test_shadow_pairs_reject_incompatible_kernel_version_in_flat_and_enveloped_models(self):
+        for envelope in (False, True):
+            for canonical, explicit, reason in (
+                (None, 'WCPP-SHARP-KERNEL-1', 'MISSING_FROZEN_SHARP_VERSION'),
+                ('WCPP-SHARP-KERNEL-2', 'WCPP-SHARP-KERNEL-1', 'UNSUPPORTED_FROZEN_SHARP_VERSION'),
+                ('WCPP-SHARP-KERNEL-1', 'WCPP-SHARP-KERNEL-2', 'CONFLICTING_FROZEN_SHARP_VERSION'),
+            ):
+                with self.subTest(envelope=envelope, reason=reason):
+                    match = _shadow_match('match')
+                    payload = match[1]['payload']
+                    model = payload
+                    if envelope:
+                        model = {key: payload[key] for key in ('primary', 'decoupled_top3', 'matrix')}
+                        payload['model'] = model
+                    payload.pop('version')
+                    payload['model_version'] = explicit
+                    if canonical is not None:
+                        model['version'] = canonical
+                    arms = _diagnostics_for_shadow([match])['shadow_top3_arms']['matches'][0]['arms']
+                    self.assertEqual({arm['status'] for arm in arms.values()}, {reason})
+
+        match = _shadow_match('match')
+        match[1]['payload']['match_id'] = 'different-match'
+        arms = _diagnostics_for_shadow([match])['shadow_top3_arms']['matches'][0]['arms']
+        self.assertEqual({arm['status'] for arm in arms.values()}, {'FROZEN_SHARP_MATCH_ID_MISMATCH'})
+
+    def test_shadow_score_choices_stay_in_frozen_and_canonical_matrix_support(self):
+        rectangular = [[1 / 9] * 3 for _ in range(3)]
+        oversized = [[1 / 66] * 3 for _ in range(22)]
+        for matrix, outside in ((oversized, '21-1'), (rectangular, '2-3'), (rectangular, '3-2')):
+            with self.subTest(outside=outside):
+                match = _shadow_match('match', upset=outside, diversified='1-1')
+                match[1]['payload']['matrix'] = matrix
+                arms = _diagnostics_for_shadow([match])['shadow_top3_arms']['matches'][0]['arms']
+                self.assertEqual(arms['upset_hedge_top3']['status'], 'INVALID_FROZEN_SHADOW_ARM')
+                self.assertEqual(arms['diversified_top3']['status'], 'paired')
+
+        match = _shadow_match('match')
+        payload = match[1]['payload']
+        payload['matrix'] = [[1 / 6] * 3 for _ in range(2)]
+        model_scores = _diagnostics_for_shadow([match])['shadow_top3_arms']['matches'][0]['arms']
+        self.assertEqual({arm['status'] for arm in model_scores.values()}, {'INVALID_FROZEN_D1'})
+
+    def test_shadow_pairs_require_a_usable_matrix_on_the_canonical_model(self):
+        for matrix, reason in (
+            (None, 'MISSING_FROZEN_SHARP_MATRIX'),
+            ([[0.1], []], 'INVALID_FROZEN_SHARP_MATRIX'),
+            ([[1.1, -0.1]], 'INVALID_FROZEN_SHARP_MATRIX'),
+            ([[float('nan')]], 'INVALID_FROZEN_SHARP_MATRIX'),
+            ([[float('inf')]], 'INVALID_FROZEN_SHARP_MATRIX'),
+            ([[0.4, 0.4]], 'INVALID_FROZEN_SHARP_MATRIX'),
+        ):
+            with self.subTest(matrix=matrix):
+                match = _shadow_match('match')
+                payload = match[1]['payload']
+                canonical = {key: payload[key] for key in ('version', 'primary', 'decoupled_top3')}
+                if matrix is not None:
+                    canonical['matrix'] = matrix
+                payload['model'] = canonical
+                diagnostics = _diagnostics_for_shadow([match])
+                arms = diagnostics['shadow_top3_arms']['cohorts']['full_batch']['formal']
+                for stats in arms.values():
+                    self.assertEqual((stats['batch_count'], stats['paired_count']), (1, 0))
+                    self.assertEqual(stats['missing_evidence_counts'], {reason: 1})
+                    self.assertIsNone(stats['arm_rate'])
+                if matrix is None:
+                    self.assertIn('原冻结缺少模型矩阵 1 场', '\n'.join(market_diagnostics_markdown(diagnostics)))
+
+    def test_shadow_diagnostics_render_old_reports_and_empty_cohorts(self):
+        diagnostics = review_market_diagnostics([])
+        stats = diagnostics['shadow_top3_arms']['cohorts']['low_mid']['formal']['diversified_top3']
+        self.assertEqual((stats['scope_count'], stats['cohort_count'], stats['batch_count']), (0, 0, 0))
+        for field in ('scope_coverage', 'cohort_coverage', 'batch_coverage', 'baseline_rate', 'arm_rate', 'net_hits'):
+            self.assertIsNone(stats[field])
+        del diagnostics['shadow_top3_arms']
+        self.assertNotIn('冻结影子三比分同场对照', '\n'.join(market_diagnostics_markdown(diagnostics)))
 
 
 if __name__ == '__main__':

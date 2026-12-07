@@ -7,11 +7,12 @@ truthful interpretation of their source identity and quote timestamp fields.
 Both `attach_market_bundle()` and the backward-compatible `attach_total_quote()`
 collect all verified same-match 1X2 and same-line totals quotes within the locked
 1-hour pre-cutoff window into `fixture['market_snapshots']` so WCPP-SHARP-KERNEL-1
-can pool sharp bookmakers for Tier 1 consensus.
+can pool sharp bookmakers for Tier 1 consensus. Earlier verified captures can
+supply separate 1X2 history for the upset alert.
 """
 from collections import Counter, defaultdict
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import math
@@ -19,13 +20,20 @@ from pathlib import Path
 
 try:
     from runtime.quote_contract import canonical_bookmaker as _canonical_bookmaker
-    from runtime.quote_contract import aware, digest, is_certified_quote_host, public_url, quote_audit, safe_content, snapshot
+    from runtime.quote_contract import (
+        aware, digest, has_proxy_time_metadata, is_certified_quote_host, normalize_host,
+        public_url, quote_audit, quote_time_authenticity, safe_content, snapshot,
+    )
 except ModuleNotFoundError:
     from quote_contract import canonical_bookmaker as _canonical_bookmaker
-    from quote_contract import aware, digest, is_certified_quote_host, public_url, quote_audit, safe_content, snapshot
+    from quote_contract import (
+        aware, digest, has_proxy_time_metadata, is_certified_quote_host, normalize_host,
+        public_url, quote_audit, quote_time_authenticity, safe_content, snapshot,
+    )
 
 
 MAXIMUM_QUOTE_AGE_SECONDS = 3600
+ALERT_HISTORY_LOOKBACK = timedelta(hours=24)
 SHARP_BOOKMAKER_ORDER = ('pinnacle', 'betfair exchange', 'betfair', 'bet365')
 TIER1_MIN_SHARP_BOOKS = 2
 TIER1_MAX_H2H_OVERROUND = 1.05
@@ -63,15 +71,18 @@ def _valid_odds(odds, expected):
     )
 
 
-def _source(root, metadata, cutoff):
+def _source(root, metadata, cutoff, *, capture_key='captured_at'):
     relative = Path(metadata['file'])
     path = (root / relative).resolve()
-    if (relative.is_absolute() or not path.is_relative_to(root.resolve())
-            or hashlib.sha256(path.read_bytes()).hexdigest() != metadata['sha256']):
-        raise ValueError('retained identity source checksum or path mismatch')
+    if relative.is_absolute() or not path.is_relative_to(root.resolve()):
+        raise ValueError('retained source path outside channel')
+    raw = path.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != metadata['sha256']:
+        raise ValueError('retained source checksum mismatch')
     public_url(metadata['url'])
-    if aware(metadata['captured_at']) > cutoff:
-        raise ValueError('identity evidence unavailable at cutoff')
+    if aware(metadata[capture_key]) > cutoff:
+        raise ValueError('retained source unavailable at cutoff')
+    return raw
 
 
 def _matches(target, fixture):
@@ -98,6 +109,123 @@ def _snapshot_dedup_key(row):
     )
 
 
+def _market_snapshot_row(row, match_id, market):
+    value, evidence = row['value'], row['evidence']
+    result = {
+        'match_id': match_id,
+        'provider_match_id': row.get('provider_match_id') or f"{row['provider']}:{match_id}",
+        'provider': row['provider'],
+        'bookmaker': _canonical_bookmaker(value['bookmaker']),
+        'market': market,
+        'period': row.get('period', 'regulation_90'),
+        'line': None if market == '1x2' else value['line'],
+        'decimal_odds': dict(value['odds']),
+        'quoted_at': value['quoted_at'],
+        'query_time': row['observed_at'],
+        'source_url': evidence['url'],
+        'source_sha256': evidence['sha256'],
+    }
+    basis = value.get('quote_time_basis')
+    if isinstance(basis, str) and basis.strip():
+        result['quote_time_basis'] = basis
+        for key in ('identity_alias_review', 'identity_alias_reviews'):
+            if row.get(key):
+                result[key] = row[key]
+    return result
+
+
+def _inline_capture(root, metadata, cutoff, *, capture_key='captured_at'):
+    capture = aware(metadata[capture_key])
+    if any(key in metadata and aware(metadata[key]) != capture for key in ('captured_at', 'query_time')):
+        raise ValueError('conflicting retained capture times')
+    if has_proxy_time_metadata(metadata) or any(
+        metadata.get(key) is not None and aware(metadata[key]) > capture
+        for key in ('requested_at', 'request_started_at')
+    ):
+        raise ValueError('invalid retained capture timing')
+    payload = _source(root, metadata, cutoff, capture_key=capture_key).decode('utf-8')
+    safe_content(json.loads(payload), allow_business_key=True)
+    return {'sha256': metadata['sha256'], 'url': metadata['url'], capture_key: metadata[capture_key],
+            'payload': payload}
+
+
+def _history_group(row):
+    return (normalize_host(row['source_url']), row['provider_match_id'],
+            _canonical_bookmaker(row['bookmaker']).strip().casefold())
+
+
+def _retain_alert_history(result, archives, cutoff):
+    """Keep exact archived 1X2 captures available before a comparable live quote."""
+    context = result.get('source_evidence', {})
+    if not archives or not isinstance(context, dict):
+        return
+    history = context.get('alert_history_1x2', [])
+    if not isinstance(history, list):
+        return
+    anchors = defaultdict(list)
+    seen = set()
+    oldest_live_quote = cutoff - timedelta(seconds=MAXIMUM_QUOTE_AGE_SECONDS)
+    for row in result.get('market_snapshots') or ():
+        try:
+            if (row['market'] != '1x2' or row.get('line') is not None
+                    or row.get('match_id') != result['match_id']
+                    or row.get('period', 'regulation_90') != 'regulation_90'):
+                continue
+            key = _snapshot_dedup_key(row)
+            quote, capture = aware(row['quoted_at']), aware(row['query_time'])
+            if oldest_live_quote <= quote < capture <= cutoff:
+                anchors[_history_group(row)].append((quote, capture, row['source_sha256']))
+                seen.add(key)
+        except (AttributeError, KeyError, TypeError, ValueError):
+            continue
+    if not anchors:
+        return
+
+    retained = []
+    oldest_history_quote = cutoff - ALERT_HISTORY_LOOKBACK
+    for root, channel_created, saved, rows in archives:
+        origin = saved['target']
+        origin_cutoff = aware(origin['cutoff_at'])
+        age_limit = saved['policy']['market_max_age_seconds']
+        try:
+            checked = snapshot(rows, origin, root, provider=saved['provider'],
+                               market_max_age_seconds=age_limit, now=aware(saved['created_at']))
+        except (OSError, AttributeError, KeyError, TypeError, ValueError):
+            continue
+        origin_fixture = dict(origin, home=origin['home_id'], away=origin['away_id'])
+        for row in checked['observations']:
+            if (row['field'] != 'market_quote' or row['value']['market'] != 'h2h'
+                    or row['value'].get('line') is not None or has_proxy_time_metadata(row)):
+                continue
+            try:
+                snap = _market_snapshot_row(row, result['match_id'], '1x2')
+                quote, capture = aware(snap['quoted_at']), aware(snap['query_time'])
+                key = _snapshot_dedup_key(snap)
+                if quote < oldest_history_quote or key in seen:
+                    continue
+                if not any(
+                    quote < final_quote and capture < final_capture and channel_created <= final_capture
+                    and snap['source_sha256'] != final_sha
+                    for final_quote, final_capture, final_sha in anchors.get(_history_group(snap), ())
+                ):
+                    continue
+                snap['source_evidence'] = _inline_capture(root, row['evidence'], origin_cutoff, capture_key='query_time')
+                for aux_key in ('identity_evidence', 'provider_event_evidence'):
+                    if aux_key in row:
+                        snap[aux_key] = _inline_capture(root, row[aux_key], origin_cutoff)
+                if not quote_time_authenticity(origin_fixture, snap)['authentic']:
+                    continue
+                snap.update(origin_cutoff_at=origin['cutoff_at'], origin_created_at=saved['created_at'],
+                            origin_market_max_age_seconds=age_limit, origin_snapshot_sha256=saved['snapshot_sha256'])
+                retained.append(snap)
+                seen.add(key)
+            except (OSError, AttributeError, KeyError, TypeError, ValueError):
+                continue
+    if retained:
+        context['alert_history_1x2'] = history + [row for row in retained if row not in history]
+        result['source_evidence'] = context
+
+
 def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_order=(), now=None):
     """Attach primary total_quote plus all verified same-match 1X2 & same-line totals snapshots.
 
@@ -106,6 +234,7 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
     bet365) are preferred before lexical order. Every verified 1X2 quote and every
     verified same-line totals quote within the 1-hour pre-cutoff window is appended to
     ``result['market_snapshots']`` alongside explicit rejection diagnostics.
+    A comparable earlier 1X2 capture can populate ``source_evidence.alert_history_1x2``.
     """
     now = now or datetime.now(timezone.utc)
     cutoff, kickoff = aware(fixture['cutoff_at']), aware(fixture['kickoff_at'])
@@ -117,6 +246,7 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
     rejected_quotes = []
     total_candidates = []
     h2h_candidates = []
+    history_archives = []
     source_evidence = {}
     aux_hashes_by_source = defaultdict(set)
     files = sorted(Path(market_dir).rglob('market-channel.json'))
@@ -149,7 +279,9 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                 if saved.get('claims', {}).get('retrospective_identity_replay'):
                     excluded['RETROSPECTIVE_IDENTITY_REPLAY'] += 1
                     continue
-                if not aware(saved['target']['cutoff_at']) <= aware(saved['created_at']) <= cutoff:
+                origin_cutoff = aware(saved['target']['cutoff_at'])
+                origin_created = aware(saved['created_at'])
+                if not origin_cutoff <= origin_created <= cutoff:
                     raise ValueError('snapshot unavailable at prediction cutoff')
                 age_limit = saved['policy']['market_max_age_seconds']
                 if type(age_limit) not in (int, float) or not 0 <= age_limit <= MAXIMUM_QUOTE_AGE_SECONDS:
@@ -178,6 +310,16 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                 checked = snapshot(rows, target, path.parent, provider=saved['provider'],
                                    market_max_age_seconds=age_limit, now=now)
                 excluded.update(checked['excluded'])
+                if (cutoff - ALERT_HISTORY_LOOKBACK <= origin_cutoff < cutoff
+                        and not channel.get('tls_verification_disabled')
+                        and not channel.get('quote_time_inferred_from_capture')
+                        and not has_proxy_time_metadata(saved.get('claims'))):
+                    try:
+                        channel_created = aware(channel.get('created_at', saved['created_at']))
+                        if origin_created <= channel_created <= cutoff:
+                            history_archives.append((path.parent, channel_created, saved, rows))
+                    except (TypeError, ValueError):
+                        pass
 
                 # Record per-row freshness/cutoff rejections for transparent auditing.
                 retained_digests = {digest(r) for r in checked['observations']}
@@ -239,23 +381,9 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                         })
                         continue
 
-                    provider_match_id = row.get('provider_match_id') or f"{row['provider']}:{fixture['match_id']}"
-                    snap_row = {
-                        'match_id': fixture['match_id'],
-                        'provider_match_id': provider_match_id,
-                        'provider': row['provider'],
-                        'bookmaker': bookmaker,
-                        'market': market_kind,
-                        'period': row.get('period', 'regulation_90'),
-                        'line': None if market_kind == '1x2' else value['line'],
-                        'decimal_odds': dict(value['odds']),
-                        'quoted_at': value['quoted_at'],
-                        'query_time': row['observed_at'],
-                        'source_url': evidence['url'],
-                        'source_sha256': evidence['sha256'],
-                    }
-                    if isinstance(value.get('quote_time_basis'), str) and value['quote_time_basis'].strip():
-                        snap_row['quote_time_basis'] = value['quote_time_basis']
+                    snap_row = _market_snapshot_row(row, fixture['match_id'], market_kind)
+                    provider_match_id = snap_row['provider_match_id']
+                    if 'quote_time_basis' in snap_row:
                         checksum = evidence['sha256']
                         if checksum not in source_evidence and is_certified_quote_host(evidence['url']):
                             # snapshot() confined the evidence file to the channel root and verified its SHA.
@@ -294,11 +422,6 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                                             aux_hashes_by_source[checksum].add(aux_sha)
                                 except (OSError, ValueError):
                                     pass
-                        if row.get('identity_alias_review'):
-                            snap_row['identity_alias_review'] = row['identity_alias_review']
-                        if row.get('identity_alias_reviews'):
-                            snap_row['identity_alias_reviews'] = row['identity_alias_reviews']
-
                     if market_kind == '1x2':
                         if not _valid_odds(value.get('odds'), {'home', 'draw', 'away'}):
                             excluded['INVALID_1X2_ODDS'] += 1
@@ -575,6 +698,7 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
     if retained:
         previous = result.get('quote_source_evidence')
         result['quote_source_evidence'] = {**(previous if isinstance(previous, dict) else {}), **retained}
+    _retain_alert_history(result, history_archives, cutoff)
     result['market_attachment'] = audit
     return result, audit
 

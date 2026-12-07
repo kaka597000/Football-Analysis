@@ -1,4 +1,4 @@
-"""Unit tests for read-only high-scoring/blowout and upset alerts (WCPP-MATCH-ALERTS-1)."""
+"""Regression tests for the read-only high-scoring and upset alerts."""
 import copy
 import hashlib
 import json
@@ -14,8 +14,9 @@ if str(RUNTIME_DIR) not in sys.path:
     sys.path.insert(0, str(RUNTIME_DIR))
 
 from prediction_service import run as run_prediction
+from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, quote_time_authenticity
 from research.market_movement import analyze as analyze_movement
-from research.match_alerts import VERSION, analyze
+from research.match_alerts import VERSION, analyze, classify_upset_signals, upset_thresholds
 
 
 def _poisson_matrix(lh, la, size=10):
@@ -65,6 +66,124 @@ def _snapshot(
         'source_url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds',
         'source_sha256': sha,
     }
+
+
+def _retain_drift_capture(fixture, *snapshots, inline=False):
+    """Build the provider's retained capture format for the synthetic fixture."""
+    first = snapshots[0]
+    if 'api.infersports.dev' in first['source_url']:
+        response = {
+            'event_id': first['provider_match_id'],
+            'stale': False,
+            'sport': 'football',
+            'league': {'id': 'lg_BEJAVP29', 'name': 'UEFANLA'},
+            'home_team': {'name': fixture['home']},
+            'away_team': {'name': fixture['away']},
+            'scheduled_at': fixture['kickoff_at'],
+            'odds': [
+                {'bookmaker': row['bookmaker'], 'market_type': 'h2h', 'line': None,
+                 'prices': row['decimal_odds'], 'as_of': row['quoted_at'],
+                 'period': 'full_time', 'format': 'decimal', 'status': 'open'}
+                for row in snapshots
+            ],
+        }
+        basis = 'provider_as_of'
+    else:
+        books = {}
+        for row in snapshots:
+            h2h = row['market'] == '1x2'
+            sides = {'home': fixture['home'], 'draw': 'Draw', 'away': fixture['away']} if h2h else {
+                'over': 'Over', 'under': 'Under',
+            }
+            outcomes = [{'name': sides[side], 'price': price} for side, price in row['decimal_odds'].items()]
+            if not h2h:
+                for outcome in outcomes:
+                    outcome['point'] = row['line']
+            books.setdefault(row['bookmaker'], []).append({
+                'key': 'h2h' if h2h else 'totals', 'last_update': row['quoted_at'], 'outcomes': outcomes,
+            })
+        response = [{
+            'id': first['provider_match_id'],
+            'sport_key': COMPETITION_TO_ODDS_SPORT_KEY[fixture['competition']],
+            'home_team': fixture['home'],
+            'away_team': fixture['away'],
+            'commence_time': fixture['kickoff_at'],
+            'bookmakers': [{'key': book, 'markets': markets} for book, markets in books.items()],
+        }]
+        basis = 'provider_last_update'
+    payload = json.dumps(response)
+    checksum = hashlib.sha256(payload.encode()).hexdigest()
+    proof = {'payload': payload, 'query_time': first['query_time'], 'url': first['source_url']}
+    for row in snapshots:
+        row.update(source_sha256=checksum, quote_time_basis=basis)
+        if inline:
+            row['source_evidence'] = dict(proof, sha256=checksum)
+    if not inline:
+        fixture.setdefault('quote_source_evidence', {})[checksum] = proof
+    return checksum
+
+
+class UpsetCalibrationTests(unittest.TestCase):
+    def test_relaxed_thresholds_require_an_identified_big_five_regular_fixture(self):
+        for code in ('eng.1', 'ger.1', 'ita.1', 'fra.1', 'esp.1'):
+            for stage in ('regular', 'regular-season', 'regular_season', 'Regular Season'):
+                fixture = dict(competition=code, cohort=code, stage=stage)
+                self.assertEqual(upset_thresholds(fixture).profile, 'big5_regular_v2')
+        for fixture in (
+            dict(competition='eng.1'), dict(cohort='ned.1', stage='regular'),
+            dict(cohort='eng.1', stage='regular', phase='knockout'),
+            dict(cohort='eng.1', competition='fra.1', stage='regular'),
+            dict(cohort='ita.1', stage='playoffs'),
+            dict(cohort='ita.1', stage='regular', score_basis='after_extra_time'),
+        ):
+            with self.subTest(fixture=fixture):
+                self.assertEqual(upset_thresholds(fixture).profile, 'legacy_v1')
+
+    def test_locked_watch_high_and_fragile_boundaries(self):
+        thresholds = upset_thresholds(dict(competition='ger.1', stage='regular'))
+        divergence, movement, fragile = ('SHARP_SOFT_DIVERGENCE', 'FAVORITE_DRIFT_MOVEMENT', 'LOW_TOTAL_FRAGILE_FAVORITE')
+        cases = (
+            (0.60, 3.00, -0.011999, -0.019999, 'none', []),
+            (0.60, 3.00, -0.012, None, 'watch', [divergence]),
+            (0.60, None, -0.025, None, 'high', [divergence]),
+            (0.60, 3.00, None, -0.02, 'watch', [movement]),
+            (0.60, 3.00, None, -0.04, 'high', [movement]),
+            (0.60, 3.00, -0.012, -0.02, 'high', [divergence, movement]),
+            (0.52, 2.65, None, None, 'watch', [fragile]),
+            (0.66, 2.65, None, None, 'watch', [fragile]),
+            (0.519999, 2.65, None, None, 'none', []),
+            (0.660001, 2.65, None, None, 'none', []),
+            (0.60, 2.650001, None, None, 'none', []),
+            (0.60, 2.64, -0.013, None, 'high', [divergence, fragile]),
+            (0.60, 2.64, None, -0.025, 'high', [movement, fragile]),
+        )
+        for favorite, total, gap, drift, level, signals in cases:
+            with self.subTest(favorite=favorite, total=total, divergence=gap, drift=drift):
+                self.assertEqual(classify_upset_signals(
+                    thresholds, favorite_probability=favorite, total_mean=total, divergence=gap, drift=drift,
+                ), (level, signals))
+
+    def test_real_serie_a_prices_and_frozen_favorite_grade_cross_book_divergence(self):
+        # Actual effective quotes from Bologna–Roma, freeze 4b7e29a2f860f763-v000001,
+        # data dc8b608. Each case isolates a two-book subset; the full cohort is audited separately.
+        prediction = _base_prediction(0.98, 1.73)
+        prediction['wdl_probabilities'] = dict(home=.2057103790641081, draw=.25626951884826843, away=.5380201020876236)
+        sharp = {'home': 4.61, 'draw': 3.65, 'away': 1.85}
+        for book, prices, gap, level in (
+            ('tipico_de', {'home': 4.6, 'draw': 3.7, 'away': 1.75}, -.022103253572212767, 'watch'),
+            ('betfred_uk', {'home': 4.6, 'draw': 3.75, 'away': 1.73}, -.02781270385093959, 'high'),
+        ):
+            with self.subTest(book=book):
+                prediction['effective_h2h_quotes'] = {'pinnacle': {'decimal_odds': sharp}, book: {'decimal_odds': prices}}
+                original = copy.deepcopy(prediction)
+                alert = analyze(prediction, fixture={'competition': 'ita.1', 'stage': 'regular_season'})['upset_alert']
+                self.assertEqual((alert['favorite_side'], alert['threshold_profile'], alert['level']),
+                                 ('away', 'big5_regular_v2', level))
+                self.assertEqual(alert['triggered_signals'], ['SHARP_SOFT_DIVERGENCE'])
+                self.assertAlmostEqual(alert['signals_detail']['sharp_soft_divergence'], gap, places=12)
+                self.assertEqual(analyze(prediction, fixture={'cohort': 'ita.coppa_italia',
+                                                             'stage': 'knockout'})['upset_alert']['level'], 'none')
+                self.assertEqual(prediction, original)
 
 
 class MatchAlertsTests(unittest.TestCase):
@@ -189,7 +308,9 @@ class MatchAlertsTests(unittest.TestCase):
         self.assertEqual(up['signals_detail']['movement_basis'], 'same_book_same_market_time_series')
         self.assertEqual(up['signals_detail']['effective_sharp_books'], ['betfair exchange', 'pinnacle'])
         self.assertEqual(up['signals_detail']['effective_soft_books'], ['draftkings'])
-        self.assertEqual(len(up['top_upset_scores']), 2)
+        ranked = sorted(((-prob, h, a) for h, row in enumerate(pred['matrix'])
+                         for a, prob in enumerate(row) if h <= a and prob > 0))
+        self.assertEqual(up['top_upset_scores'], [f'{h}-{a}' for _, h, a in ranked[:3]])
         for score in up['top_upset_scores']:
             h, a = map(int, score.split('-'))
             self.assertLessEqual(h, a)
@@ -213,19 +334,31 @@ class MatchAlertsTests(unittest.TestCase):
         pred = _base_prediction(0.95, 1.85, line=2.5, direction='over')
         fixture = {
             'match_id': 'espn:777001',
+            'competition': 'eng.1',
+            'home': 'Arsenal',
+            'away': 'Brentford',
             'cutoff_at': '2026-11-30T12:45:00Z',
             'kickoff_at': '2026-11-30T14:00:00Z',
             'market_snapshots': [
-                _snapshot('Pinnacle', '1x2', {'home': 6.00, 'draw': 4.30, 'away': 1.55}, quoted_at='2026-11-30T12:00:00Z'),
-                _snapshot('Pinnacle', '1x2', {'home': 5.00, 'draw': 4.00, 'away': 1.70}, quoted_at='2026-11-30T12:30:00Z'),
+                _snapshot('Pinnacle', '1x2', {'home': 6.00, 'draw': 4.30, 'away': 1.55},
+                          quoted_at='2026-11-30T02:00:00Z', query_time='2026-11-30T02:05:00Z'),
+                _snapshot('Pinnacle', '1x2', {'home': 5.00, 'draw': 4.00, 'away': 1.70},
+                          quoted_at='2026-11-30T12:00:00Z', query_time='2026-11-30T12:05:00Z'),
             ],
         }
+        for row in fixture['market_snapshots']:
+            _retain_drift_capture(fixture, row)
         movement = analyze_movement(fixture)
         out = analyze(pred, fixture=fixture, market_movement=movement)
         up = out['upset_alert']
         self.assertEqual(up['favorite_side'], 'away')
         self.assertIn('FAVORITE_DRIFT_MOVEMENT', up['triggered_signals'])
         self.assertLessEqual(up['signals_detail']['favorite_drift_change'], -0.03)
+        evidence = up['signals_detail']['favorite_drift_evidence']
+        self.assertEqual(evidence['bookmaker'], 'pinnacle')
+        self.assertEqual(evidence['provider_host'], 'api.the-odds-api.com')
+        self.assertEqual(evidence['first_quoted_at'], '2026-11-30T10:00:00+08:00')
+        self.assertEqual(evidence['last_quoted_at'], '2026-11-30T20:00:00+08:00')
         self.assertIn(up['level'], ('watch', 'high'))
         for score in up['top_upset_scores']:
             h, a = map(int, score.split('-'))
@@ -445,6 +578,10 @@ class MatchAlertsTests(unittest.TestCase):
         for snap in recent_fixture['market_snapshots']:
             snap['match_id'] = 'espn:777002'
             snap['provider_match_id'] = 'evt-777002'
+        early_total, late_total, early_win, late_win = recent_fixture['market_snapshots']
+        _retain_drift_capture(recent_fixture, early_total, early_win)
+        current_sha = _retain_drift_capture(recent_fixture, late_total, late_win)
+        recent_fixture['total_quote'].update(source_sha256=current_sha, quote_time_basis='provider_last_update')
 
         base_out = run_prediction(recent_fixture)
         self.assertIn('OVER_ODDS_SHORTENING', base_out['match_alerts']['high_scoring_alert']['triggered_signals'])
@@ -460,6 +597,7 @@ class MatchAlertsTests(unittest.TestCase):
         for snap in (old_tot, old_h2h):
             snap['match_id'] = 'espn:777002'
             snap['provider_match_id'] = 'evt-777002'
+        _retain_drift_capture(with_old, old_tot, old_h2h)
         with_old['market_snapshots'].extend([old_tot, old_h2h])
 
         old_out = run_prediction(with_old)
@@ -485,6 +623,232 @@ class MatchAlertsTests(unittest.TestCase):
         direct_alerts = analyze(old_out['model'], fixture=with_old, market_movement=unbounded_mov)
         self.assertIn('OVER_ODDS_SHORTENING', direct_alerts['high_scoring_alert']['triggered_signals'])
         self.assertIn('FAVORITE_DRIFT_MOVEMENT', direct_alerts['upset_alert']['triggered_signals'])
+
+
+class VerifiedFavoriteDriftTests(unittest.TestCase):
+    def setUp(self):
+        self.prediction = _base_prediction(1.9, 1.0)
+        self.fixture = {
+            'match_id': 'espn:777001',
+            'cohort': 'eng.1',
+            'competition': 'eng.1',
+            'stage': 'regular',
+            'home': 'Arsenal',
+            'away': 'Brentford',
+            'score_basis': 'regulation_90',
+            'cutoff_at': '2026-11-30T12:45:00Z',
+            'kickoff_at': '2026-11-30T14:00:00Z',
+            'source_evidence': {'alert_history_1x2': []},
+        }
+        self.live = _snapshot('Pinnacle', '1x2', {'home': 1.72, 'draw': 4.00, 'away': 4.80},
+                              quoted_at='2026-11-30T12:00:00Z', query_time='2026-11-30T12:05:00Z')
+        total = dict(self.live, market='totals', line=3.0, decimal_odds={'over': 1.82, 'under': 2.06})
+        _retain_drift_capture(self.fixture, self.live, total)
+        self.fixture['market_snapshots'] = [self.live, total]
+        self.fixture['total_quote'] = dict(total, verified=True, market='asian_total',
+                                           over_odds=1.82, under_odds=2.06)
+
+    def history(self, **overrides):
+        row = _snapshot('Pinnacle', '1x2', {'home': 1.45, 'draw': 4.80, 'away': 7.00},
+                        quoted_at='2026-11-30T02:00:00Z', query_time='2026-11-30T02:05:00Z')
+        row.update(overrides)
+        _retain_drift_capture(self.fixture, row, inline=True)
+        return row
+
+    def assertNoDrift(self, *, prediction=None, movement=None):
+        alert = analyze(prediction or self.prediction, self.fixture, movement)['upset_alert']
+        self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+        self.assertIsNone(alert['signals_detail']['favorite_drift_change'])
+        self.assertIsNone(alert['signals_detail']['favorite_drift_evidence'])
+
+    def test_alert_history_pairs_with_actual_core_quote_without_entering_live_calculations(self):
+        baseline = run_prediction(self.fixture)
+        self.assertEqual(baseline['status'], 'AVAILABLE')
+        self.assertTrue(baseline['formal_kpi_eligible'])
+        earlier = self.history(
+            decimal_odds={'home': 1.65, 'draw': 4.20, 'away': 5.00},
+            origin_cutoff_at='2026-11-30T02:06:00Z', origin_created_at='2026-11-30T02:07:00Z',
+            origin_market_max_age_seconds=3600,
+        )
+        # This different book is recent enough to enter the live model if read from the wrong field.
+        other_book = self.history(bookmaker='DraftKings', quoted_at='2026-11-30T11:54:00Z',
+                                  query_time='2026-11-30T11:55:00Z')
+        self.fixture['source_evidence']['alert_history_1x2'] = [other_book, earlier]
+        source_before = copy.deepcopy(self.fixture)
+        run = run_prediction(self.fixture)
+        self.assertEqual(self.fixture, source_before)
+        for field in ('primary', 'top3', 'wdl', 'wdl_probabilities', 'full_win_total', 'matrix_hash',
+                      'formal_kpi_eligible', 'market_movement', 'book_provenance', 'pooled_h2h_books'):
+            self.assertEqual(run[field], baseline[field], field)
+        self.assertEqual(json.dumps(run['match_alerts']['high_scoring_alert']),
+                         json.dumps(baseline['match_alerts']['high_scoring_alert']))
+        alert = run['match_alerts']['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+        self.assertEqual(alert['level'], 'watch')
+        self.assertGreater(alert['signals_detail']['favorite_drift_change'], -0.03)
+        self.assertLessEqual(alert['signals_detail']['favorite_drift_change'], -0.02)
+        self.assertEqual(alert['signals_detail']['favorite_drift_evidence'], {
+            'bookmaker': 'pinnacle',
+            'provider_host': 'api.the-odds-api.com',
+            'provider_match_id': self.live['provider_match_id'],
+            'first_quoted_at': '2026-11-30T10:00:00+08:00',
+            'first_query_time': '2026-11-30T10:05:00+08:00',
+            'first_source_sha256': earlier['source_sha256'],
+            'last_quoted_at': '2026-11-30T20:00:00+08:00',
+            'last_query_time': '2026-11-30T20:05:00+08:00',
+            'last_source_sha256': self.live['source_sha256'],
+            'cutoff_at': '2026-11-30T20:45:00+08:00',
+        })
+
+    def test_unverified_supplied_comparison_and_normalized_quote_cannot_supply_history(self):
+        older = self.history()
+        forged = {'comparisons': [{
+            'bookmaker': older['bookmaker'], 'market': '1x2', 'line': None,
+            'first_quoted_at': older['quoted_at'], 'last_quoted_at': self.live['quoted_at'],
+            'first_decimal_odds': older['decimal_odds'], 'last_decimal_odds': self.live['decimal_odds'],
+        }]}
+        self.assertNoDrift(movement=forged)
+        older.pop('source_evidence')
+        self.fixture['market_snapshots'].append(older)
+        self.assertNoDrift(movement=analyze_movement(self.fixture))
+
+    def test_ineligible_historical_rows_cannot_pair_with_core(self):
+        valid = self.history()
+        for label, row in {
+            'more_than_24_hours': self.history(quoted_at='2026-11-29T12:44:59Z', query_time='2026-11-29T12:50:00Z'),
+            'captured_after_cutoff': self.history(query_time='2026-11-30T12:46:00Z'),
+            'captured_after_live_anchor': self.history(query_time='2026-11-30T12:06:00Z'),
+            'captured_before_quote': self.history(query_time='2026-11-30T01:59:00Z'),
+            'capture_time_is_not_quote_time': self.history(query_time=valid['quoted_at']),
+            'post_kickoff': self.history(quoted_at='2026-11-30T14:01:00Z', query_time='2026-11-30T14:02:00Z'),
+            'origin_created_after_cutoff': self.history(
+                origin_cutoff_at='2026-11-30T02:06:00Z', origin_created_at='2026-11-30T12:46:00Z',
+            ),
+            'origin_created_after_effective_capture': self.history(
+                origin_cutoff_at='2026-11-30T02:06:00Z', origin_created_at='2026-11-30T12:05:01Z',
+            ),
+            'origin_clock_order_conflict': self.history(
+                origin_cutoff_at='2026-11-30T02:08:00Z', origin_created_at='2026-11-30T02:07:00Z',
+            ),
+            'stale_at_original_cutoff': self.history(
+                origin_cutoff_at='2026-11-30T03:00:01Z', origin_created_at='2026-11-30T03:05:00Z',
+            ),
+            'stale_under_original_policy': self.history(
+                origin_cutoff_at='2026-11-30T02:06:00Z', origin_created_at='2026-11-30T02:07:00Z',
+                origin_market_max_age_seconds=300,
+            ),
+            'identity_review_not_yet_available_at_original_cutoff': self.history(
+                origin_cutoff_at='2026-11-30T02:06:00Z', origin_created_at='2026-11-30T02:07:00Z',
+                identity_alias_review={'reviewed_at': '2026-11-30T02:15:00Z'},
+            ),
+            'other_fixture': dict(valid, match_id='espn:999999'),
+            'other_book': self.history(bookmaker='DraftKings'),
+            'other_market': dict(valid, market='asian_handicap'),
+            'other_period': dict(valid, period='first_half'),
+            'event_id_not_in_source': dict(valid, provider_match_id='evt-not-in-source'),
+            'event_id_not_in_core': self.history(provider_match_id='evt-not-in-core'),
+            'invalid_checksum': dict(valid, source_sha256='f' * 64),
+            'uncertified_source': self.history(source_url='https://unreviewed.example/odds'),
+            'credential_url': self.history(source_url=self.live['source_url'] + '?apikey=test-only'),
+            'prices_disagree_with_source': dict(valid, decimal_odds={'home': 1.25, 'draw': 7.00, 'away': 12.00}),
+            'quote_time_disagrees_with_source': dict(valid, quoted_at='2026-11-30T01:59:00Z'),
+            'query_time_disagrees_with_source': dict(valid, query_time='2026-11-30T02:06:00Z'),
+            'proxy_basis': dict(valid, quote_time_basis='capture_time_proxy'),
+        }.items():
+            with self.subTest(label=label):
+                self.fixture['source_evidence']['alert_history_1x2'] = [row]
+                self.assertNoDrift()
+
+    def test_malformed_sidecar_rows_do_not_break_valid_alert_evidence(self):
+        earlier = self.history()
+        malformed_payload = json.dumps([{'id': earlier['provider_match_id'], 'bookmakers': [None]}])
+        malformed_sha = hashlib.sha256(malformed_payload.encode()).hexdigest()
+        rows = [
+            None, [], dict(earlier, provider_match_id=[]), dict(earlier, source_sha256={}),
+            dict(earlier, market=['1x2']),
+            dict(earlier, decimal_odds={'home': 10 ** 1000, 'draw': 4.20, 'away': 5.00}),
+            dict(earlier, source_sha256=malformed_sha, source_evidence={'payload': malformed_payload}),
+            earlier,
+        ]
+        self.fixture['source_evidence']['alert_history_1x2'] = rows
+        alert = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+        self.assertEqual(alert['signals_detail']['favorite_drift_evidence']['first_source_sha256'],
+                         earlier['source_sha256'])
+
+    def test_earlier_snapshot_available_at_effective_capture_boundary(self):
+        earlier = self.history(origin_cutoff_at='2026-11-30T02:06:00Z',
+                               origin_created_at=self.live['query_time'])
+        self.fixture['source_evidence']['alert_history_1x2'] = [earlier]
+        alert = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+
+    def test_conflicting_alias_in_a_single_authenticated_response_is_rejected(self):
+        self.live['bookmaker'] = 'Betfair Exchange'
+        _retain_drift_capture(self.fixture, self.live)
+        earlier = self.history(bookmaker='betfair_ex_uk')
+        conflict = dict(earlier, bookmaker='betfair_ex_eu', decimal_odds=self.live['decimal_odds'])
+        _retain_drift_capture(self.fixture, earlier, conflict, inline=True)
+        self.assertTrue(quote_time_authenticity(dict(self.fixture, market_snapshots=[]), earlier)['authentic'])
+        self.fixture['source_evidence']['alert_history_1x2'] = [earlier]
+        self.assertNoDrift()
+
+    def test_authentic_captures_from_different_provider_hosts_do_not_chain(self):
+        self.fixture.update(cohort='uefa.nations', competition='uefa.nations', home='England', away='Italy')
+        self.live['source_url'] = 'https://api.the-odds-api.com/v4/sports/soccer_uefa_nations_league/odds'
+        _retain_drift_capture(self.fixture, self.live)
+        prior = self.history(source_url='https://api.infersports.dev/v1/events/evt-777001/odds')
+        context = dict(self.fixture, market_snapshots=[], total_quote=None)
+        for quote in (self.live, prior):
+            audit = quote_time_authenticity(context, quote)
+            self.assertTrue(audit['authentic'], audit['reasons'])
+        self.fixture['source_evidence']['alert_history_1x2'] = [prior]
+        self.assertNoDrift()
+
+    def test_endpoint_must_be_fresh_and_match_effective_core_capture(self):
+        self.fixture['source_evidence']['alert_history_1x2'] = [self.history()]
+        for patch in (
+            {'source_sha256': 'f' * 64}, {'provider_match_id': 'evt-unrelated'},
+            {'quoted_at': '2026-11-30T12:01:00Z'}, {'query_time': '2026-11-30T12:06:00Z'},
+            {'decimal_odds': {'home': 1.70, 'draw': 4.00, 'away': 4.80}},
+        ):
+            with self.subTest(patch=patch):
+                prediction = dict(self.prediction, effective_h2h_quotes={'pinnacle': dict(self.live, **patch)})
+                self.assertNoDrift(prediction=prediction)
+        prediction = dict(self.prediction, effective_h2h_quotes={'pinnacle': self.live})
+        self.assertNoDrift(prediction=dict(prediction, input=dict(self.fixture, cutoff_at='2026-11-30T12:44:00Z')))
+        self.fixture['cutoff_at'] = '2026-11-30T13:00:01Z'
+        self.assertNoDrift(prediction=prediction)
+        self.fixture['cutoff_at'] = '2026-11-30T12:45:00Z'
+        self.fixture['market_snapshots'].remove(self.live)
+        self.fixture['source_evidence']['alert_history_1x2'].append(self.live)
+        self.assertNoDrift(prediction=prediction)
+
+    def test_aliases_and_identical_captures_dedupe_but_conflicting_instants_reject(self):
+        self.live['bookmaker'] = 'Betfair Exchange'
+        _retain_drift_capture(self.fixture, self.live)
+        earlier = self.history(bookmaker='betfair_ex_uk')
+        duplicate = self.history(bookmaker=' BETFAIR EXCHANGE ', quoted_at='2026-11-30T10:00:00+08:00',
+                                 query_time='2026-11-30T10:05:00+08:00')
+        rows = [earlier, duplicate, copy.deepcopy(earlier)]
+        results = []
+        for order in (rows, list(reversed(rows))):
+            self.fixture['source_evidence']['alert_history_1x2'] = order
+            alert = analyze(self.prediction, self.fixture)['upset_alert']
+            self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+            self.assertEqual(alert['signals_detail']['favorite_drift_evidence']['bookmaker'], 'betfair exchange')
+            results.append(alert)
+        self.assertEqual(*results)
+
+        for conflict in (
+            self.history(bookmaker='betfair_ex_eu', quoted_at='2026-11-30T10:00:00+08:00',
+                         query_time='2026-11-30T10:06:00+08:00', decimal_odds=self.live['decimal_odds']),
+            self.history(bookmaker='betfair_ex_eu', quoted_at='2026-11-30T09:59:00+08:00',
+                         query_time='2026-11-30T10:05:00+08:00'),
+        ):
+            for order in ([earlier, conflict], [conflict, earlier]):
+                self.fixture['source_evidence']['alert_history_1x2'] = order
+                self.assertNoDrift()
 
 
 if __name__ == '__main__':

@@ -27,6 +27,20 @@ TRACK = review.DEFAULT_SINGLE_MODEL_TRACK
 MID = 'espn:10489'
 
 
+def _add_shadow_arms(payload, *, hedge, diversified):
+    payload['version'] = 'WCPP-SHARP-KERNEL-1'
+    payload['matrix'] = [[1 / 16] * 4 for _ in range(4)]
+    d1 = payload['decoupled_top3']
+    payload['match_alerts']['shadow_top3_arms'] = {
+        'version': 'WCPP-ALERT-TOP3-1',
+        'status': 'AVAILABLE',
+        'baseline_d1': list(d1),
+        'upset_hedge_top3': [*d1[:2], hedge],
+        'diversified_top3': [*d1[:2], diversified],
+    }
+    return payload
+
+
 class Yesterday(datetime):
     @classmethod
     def now(cls, tz=None):
@@ -49,11 +63,14 @@ class DualReviewLedgerTests(unittest.TestCase):
                                          total_dir='under', formal_kpi_eligible=eligible)
         if displayed:
             payload['displayed_output'] = displayed
+        return self.freeze_payload(payload)
+
+    def freeze_payload(self, payload):
         with patch.object(freezes, 'datetime', Yesterday):
             receipt = freezes.save(payload, self.fixture, stage='prematch', track=TRACK, root=self.root)
         return json.loads(Path(receipt['path']).read_bytes())
 
-    def run_public(self, receipts, *, mode='batch'):
+    def run_public(self, receipts, *, mode='batch', revision_policy='first'):
         result = self.tmp / 'result.json'
         channel = self.tmp / 'channel.json'
         out, md = self.tmp / 'report.json', self.tmp / 'report.md'
@@ -61,6 +78,7 @@ class DualReviewLedgerTests(unittest.TestCase):
         channel.write_text(json.dumps(receipts), encoding='utf-8')
         for entry in ([ROOT / 'scripts/archive_and_review.py', 'review'], [ROOT / 'runtime/single_model_review.py']):
             cli = subprocess.run([sys.executable, *entry, '--mode', mode, '--freeze-root', self.root,
+                                  '--revision-policy', revision_policy,
                                   '--results', result, '--display-receipts', channel, '--out', out, '--markdown-out', md],
                                  text=True, capture_output=True)
             self.assertEqual(cli.returncode, 0, cli.stderr)
@@ -88,6 +106,91 @@ class DualReviewLedgerTests(unittest.TestCase):
             self.assertEqual(model['dimension_counts']['D']['FAIL'], 1)
             self.assertEqual(publication['dimension_counts']['D']['PASS'], 1)
 
+    def test_shadow_diagnostics_pair_first_qualified_kernel_d1_in_both_clis(self):
+        first_ineligible = fixtures._make_payload(primary='1-1', top3=('1-1', '1-0', '0-1'),
+                                                  formal_kpi_eligible=False)
+        self.freeze_payload(_add_shadow_arms(first_ineligible, hedge='0-1', diversified='0-1'))
+        original = fixtures._make_payload(primary='1-1', top3=('1-1', '1-0', '0-1'), hs_level='watch')
+        _add_shadow_arms(original, hedge='2-1', diversified='3-1')
+        alerts = original.pop('match_alerts')
+        envelope = dict(original, model=original, match_alerts=alerts, decoupled_top3=['1-1', '1-0', '2-1'])
+        envelope.pop('version')
+        first_qualified = self.freeze_payload(envelope)
+        later = fixtures._make_payload(primary='0-0', top3=('0-0', '1-0', '2-1'))
+        newest = self.freeze_payload(_add_shadow_arms(later, hedge='3-1', diversified='3-0'))
+        for report in self.run_public(make_display_receipts(newest), revision_policy='latest'):
+            self.assertEqual(report['matches'][0]['record_sha256'], newest['record_sha256'])
+            model, publication = (report['formal_kpis'][k] for k in ('model', 'publication'))
+            self.assertEqual((model['overall']['top3_hits'], publication['overall']['top3_hits']), (0, 1))
+            shadow = report['market_diagnostics']['shadow_top3_arms']
+            paired = shadow['matches'][0]
+            self.assertEqual(paired['record_sha256'], first_qualified['record_sha256'])
+            self.assertEqual(paired['baseline_d1'], ['1-1', '1-0', '0-1'])
+            stats = shadow['cohorts']['low_mid']['formal']['upset_hedge_top3']
+            self.assertEqual((stats['paired_count'], stats['baseline_hits'], stats['arm_hits'], stats['net_hits']),
+                             (1, 0, 1, 1))
+            markdown = (self.tmp / 'report.md').read_text(encoding='utf-8')
+            self.assertIn('冻结影子三比分同场对照', markdown)
+            self.assertIn('+1（+100.0 个百分点）', markdown)
+
+    def test_shadow_arms_from_later_revision_cannot_backfill_historical_coverage(self):
+        original = self.freeze('1-1')
+        later = fixtures._make_payload(primary='1-1', top3=('1-1', '1-0', '0-1'))
+        self.freeze_payload(_add_shadow_arms(later, hedge='2-1', diversified='3-1'))
+        report = review.evaluate_freezes(self.root, self.results, revision_policy='latest')
+        shadow = report['market_diagnostics']['shadow_top3_arms']
+        self.assertEqual(shadow['matches'][0]['record_sha256'], original['record_sha256'])
+        stats = shadow['cohorts']['full_batch']['formal']['upset_hedge_top3']
+        self.assertEqual((stats['batch_count'], stats['paired_count']), (1, 0))
+        self.assertEqual(stats['missing_evidence_counts'], {'NO_FROZEN_SHADOW_ARMS': 1})
+        self.assertIsNone(stats['arm_rate'])
+
+    def test_shadow_arms_require_a_verified_chain_and_prematch_recording_time(self):
+        payload = fixtures._make_payload(primary='1-1', top3=('1-1', '1-0', '0-1'))
+        original = self.freeze_payload(_add_shadow_arms(payload, hedge='2-1', diversified='3-1'))
+        unverified = review.evaluate_records([original], self.results)
+        late = {**original, 'recorded_at': self.fixture['kickoff_at']}
+        late.pop('record_sha256')
+        late['record_sha256'] = freezes.digest(late)
+        path = next(self.root.glob('*/000001.json'))
+        path.write_bytes(freezes.encoded(late))
+        late_report = review.evaluate_freezes(self.root, self.results)
+        for report, freeze_status in ((unverified, 'UNKNOWN'), (late_report, 'FAIL')):
+            row = report['formal_kpis']['model']['matches'][0]
+            self.assertEqual(row['qualification']['F']['status'], freeze_status)
+            self.assertEqual(row['qualification']['R']['status'], 'PASS')
+            stats = report['market_diagnostics']['shadow_top3_arms']['cohorts']['full_batch']['all']['upset_hedge_top3']
+            self.assertEqual((stats['batch_count'], stats['paired_count']), (1, 0))
+            self.assertEqual(stats['missing_evidence_counts'], {'NO_VERIFIED_PREMATCH_FREEZE': 1})
+
+    def test_shadow_all_scope_preserves_quote_ineligible_freeze_and_pending_result(self):
+        payload = fixtures._make_payload(primary='1-1', top3=('1-1', '1-0', '0-1'), formal_kpi_eligible=False)
+        self.freeze_payload(_add_shadow_arms(payload, hedge='2-1', diversified='3-1'))
+        first = review.evaluate_freezes(self.root, {})
+        settled = review.evaluate_freezes(self.root, self.results)
+        before, after = (report['market_diagnostics']['shadow_top3_arms']['cohorts']['full_batch']
+                         for report in (first, settled))
+        stats = before['all']['upset_hedge_top3']
+        self.assertEqual((stats['batch_count'], stats['frozen_arm_count'], stats['paired_count']), (1, 1, 0))
+        self.assertEqual(stats['missing_evidence_counts'], {'NO_CERTIFIED_REGULATION_RESULT': 1})
+        self.assertEqual(after['all']['upset_hedge_top3']['net_hits'], 1)
+        self.assertEqual(after['formal']['upset_hedge_top3']['paired_count'], 0)
+
+    def test_malformed_alert_objects_stay_unknown_and_preserve_frozen_shadow_pairs(self):
+        payload = fixtures._make_payload(primary='1-1', top3=('1-1', '1-0', '0-1'))
+        _add_shadow_arms(payload, hedge='2-1', diversified='3-1')
+        payload['match_alerts'].update(high_scoring_alert='none', upset_alert=['watch'])
+        self.freeze_payload(payload)
+        report = review.evaluate_freezes(self.root, self.results)
+        row = report['formal_kpis']['model']['matches'][0]
+        self.assertEqual((row['high_scoring_alert_level'], row['upset_alert_level']), ('unavailable', 'unavailable'))
+        self.assertEqual(row['actual_score'], '2-1')
+        cohorts = report['market_diagnostics']['shadow_top3_arms']['cohorts']
+        full = cohorts['full_batch']['formal']['upset_hedge_top3']
+        low_mid = cohorts['low_mid']['formal']['upset_hedge_top3']
+        self.assertEqual(full['paired_count'], 1)
+        self.assertEqual((low_mid['cohort_count'], low_mid['paired_count']), (0, 0))
+
     def test_published_comprehensive_version_must_link_its_original_archived_model(self):
         with patch.object(freezes, 'datetime', Yesterday):
             model, target = make_published_freezes(self.root, self.fixture)
@@ -100,7 +203,7 @@ class DualReviewLedgerTests(unittest.TestCase):
             self.assertEqual({ref['sha256'] for ref in row['qualification']['F']['evidence']},
                              {model['record_sha256'], target['record_sha256']})
 
-    def freeze_three(self, *, comprehensive_abstention=False):
+    def freeze_three(self, *, comprehensive_abstention=False, shadow=False):
         records, picks = [], []
         self.results = {}
         with patch.object(fixtures, 'datetime', Yesterday), patch.object(freezes, 'datetime', Yesterday):
@@ -108,6 +211,8 @@ class DualReviewLedgerTests(unittest.TestCase):
                 mid = f'espn:1080{rank}'
                 fixture = fixtures._make_fixture(mid, 'ita.1', 'Inter', 'Roma')
                 payload = fixtures._make_payload(primary='2-1', wdl='home', total_dir='over')
+                if shadow and rank == 2:
+                    _add_shadow_arms(payload, hedge='3-1', diversified='0-0')
                 if comprehensive_abstention and rank == 1:
                     payload['matrix'] = [[.1, .1, .1], [.1, .1, .1], [.1, .2, .1]]
                 ref = freezes.save(payload, fixture, stage='prematch', track=TRACK, root=self.root)
@@ -159,6 +264,15 @@ class DualReviewLedgerTests(unittest.TestCase):
                 self.assertEqual(summary['actual_three_delivered_batches'], expected)
                 self.assertEqual(summary['primary_3_of_3_batches'], 1)
                 self.assertEqual(report['formal_kpis']['publication']['overall']['top1_hits'], 3)
+
+    def test_selected_mode_keeps_shadow_diagnostics_on_original_model_in_both_clis(self):
+        records, _ = self.freeze_three(shadow=True)
+        for report in self.run_public(make_display_receipts(records[0]), mode='top3'):
+            self.assertEqual(report['selected_three_summary']['primary_3_of_3_batches'], 1)
+            stats = report['market_diagnostics']['shadow_top3_arms']['cohorts']['full_batch']['formal']['diversified_top3']
+            self.assertEqual((stats['batch_count'], stats['paired_count'], stats['net_hits']), (3, 1, 0))
+            self.assertEqual(stats['missing_evidence_counts'], {'NO_FROZEN_SHADOW_ARMS': 2})
+            self.assertIn('冻结影子三比分同场对照', (self.tmp / 'report.md').read_text(encoding='utf-8'))
 
     def test_later_batch_delivery_preserves_the_earlier_single_match_in_both_clis(self):
         records, selection = self.freeze_three()

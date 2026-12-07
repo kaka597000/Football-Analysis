@@ -4,6 +4,7 @@ Strictly observational diagnostics derived from an unchanged score matrix,
 verified pre-match market snapshots, and same-line market movement. Never
 modifies primary, top3, wdl, full_win_total, or matrix values.
 """
+from dataclasses import dataclass
 from datetime import timedelta
 import math
 import sys
@@ -16,8 +17,11 @@ if str(RUNTIME_DIR) not in sys.path:
     sys.path.insert(0, str(RUNTIME_DIR))
 
 try:
+    from runtime.competition_scope import BIG5_CODES, competition_code, permitted
     from runtime.quote_contract import aware
+    from runtime.research.alert_aware_top3 import build_shadow_top3_arms
     from runtime.research.market_movement import analyze as analyze_market
+    from runtime.research.verified_favorite_drift import evaluate as evaluate_favorite_drift
     from runtime.sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE,
         SHARP_BOOK_WEIGHTS,
@@ -27,8 +31,11 @@ try:
         resolve_valid_1x2_book_quotes,
     )
 except ModuleNotFoundError:
+    from competition_scope import BIG5_CODES, competition_code, permitted
     from quote_contract import aware
+    from research.alert_aware_top3 import build_shadow_top3_arms
     from research.market_movement import analyze as analyze_market
+    from research.verified_favorite_drift import evaluate as evaluate_favorite_drift
     from sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE,
         SHARP_BOOK_WEIGHTS,
@@ -38,9 +45,64 @@ except ModuleNotFoundError:
         resolve_valid_1x2_book_quotes,
     )
 
-VERSION = 'WCPP-MATCH-ALERTS-1'
+VERSION = 'WCPP-MATCH-ALERTS-2'
 NORMALIZATION_TOLERANCE = 1e-6
 MAX_MOVEMENT_LOOKBACK = timedelta(hours=24)
+
+
+@dataclass(frozen=True)
+class UpsetThresholds:
+    profile: str
+    divergence_watch: float
+    divergence_high: float
+    drift_watch: float
+    drift_high: float
+    favorite_min: float
+    favorite_max: float
+    total_mean_max: float
+    upset_probability_min: float
+
+
+BIG5_REGULAR_THRESHOLDS = UpsetThresholds(
+    profile='big5_regular_v2', divergence_watch=-0.012, divergence_high=-0.025,
+    drift_watch=-0.02, drift_high=-0.04, favorite_min=0.52, favorite_max=0.66,
+    total_mean_max=2.65, upset_probability_min=0.34,
+)
+LEGACY_THRESHOLDS = UpsetThresholds(
+    profile='legacy_v1', divergence_watch=-0.03, divergence_high=-0.05,
+    drift_watch=-0.03, drift_high=-0.05, favorite_min=0.55, favorite_max=0.68,
+    total_mean_max=2.35, upset_probability_min=0.38,
+)
+
+
+def upset_thresholds(fixture):
+    """Use the calibrated profile only for identified Big Five regular-season fixtures."""
+    if not permitted(fixture) or competition_code(fixture) not in BIG5_CODES:
+        return LEGACY_THRESHOLDS
+    stages = [fixture[key] for key in ('stage', 'phase') if fixture.get(key) is not None]
+    regular = {'regular', 'regular_season', 'regular-season', 'regular season'}
+    if stages and all(isinstance(stage, str) and stage.strip().casefold() in regular for stage in stages):
+        return BIG5_REGULAR_THRESHOLDS
+    return LEGACY_THRESHOLDS
+
+
+def classify_upset_signals(thresholds, *, favorite_probability, total_mean, divergence, drift):
+    """Grade the three pre-match signals for a match with a clear favorite."""
+    triggered = []
+    if divergence is not None and divergence <= thresholds.divergence_watch:
+        triggered.append('SHARP_SOFT_DIVERGENCE')
+    if drift is not None and drift <= thresholds.drift_watch:
+        triggered.append('FAVORITE_DRIFT_MOVEMENT')
+    # Account for the rounding of 1 - 0.66 at the inclusive 0.34 boundary.
+    if (thresholds.favorite_min <= favorite_probability <= thresholds.favorite_max
+            and total_mean is not None and total_mean <= thresholds.total_mean_max
+            and 1.0 - favorite_probability >= math.nextafter(thresholds.upset_probability_min, -math.inf)):
+        triggered.append('LOW_TOTAL_FRAGILE_FAVORITE')
+    strong = ((divergence is not None and divergence <= thresholds.divergence_high)
+              or (drift is not None and drift <= thresholds.drift_high))
+    if strong or len(triggered) >= 2:
+        return 'high', triggered
+    return ('watch' if triggered else 'none'), triggered
 
 
 def _validate_matrix(raw_matrix):
@@ -187,32 +249,6 @@ def _sharp_soft_divergence(prediction, fixture, favorite_side):
     return sharp_mean, soft_mean, divergence, sharp_books, soft_books
 
 
-def _favorite_drift_change(market_movement, favorite_side, fixture=None):
-    if not isinstance(market_movement, dict):
-        return None
-    comparisons = market_movement.get('comparisons')
-    if not isinstance(comparisons, list):
-        return None
-    fav_idx = 0 if favorite_side == 'home' else 2
-    changes = []
-    for row in comparisons:
-        if not isinstance(row, dict) or row.get('market') != '1x2':
-            continue
-        if not _movement_within_window(row, fixture):
-            continue
-        first_odds = row.get('first_decimal_odds')
-        last_odds = row.get('last_decimal_odds')
-        if not (_valid_odds(first_odds, set(SIDES)) and _valid_odds(last_odds, set(SIDES))):
-            continue
-        try:
-            first_fav = float(power_devig(first_odds, SIDES)[fav_idx])
-            last_fav = float(power_devig(last_odds, SIDES)[fav_idx])
-        except ValueError:
-            continue
-        changes.append(last_fav - first_fav)
-    return min(changes) if changes else None
-
-
 def _build_high_scoring_alert(prediction, matrix, wdl_probs, fixture, market_movement):
     home_idx, away_idx = np.indices(matrix.shape)
     totals = home_idx + away_idx
@@ -278,12 +314,14 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, fixture, market_mov
     }
 
 
-def _build_upset_alert(prediction, matrix, wdl_probs, total_mean, fixture, market_movement):
+def _build_upset_alert(prediction, matrix, wdl_probs, total_mean, fixture):
+    thresholds = upset_thresholds(fixture)
     h_p, d_p, a_p = wdl_probs['home'], wdl_probs['draw'], wdl_probs['away']
     max_side_p = max(h_p, a_p)
     if d_p >= max_side_p or max_side_p < 0.50 or abs(h_p - a_p) <= 1e-12:
         return {
             'status': 'NO_CLEAR_FAVORITE',
+            'threshold_profile': thresholds.profile,
             'level': 'none',
             'favorite_side': None,
             'favorite_win_probability': None,
@@ -298,6 +336,7 @@ def _build_upset_alert(prediction, matrix, wdl_probs, total_mean, fixture, marke
                 'effective_sharp_books': [],
                 'effective_soft_books': [],
                 'favorite_drift_change': None,
+                'favorite_drift_evidence': None,
                 'movement_basis': 'same_book_same_market_time_series',
                 'total_mean': total_mean,
             },
@@ -309,35 +348,23 @@ def _build_upset_alert(prediction, matrix, wdl_probs, total_mean, fixture, marke
 
     home_idx, away_idx = np.indices(matrix.shape)
     upset_mask = (home_idx <= away_idx) if favorite_side == 'home' else (away_idx <= home_idx)
-    top_upset_scores = _top_scores(matrix, upset_mask, limit=2)
+    # Three candidates leave a distinct counter-score even if both retained seats hedge.
+    top_upset_scores = _top_scores(matrix, upset_mask, limit=3)
 
     sharp_prob, soft_prob, sharp_soft_diff, sharp_books, soft_books = _sharp_soft_divergence(
         prediction, fixture, favorite_side,
     )
-    fav_drift = _favorite_drift_change(market_movement, favorite_side, fixture=fixture)
+    fav_drift, drift_evidence = evaluate_favorite_drift(prediction, fixture, favorite_side)
 
-    triggered = []
-    if sharp_soft_diff is not None and sharp_soft_diff <= -0.03:
-        triggered.append('SHARP_SOFT_DIVERGENCE')
-    if fav_drift is not None and fav_drift <= -0.03:
-        triggered.append('FAVORITE_DRIFT_MOVEMENT')
-    if 0.55 <= favorite_win_prob <= 0.68 and total_mean <= 2.35 and upset_probability >= 0.38:
-        triggered.append('LOW_TOTAL_FRAGILE_FAVORITE')
-
-    strong_shift = (
-        (sharp_soft_diff is not None and sharp_soft_diff <= -0.05)
-        or (fav_drift is not None and fav_drift <= -0.05)
+    level, triggered = classify_upset_signals(
+        thresholds, favorite_probability=favorite_win_prob, total_mean=total_mean,
+        divergence=sharp_soft_diff, drift=fav_drift,
     )
-    if not triggered:
-        level = 'none'
-    elif len(triggered) >= 2 or strong_shift:
-        level = 'high'
-    else:
-        level = 'watch'
 
     return {
         'status': 'AVAILABLE',
         'level': level,
+        'threshold_profile': thresholds.profile,
         'favorite_side': favorite_side,
         'favorite_win_probability': favorite_win_prob,
         'upset_probability': upset_probability,
@@ -351,6 +378,7 @@ def _build_upset_alert(prediction, matrix, wdl_probs, total_mean, fixture, marke
             'effective_sharp_books': sharp_books,
             'effective_soft_books': soft_books,
             'favorite_drift_change': fav_drift,
+            'favorite_drift_evidence': drift_evidence,
             'movement_basis': 'same_book_same_market_time_series',
             'total_mean': total_mean,
         },
@@ -361,17 +389,7 @@ def analyze(prediction, fixture=None, market_movement=None):
     """Build read-only high-scoring and upset alerts without altering predictions."""
     if not isinstance(prediction, dict):
         reason = 'INVALID_PREDICTION'
-        return {
-            'version': VERSION,
-            'status': 'UNAVAILABLE',
-            'reason': reason,
-            'prediction_modified': False,
-            'high_scoring_alert': {'status': 'UNAVAILABLE', 'level': 'none', 'reason': reason, 'triggered_signals': []},
-            'upset_alert': {'status': 'UNAVAILABLE', 'level': 'none', 'reason': reason, 'triggered_signals': []},
-        }
-
-    status = str(prediction.get('status', ''))
-    if status.upper().startswith('ABSTAIN'):
+    elif str(prediction.get('status', '')).upper().startswith('ABSTAIN'):
         reason = 'MODEL_ABSTAIN'
     elif prediction.get('matrix') is None:
         reason = 'MISSING_SCORE_MATRIX'
@@ -390,6 +408,7 @@ def analyze(prediction, fixture=None, market_movement=None):
             'prediction_modified': False,
             'high_scoring_alert': {'status': 'UNAVAILABLE', 'level': 'none', 'reason': reason, 'triggered_signals': []},
             'upset_alert': {'status': 'UNAVAILABLE', 'level': 'none', 'reason': reason, 'triggered_signals': []},
+            'shadow_top3_arms': build_shadow_top3_arms(prediction, None, {}, {}),
         }
 
     source_fixture = fixture if isinstance(fixture, dict) else (
@@ -409,7 +428,7 @@ def analyze(prediction, fixture=None, market_movement=None):
             effective_movement = analyze_market(source_fixture, max_lookback=MAX_MOVEMENT_LOOKBACK)
     wdl_probs = _extract_wdl_probs(prediction, matrix)
     high_scoring = _build_high_scoring_alert(prediction, matrix, wdl_probs, source_fixture, effective_movement)
-    upset = _build_upset_alert(prediction, matrix, wdl_probs, high_scoring['total_mean'], source_fixture, effective_movement)
+    upset = _build_upset_alert(prediction, matrix, wdl_probs, high_scoring['total_mean'], source_fixture)
 
     return {
         'version': VERSION,
@@ -417,4 +436,5 @@ def analyze(prediction, fixture=None, market_movement=None):
         'prediction_modified': False,
         'high_scoring_alert': high_scoring,
         'upset_alert': upset,
+        'shadow_top3_arms': build_shadow_top3_arms(prediction, matrix, wdl_probs, upset),
     }
