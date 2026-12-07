@@ -203,16 +203,20 @@ def _timed_identity_context(fixture, row, retained, cutoff):
             raw = row[key] if key in row else retained[sha]
             url = raw['url'] if key in row else receipt['url']
             stamp = _bound_clock(receipt, sha, url, cutoff)
+            _verify_clock_donor_bytes(receipt, sha)
             if raw.get('sha256', sha) != sha:
                 raise ValueError('auxiliary capture receipt checksum differs from retained source')
             if key in row:
                 retained_capture_time(raw, cutoff=cutoff, expected=stamp)
             else:
                 _cached_capture_time(raw, sha, url)
-            # The receipt contains the request clocks; take only the raw bytes from the cache.
+            # Verify the retained response independently, before either source can mask the other's bytes.
+            if _has_capture_clock(raw):
+                _verify_clock_donor_bytes(raw, sha)
+            else:
+                _retained_quote_response(raw, sha)
             raw_key = 'payload' if 'payload' in raw else 'file'
             item[key] = {**receipt, raw_key: raw[raw_key]}
-            _retained_quote_response(item[key], sha)
             usable[sha] = item[key]
         elif key in row:
             retained_capture_time(row[key], cutoff=cutoff)

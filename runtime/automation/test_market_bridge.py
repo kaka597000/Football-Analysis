@@ -12,6 +12,7 @@ from runtime.automation.market_bridge import attach_market_bundle, attach_total_
 from runtime.automation.market_snapshot import build as build_odds_channel
 from runtime.prediction_service import run as run_prediction
 from runtime.quote_contract import digest, quote_time_authenticity, snapshot
+from runtime.research.verified_favorite_drift import _timed_identity_context
 
 
 class MarketBridgeTests(unittest.TestCase):
@@ -286,6 +287,84 @@ class MarketBridgeTests(unittest.TestCase):
             self.assertTrue(quote_time_authenticity(fixture, earlier)['authentic'])
             del earlier['provider_event_evidence']
             self.assertFalse(quote_time_authenticity(fixture, earlier)['authentic'])
+
+    def test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity(self):
+        fixture, kickoff = self.alert_fixture()
+        fixture.update(competition='uefa.nations', cohort='uefa.nations:A:league-phase', stage='league-phase')
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            for name, hours, prices in (
+                ('earlier', 12, {'home': 1.36, 'draw': 5.30, 'away': 9.50}),
+                ('live', 2, {'home': 1.80, 'draw': 3.75, 'away': 4.80}),
+            ):
+                self.certified_infer_channel(root / name, fixture, kickoff - timedelta(hours=hours),
+                                             prices, total_line=3.5)
+            attached, _ = attach_market_bundle(fixture, root, now=self.now)
+            baseline = run_prediction(attached)
+            bad_payload = '{"data":[]}'
+            bad_file = root / 'different.json'
+            bad_file.write_bytes(bad_payload.encode())
+            for key, receipt_key, filename in (
+                ('identity_evidence', 'identity_receipt', 'identity.json'),
+                ('provider_event_evidence', 'provider_event_receipt', 'events.json'),
+            ):
+                sample = deepcopy(attached)
+                earlier, = sample['source_evidence']['alert_history_1x2']
+                proof = earlier.pop(key)
+                earlier.pop(receipt_key, None)
+                cached = sample['quote_source_evidence'][proof['sha256']]
+                self.assertEqual(proof['payload'], cached['payload'])
+                self.assertLess(datetime.fromisoformat(proof['captured_at']),
+                                datetime.fromisoformat(cached['captured_at']))
+                clock = {k: v for k, v in proof.items() if k != 'payload'}
+                good_file = str(root / 'earlier' / filename)
+                cases = (
+                    ('no_early_receipt', None, False),
+                    ('clock_only', clock, True),
+                    ('valid_payload', proof, True),
+                    ('valid_file', dict(clock, file=good_file), True),
+                    ('wrong_payload', dict(clock, payload=bad_payload), False),
+                    ('wrong_file', dict(clock, file=str(bad_file)), False),
+                    ('conflicting_representations', dict(proof, file=str(bad_file)), False),
+                    ('valid_nested_receipt', dict(clock, capture_receipt=proof), True),
+                    ('wrong_nested_receipt', dict(clock, capture_receipt=dict(clock, payload=bad_payload)), False),
+                )
+                for name, receipt, valid in cases:
+                    with self.subTest(source=key, receipt=name):
+                        if receipt is None:
+                            earlier.pop(receipt_key, None)
+                        else:
+                            earlier[receipt_key] = receipt
+                        prediction = run_prediction(sample)
+                        self.assert_same_live_prediction(baseline, prediction)
+                        alert = prediction['match_alerts']['upset_alert']
+                        self.assertEqual(alert['level'], 'high' if valid else 'none')
+                        if valid:
+                            self.assertAlmostEqual(alert['signals_detail']['favorite_drift_change'], -0.18106019022144249)
+                        else:
+                            self.assertIsNone(alert['signals_detail']['favorite_drift_change'])
+                            self.assertIsNone(alert['signals_detail']['favorite_drift_evidence'])
+
+    def test_identity_receipt_cannot_mask_conflicting_bytes_in_the_retained_response(self):
+        payload = '{"data":[{"id":"evt_SYNTHETIC"}]}'
+        sha = hashlib.sha256(payload.encode()).hexdigest()
+        receipt = {'url': 'https://api.infersports.dev/v1/events', 'sha256': sha,
+                   'captured_at': self.cutoff.isoformat(), 'payload': payload}
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'events.json'
+            path.write_bytes(b'{"data":[]}')
+            file_response = {'file': str(path), 'url': receipt['url'], 'sha256': sha}
+            bad_nested = dict(receipt, payload='{"data":[]}')
+            for name, raw in (
+                ('untimed_file', file_response),
+                ('timed_file_and_payload', dict(receipt, file=str(path))),
+                ('nested_clock', dict(receipt, capture_receipt=bad_nested)),
+            ):
+                with self.subTest(raw=name), self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+                    _timed_identity_context({}, {'provider_event_receipt': receipt}, {sha: raw}, self.cutoff)
+            path.write_bytes(payload.encode())
+            _, item = _timed_identity_context({}, {'provider_event_receipt': receipt}, {sha: file_response}, self.cutoff)
+            self.assertEqual(item['provider_event_evidence']['sha256'], sha)
 
     def test_original_capture_clocks_agree_between_directory_and_serialized_history(self):
         fixture, kickoff = self.alert_fixture()
