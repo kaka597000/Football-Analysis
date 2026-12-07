@@ -1,0 +1,44 @@
+# PR #151 研发复验记录
+
+产品审核提交为 `a643f36456105d2dcc616b89f0b53f4637568424`。本页记录的是研发执行结果，独立合并裁定由审阅人签发。[产品 PR](https://github.com/kaka597000/Football-Analysis/pull/151) · [本轮两文件差异](https://github.com/kaka597000/Football-Analysis/compare/bdc802854b717eb0f07d732a08a4343c096f5084...a643f36456105d2dcc616b89f0b53f4637568424)
+
+## 公开预测和赛前首冻
+
+每组输入在父版和修复版逐字节相同。18 次公开调用均取得 `DELIVERED` 回执并通过 `FIRST_PREMATCH` 冻结验链。研发根据审阅意见重建了这九组合成输入。独立审阅时使用的原件尚未取得。[两个反例的完整输入与冻结](review/public/browser-exports/README.md) · [九组逐项输出、漂移与哈希](review/public/comparison.json)
+
+| 同一历史报价的时钟证据 | 父版预警 / 实验第三席 | 修复版预警 / 实验第三席 |
+| --- | --- | --- |
+| 正确原文，缺独立时钟 | none / 2-1 | none / 2-1 |
+| 主、次响应都合法 | high / 1-2 | high / 1-2 |
+| 次级响应的文件字节与声明 SHA 不符 | high / 1-2 | none / 2-1 |
+| 缓存响应的字节与声明 SHA 不符 | high / 1-2 | none / 2-1 |
+| 主响应错误，缺正确次级原文 | none / 2-1 | none / 2-1 |
+| 主响应错误，次级原文正确 | none / 2-1 | none / 2-1 |
+| 合法 SHA 缓存 | high / 1-2 | high / 1-2 |
+| 绑定正确的独立采集回执 | high / 1-2 | high / 1-2 |
+| 独立采集回执声明错误 SHA | none / 2-1 | none / 2-1 |
+
+三组合格正控的漂移均为 −18.106 个百分点。两组被修复的反例均输出 `favorite_drift_change=null`，实验比分恢复为 `1-1 / 2-2 / 2-1`。现役 D1、Sharp 矩阵和大比分预警逐组一致。
+
+## 仓库检查与两家提供商的三条读取路径
+
+| 命令或读取路径 | 结果 |
+| --- | --- |
+| `python -B scripts/check_repository.py` | 298 个源文件，0 项发现 |
+| `python -B -m scripts.check_module_portfolio` | 18 组、62 个运行时源码，0 个错误 |
+| `python -B scripts/run_tests.py --layer all` | 489/489 |
+| `python -B scripts/run_tests.py --layer portable` | 212/212 |
+| The Odds API 与 InferSports，经目录读取、完整 JSON 复用、单条 1X2 复用 | 父版和修复版每条路径各跑 16 个对照，每条各 4 个有效漂移、12 个拒绝，验收字段逐字节相同 |
+
+新增两项仓库测试覆盖 36 个子用例，包括有原文的回执、纯时钟回执、内嵌/文件/缓存供体、文件缺失、两种原文形式冲突以及合格回执与坏响应并存。将新断言放回父版时出现 23 次失败。[四条检查及原始日志](review/gates/verification.json) · [父版失败日志](review/gates/bdc8028-new-tests.log) · [桥接逐路径结果](review/bridge/summary.json)
+
+## 固定版本与复验入口
+
+| 对象 | Git 版本 |
+| --- | --- |
+| PR 基线 | `0cb4ca68bebec683f5840d681832aa54af05ba21` |
+| 被退回的父提交 | `bdc802854b717eb0f07d732a08a4343c096f5084` |
+| 本轮审核提交 | `a643f36456105d2dcc616b89f0b53f4637568424` |
+| 127 份真实冻结使用的数据提交 | `dc8b608b04aeb39006887517376de85feb4b1dae` |
+
+公开预测入口为 `runtime/predict_active.py`。复验脚本覆盖上述三份源码的真实预测及两个公开复盘 CLI，校验固定数据仓对象与 SHA-256。复验入口在本证据分支的 `qa/pr151` 下。[脚本与执行说明](qa/pr151/README.md) · [固定数据仓](https://github.com/kaka597000/kaka597000-Football-Analysis-Data/tree/dc8b608b04aeb39006887517376de85feb4b1dae)

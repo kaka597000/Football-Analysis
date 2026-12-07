@@ -1,0 +1,514 @@
+[
+  {
+    "case": "valid",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "the-odds-api",
+    "valid_receipt_in_early_json": true
+  },
+  {
+    "case": "late_odds_request",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "the-odds-api",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "conflicting_capture_alias",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "the-odds-api",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "late_identity_request",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "the-odds-api",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "late_channel_creation",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "the-odds-api",
+    "valid_receipt_in_early_json": true
+  },
+  {
+    "case": "legacy_valid",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "the-odds-api",
+    "valid_receipt_in_early_json": true
+  },
+  {
+    "case": "legacy_conflicting_clock",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "the-odds-api",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "late_original_requested_at",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "the-odds-api",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "valid",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "infersports",
+    "valid_receipt_in_early_json": true
+  },
+  {
+    "case": "late_odds_request",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "infersports",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "conflicting_capture_alias",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "infersports",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "late_identity_request",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "infersports",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "late_channel_creation",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "infersports",
+    "valid_receipt_in_early_json": true
+  },
+  {
+    "case": "legacy_valid",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": -0.18106019022144249,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "infersports",
+    "valid_receipt_in_early_json": true
+  },
+  {
+    "case": "legacy_conflicting_clock",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "infersports",
+    "valid_receipt_in_early_json": false
+  },
+  {
+    "case": "late_provider_event_request",
+    "current_only_high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+    "current_only_numeric_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f",
+    "directory": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "early_formal": true,
+    "json_1x2_row_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "json_reuse": {
+      "drift": null,
+      "formal_kpi_eligible": true,
+      "high_scoring_equal": true,
+      "high_scoring_sha256": "fd953ebad97a0d4c892d1c17686910b72d7cc9712257520b09fd6ee696f2a2ee",
+      "numeric_output_equal": true,
+      "numeric_output_sha256": "d34a27ac59f5cc2590d897a96547ecaf51e5e99a826655ed8208a7c07627468f"
+    },
+    "provider": "infersports",
+    "valid_receipt_in_early_json": false
+  }
+]

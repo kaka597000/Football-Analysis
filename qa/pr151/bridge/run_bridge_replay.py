@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""Compare the 16 fixed bridge regression fixtures at the pinned parent and product commits."""
+
+import argparse
+import hashlib
+from io import BytesIO
+import json
+import math
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tarfile
+from tempfile import TemporaryDirectory
+
+
+PARENT = 'bdc802854b717eb0f07d732a08a4343c096f5084'
+ORIGINAL_FIXTURES = Path('runtime/automation/test_market_bridge.py')
+PROVIDERS = ('the-odds-api', 'infersports')
+PATHS = ('directory', 'json_reuse', 'json_1x2_row_reuse')
+VALID = {'valid', 'legacy_valid'}
+POSITIVE_DRIFT = -0.18106019022144249
+
+
+def environment():
+    env = {key: value for key, value in os.environ.items() if not key.startswith('GIT_')}
+    return dict(env, GIT_ALLOW_PROTOCOL='', GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=os.devnull,
+                GIT_NO_LAZY_FETCH='1', GIT_NO_REPLACE_OBJECTS='1', PYTHONDONTWRITEBYTECODE='1')
+
+
+def git(source, *args):
+    return subprocess.check_output(['git', '-C', str(source), *args], env=environment())
+
+
+def unpack(source_git, commit, root):
+    if git(source_git, 'rev-parse', '--verify', f'{commit}^{{commit}}').decode().strip() != commit:
+        raise ValueError(f'Git commit does not resolve to the full requested SHA: {commit}')
+    root.mkdir()
+    with tarfile.open(fileobj=BytesIO(git(source_git, 'archive', commit))) as archive:
+        archive.extractall(root, filter='data')
+
+
+def verify(rows):
+    if (len(rows) != 16 or len({(row['provider'], row['case']) for row in rows}) != 16
+            or any(sum(row['provider'] == provider for row in rows) != 8 for provider in PROVIDERS)):
+        raise ValueError('expected 16 distinct bridge cases, eight per provider')
+    counts = {path: {'eligible_with_drift': 0, 'ineligible_without_drift': 0} for path in PATHS}
+    for row in rows:
+        identity = f"{row['provider']}/{row['case']}"
+        if row['early_formal'] is not True:
+            raise ValueError(f'formal KPI changed at the earlier cutoff: {identity}')
+        for path in PATHS:
+            result = row[path]
+            if any(result[field] is not True for field in ('formal_kpi_eligible', 'numeric_output_equal', 'high_scoring_equal')):
+                raise ValueError(f'core or high-scoring regression on {identity}/{path}')
+            drift = result['drift']
+            if row['case'] in VALID:
+                if isinstance(drift, bool) or not isinstance(drift, (int, float)) or not math.isclose(
+                    drift, POSITIVE_DRIFT, abs_tol=1e-12, rel_tol=0,
+                ):
+                    raise ValueError(f'authentic historical drift not reproduced on {identity}/{path}')
+                counts[path]['eligible_with_drift'] += 1
+            else:
+                if drift is not None:
+                    raise ValueError(f'negative control produced drift on {identity}/{path}')
+                counts[path]['ineligible_without_drift'] += 1
+    if any(count != {'eligible_with_drift': 4, 'ineligible_without_drift': 12} for count in counts.values()):
+        raise ValueError('unexpected bridge case counts')
+    return counts
+
+
+def run(source_git, product_sha, output):
+    if not re.fullmatch(r'[0-9a-f]{40}', product_sha):
+        raise ValueError('--product-sha must be a full 40-character source commit SHA')
+    if output.exists() or output.is_symlink():
+        raise ValueError(f'output already exists: {output}')
+    harness = Path(__file__).resolve().with_name('reproduce.py')
+    with TemporaryDirectory(prefix='pr151-donor-bridge-') as temp:
+        root = Path(temp)
+        sources = {'baseline': root / 'baseline', 'candidate': root / 'candidate'}
+        commits = {'baseline': PARENT, 'candidate': product_sha}
+        for label, tree in sources.items():
+            unpack(source_git, commits[label], tree)
+        fixtures = sources['baseline'] / ORIGINAL_FIXTURES
+        reports = {}
+        for label, tree in sources.items():
+            command = [sys.executable, '-B', str(harness), '--source', str(tree), '--fixtures', str(fixtures)]
+            reports[label] = subprocess.check_output(command, env=environment(), cwd=tree)
+        fixture_sha = hashlib.sha256(fixtures.read_bytes()).hexdigest()
+
+    output.mkdir(parents=True)
+    summary = {'status': 'FAIL', 'fixture_kind': 'synthetic_bridge_protocol_cases', 'commits': commits,
+               'fixture_helper_sha256': fixture_sha, 'total_cases_per_revision': 16, 'paths_per_case': list(PATHS),
+               'reports_sha256': {label: hashlib.sha256(report).hexdigest() for label, report in reports.items()}}
+    for label, report in reports.items():
+        (output / f'{label}.json').write_bytes(report)
+    try:
+        summary['counts'] = {label: verify(json.loads(report)) for label, report in reports.items()}
+        if reports['baseline'] != reports['candidate']:
+            raise ValueError('the projected bridge outputs differ between the two revisions')
+        summary.update(status='PASS', protected_core_and_high_scoring_equal=True, projected_reports_byte_identical=True)
+    except ValueError as error:
+        summary['error'] = str(error)
+    (output / 'summary.json').write_text(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True) + '\n',
+                                        encoding='utf-8')
+    return summary
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--source-git', required=True, type=Path)
+    parser.add_argument('--product-sha', required=True)
+    parser.add_argument('--out', required=True, type=Path)
+    args = parser.parse_args()
+    summary = run(args.source_git.resolve(), args.product_sha, args.out)
+    print(json.dumps(summary, ensure_ascii=False, indent=2, sort_keys=True))
+    raise SystemExit(0 if summary['status'] == 'PASS' else 1)
+
+
+if __name__ == '__main__':
+    main()

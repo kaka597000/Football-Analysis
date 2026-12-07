@@ -1,0 +1,51 @@
+{
+  "commits": {
+    "baseline": "bdc802854b717eb0f07d732a08a4343c096f5084",
+    "candidate": "a643f36456105d2dcc616b89f0b53f4637568424"
+  },
+  "counts": {
+    "baseline": {
+      "directory": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_1x2_row_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      }
+    },
+    "candidate": {
+      "directory": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_1x2_row_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      },
+      "json_reuse": {
+        "eligible_with_drift": 4,
+        "ineligible_without_drift": 12
+      }
+    }
+  },
+  "fixture_helper_sha256": "8bfe69383db50224f8b22a126a86d0746436105eac6f85dc69c459d6666f61cc",
+  "fixture_kind": "synthetic_bridge_protocol_cases",
+  "paths_per_case": [
+    "directory",
+    "json_reuse",
+    "json_1x2_row_reuse"
+  ],
+  "projected_reports_byte_identical": true,
+  "protected_core_and_high_scoring_equal": true,
+  "reports_sha256": {
+    "baseline": "6e7231fb9c9c146eb18da1b61746a1ff4cce50f67067f6d0cd18bbb46b9782ed",
+    "candidate": "6e7231fb9c9c146eb18da1b61746a1ff4cce50f67067f6d0cd18bbb46b9782ed"
+  },
+  "status": "PASS",
+  "total_cases_per_revision": 16
+}

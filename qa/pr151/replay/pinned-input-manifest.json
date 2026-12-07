@@ -1,0 +1,1011 @@
+{
+  "data_commit": "dc8b608b04aeb39006887517376de85feb4b1dae",
+  "data_commit_time": "2026-12-07T07:38:11+08:00",
+  "results_for_review_sha256": "29744c8e21084491c57ac7ac7d67afd180f2612eb2d3650ba75d42968efd90e8",
+  "snapshot_file_hashes": {
+    "forecasts/issued-analyses/0104c9dc0ff5108aa682d6de2642c7810a3b00210f072a08788c9ed72f9605e5/000001.json": {
+      "file_sha256": "318258a09526aae49c5ac84c9536d0e3bc1d7ee21ab33124eee3f5249aa7a554",
+      "git_blob": "091b9723eaeaca415fd45acd31eb60e6850eb635"
+    },
+    "forecasts/issued-analyses/01f1e0434a7c9a99578c24fec4989aec478b845ad3e4b5d8669064a078e3e805/000001.json": {
+      "file_sha256": "fc2ec6c0ff51be1983f91e27e76b7ba8e8a1568552668e30cd3b4db9cc2cd516",
+      "git_blob": "946bddcfff3cf5cfac8a257a00e25fa72b65dabd"
+    },
+    "forecasts/issued-analyses/03684bbcf3818abb4912d8a65c56296d73fb1b8fc3fe8f4721312e155376dde4/000001.json": {
+      "file_sha256": "8d6a25b741dd0c2933678fa1a09c47a06f4a35828e9bb44b34a33bf5d1132c46",
+      "git_blob": "6d8c9a4bb29751654d3280ccba6938f6a4da593b"
+    },
+    "forecasts/issued-analyses/037109719a345374c7d216f12fa3cbfa26b2ebb86989355be2966398ee731ff0/000001.json": {
+      "file_sha256": "1934f2106a78e2d3ca99fd8c175979a98910c686e670e3ce62c5f6c86a1db686",
+      "git_blob": "718e3c2fdda4b00533adafe5acc2bed6ce75ffe3"
+    },
+    "forecasts/issued-analyses/0471cb80aede3cba5c2709b9d01ed472e94cc8995a74f749464f2d771144eab5/000001.json": {
+      "file_sha256": "2945ab0ded0641908af80877d2eb2e079c5a542d484ee032af368d9c349edade",
+      "git_blob": "6ab5fd04734b52743de30d362f6cd2b56157089f"
+    },
+    "forecasts/issued-analyses/07234bc82bb2592eec65bead249abaa06102ac27f0ec07232eb682a3a32cfc0d/000001.json": {
+      "file_sha256": "75d43fabae5ec17f5b52bcfa3c18e20c4ad286cc8d5c64cf7c33ae353d2319c3",
+      "git_blob": "b8b863d522869a5b95ed4acb850eca7031a7a792"
+    },
+    "forecasts/issued-analyses/082ee0cf5ed3be027080b89cb2e5f917a399c393dd11a41b0a4092a5f50c4544/000001.json": {
+      "file_sha256": "c8fa3e7a5aba2a51fd506aeeb0b4996f326bee53900439a5dfcf04d6ce3f9507",
+      "git_blob": "15e6bdfe9d371cab0b6572f6aa656a99b24e3ea2"
+    },
+    "forecasts/issued-analyses/0b34da71864411eacea31dece4229861f30bef59ddecb3dfbe6b133e4a95a1de/000001.json": {
+      "file_sha256": "d6d4ff27a1142e9d250d372a2b859b5e41d25c6d2f2c87d8dff96a7cf5048dfd",
+      "git_blob": "780ca351aba66398901545ad2c5319f57ed4f0e9"
+    },
+    "forecasts/issued-analyses/106991c303a13b8542b5bd84318784bdb3b4c14af33b139cfd88984f5649b5d1/000001.json": {
+      "file_sha256": "78009b17f0d382de5b47d8e867cb4aad1b665c51d5fa5974f7a8bf5c3dee5248",
+      "git_blob": "af0198e4c169c68a78106e43e38a3d15b5e455da"
+    },
+    "forecasts/issued-analyses/1529cb394a19f548b5f16dc6933b959aff784b4e96901a1929ab688e582b78bb/000001.json": {
+      "file_sha256": "c7e17990b425a4e6c9730bacbc904bbd7cdff62c3aafd1882dd65cd867b19af1",
+      "git_blob": "6e12805091bffc156a445c9f939613fc59fd01ec"
+    },
+    "forecasts/issued-analyses/1dc6055eec164f9296f7e4364064dbf417cbdeaa78df4bed610d76c01baa06f5/000001.json": {
+      "file_sha256": "7e6fbef53f66cbcc77a98c76303fb8255fafddd803c283e676ffd809b899f27c",
+      "git_blob": "74470e8c299483c54d137d3dea47a649ec47999c"
+    },
+    "forecasts/issued-analyses/1f4c95151994dc631df72e41e0a1f123450ace972b372569a1b072901ef70542/000001.json": {
+      "file_sha256": "e4e0c79b693d8e0d54d347c355479af8ad6af2bd403c35fd68daf766610ea553",
+      "git_blob": "42f66e25fc72feac2815437b6f0fd53881063224"
+    },
+    "forecasts/issued-analyses/2026770b3baa536bb35c1fb8ac25fc83916086885fbe57b49a80ca6b43d834e2/000001.json": {
+      "file_sha256": "8466712e6258fb0d63eea256d30380a5d0fd57d712c09bee1c015a0fd874f176",
+      "git_blob": "7419dfa858e322e21b8839a12a44ca0b2abdad42"
+    },
+    "forecasts/issued-analyses/2078675ec30905835d35b989821110cad607eba2c6361fe69a7f51a7cb1d8f20/000001.json": {
+      "file_sha256": "735bcd5f4adadf467599587750038b9f9a061dc00f75e1a74e597538c0378843",
+      "git_blob": "a10ee7753cbf2f48a339a6b1c23ffbe6ac9c488c"
+    },
+    "forecasts/issued-analyses/20c8e1785f744237976e1d9779c96d049c34aee60fbd12c3304986e0a5b14f05/000001.json": {
+      "file_sha256": "6977d2d08f581df9296ea01f106aa79248fe5addbd13f12269824ea8d76d8f88",
+      "git_blob": "5a83379e56f29a91923549698ba1d07d1a159ff4"
+    },
+    "forecasts/issued-analyses/29447df63f70f66fba5adf9b21d194284acdc40b86829f4d8a8f38b44d00c17a/000001.json": {
+      "file_sha256": "62f4dd1c3583ae40017a939902cc15e2089f610ea7f30eaee0aa5bbb78b6f149",
+      "git_blob": "4acc64c395af26b18652f95c1b5511871efb2ed0"
+    },
+    "forecasts/issued-analyses/29447df63f70f66fba5adf9b21d194284acdc40b86829f4d8a8f38b44d00c17a/000002.json": {
+      "file_sha256": "13121d5ec80f74e9177699a93b2ae76dd86730f0e9f6721533f41c0dc3e5962d",
+      "git_blob": "988ab2f90f250b41f9674ac50e5923881502519b"
+    },
+    "forecasts/issued-analyses/2ad380419fe96bb6b3058d9a5e73e5d4c3d2a6665fd3b06873f5bfc28e5bc69b/000001.json": {
+      "file_sha256": "6ee510bf5883d236129386633f7903726f928452cd29fc09092c9cfccf35c0f4",
+      "git_blob": "a9377effabf28bf787b04872c11ee58da5cc822c"
+    },
+    "forecasts/issued-analyses/2b131e88a2bb781c543f2106538328a607cc7932c91f1785780122eb65f8370b/000001.json": {
+      "file_sha256": "cc73d52e024ad14f7090b72a61f3fe483ff671e28359017194591bfac1f6d099",
+      "git_blob": "a6e4610b45cf37f01503fb7b847579995a4e67c2"
+    },
+    "forecasts/issued-analyses/2c6bde4a72ab29f8edcbb5a6b055976db8c3856d4f3f8f430d673fd8a34249db/000001.json": {
+      "file_sha256": "c907159d0fdeb93330730e76a3d0662d65134c7590d9932e38bb9a29aafcb179",
+      "git_blob": "6c8d4709b8ef9307bd5959881269f6924af57a82"
+    },
+    "forecasts/issued-analyses/2e1334d7e5bd3ac086ab2f1d7b09db03bffd7ce7b796840f4a58528309378a90/000001.json": {
+      "file_sha256": "99bc20f279f91228a7dbb23b9e36a630583b5fd225dbc3a1a498aabbebf2608c",
+      "git_blob": "d93082fa0b196035720a68eec50ff63f74494108"
+    },
+    "forecasts/issued-analyses/2e7576252b390d9f14d9ec27c85ed01f7b2eb0500c8367d56d4052f741113539/000001.json": {
+      "file_sha256": "f392b8eb26b974db1a7231c598acb7df8cdc9aaae23a480c12cf8678a17f9b64",
+      "git_blob": "2e50c4951663bbb20d230c954de7ecb5bb93d085"
+    },
+    "forecasts/issued-analyses/30831e3b01ef50d0f6a5fb2f4ed6d7026bed5dc80fca574324cf769e7d3a8baa/000001.json": {
+      "file_sha256": "11d4e542184ff292bf40b22fd70019baa018117cfa3137c10768cda4a27b7c40",
+      "git_blob": "bfd33335b741ff4b6a23dc065ff4394d6c1f9d1f"
+    },
+    "forecasts/issued-analyses/309dcdbbd166884c6e3eb21abd606b26dd78bc38ac81a325aae2c9945862093e/000001.json": {
+      "file_sha256": "d6336f8da371aa116da06fd8f70d7a2febba02262394dfcd171adfbff2090103",
+      "git_blob": "27473366c4db772fe7f366bd158a585a17f94ee0"
+    },
+    "forecasts/issued-analyses/32b8f72d9ddad5529c2cfc0d0cd188ea848759e85f21b4c5494fa1813ccb0d4d/000001.json": {
+      "file_sha256": "f7961afd08f2fbd693cfe229d7baca7a9935c6d70475b660e2a64e437c98d1d2",
+      "git_blob": "b607a033e071c69ee9bf53a213db3a88592b19e9"
+    },
+    "forecasts/issued-analyses/32cf91e9a05ad3835ef1a932bff23e9e42a73aa5f0a16bd26ccff298049b592b/000001.json": {
+      "file_sha256": "93b87d3f2e75d3d45d05c400967be97c300549b85c25604b80fa3ea7046de385",
+      "git_blob": "ec895eaa3329db30540f4b8e8e51fd867384e446"
+    },
+    "forecasts/issued-analyses/33a8eca28f9720c9b19c62eab86c5a72b78286d0a58439706770e4af902e26ef/000001.json": {
+      "file_sha256": "ec9ae825f5b92f4678db45d76d1c17f20e9766e311f4627df64a75e35046aed2",
+      "git_blob": "78d0025c53f138677fab881864083c0b1bf21099"
+    },
+    "forecasts/issued-analyses/36190b55d8cf752b31b68904583cfeb2c357bba9ef105185dca7c095f5bfd8a4/000001.json": {
+      "file_sha256": "5962c86c24884c25812057d87bfc52c54986209c7351e2708e78d0b89bcf4006",
+      "git_blob": "2c75949ee71aa8aac9c1d4c591ca8aa88df6e33f"
+    },
+    "forecasts/issued-analyses/37e36c73bcf0f2c3d9293e0c8c91a89ad608986bdca3ac45dc3885add69de3d4/000001.json": {
+      "file_sha256": "16bc1f42f1b0ff3398f0867dcacde3cb1053ddf96a5aa33705bf0b089793d178",
+      "git_blob": "70acfda5b7c18f6b9a30a38925c14b990b4d544b"
+    },
+    "forecasts/issued-analyses/3d764a3219628c94f133f5b4d8fe7816859b3b5611dce18a1d66febbf24c0a33/000001.json": {
+      "file_sha256": "76e3e9697ad6325e15772898e9d8a07cd80506263ad30ccee6219dabda7cda77",
+      "git_blob": "8caadb5552f3e64650a32df58b595e17991770a0"
+    },
+    "forecasts/issued-analyses/4691d74ffaee33493ff2c68dc03e1712f91d01dfb086e5c1e8c3e00555048978/000001.json": {
+      "file_sha256": "7e19109b5cd40222864d326e75f23d72e91548678ce09dcf565ca16ef3606105",
+      "git_blob": "16e0971a2e6990946392a5b1cda798146a15d473"
+    },
+    "forecasts/issued-analyses/46fb011c509d6428a5a89b65ca18aa83d24bce200a5e02a375d9d2a3d1803d4b/000001.json": {
+      "file_sha256": "145a45dbefa3b2a6761cfa5c59985f350a1170898c910711f95d78a340e2b3a6",
+      "git_blob": "cffcb89991dcf5c2e432198da841345308f615c9"
+    },
+    "forecasts/issued-analyses/4b7e29a2f860f76323ab35c7908927cd0ea03acd29bf69f4a1c8697b9cb5059b/000001.json": {
+      "file_sha256": "7f8ce42f3c8c131b93cc34e847fa9f3085b14b6a7a08b62020aa30b22e4f6100",
+      "git_blob": "8488e75e2a7c9d418a5aabfb55b02f45723c49a0"
+    },
+    "forecasts/issued-analyses/4ee6c3fd9d53067ecb36e9516af975ed945673cf21545cfec87f9bc18262f554/000001.json": {
+      "file_sha256": "6e29f79aed69983fffcb597d86a1be3d2e53b81454ac16c5102d06be233b601e",
+      "git_blob": "e17e6e6c4c6389e0fa44d778474c017c7e9d42d3"
+    },
+    "forecasts/issued-analyses/4f46e47d0e96db08039073f5241c3d27769ddb865597af629fdd168c6238c63c/000001.json": {
+      "file_sha256": "4995b3b0b523c7f04b74bd86a061bc6b0192157118c5fb172cfe67d43cfbaeb3",
+      "git_blob": "a323b627ef3888e761b6aec3f4a55a083245a9ac"
+    },
+    "forecasts/issued-analyses/4fd98c3c4a7156e672d7f94ee9ce55ff040f5d8a847a427caa1d90b2edb510df/000001.json": {
+      "file_sha256": "0eb3bc5cde72a1ac359e3614764875c77ebfdedbeb35243bb7a2dc984665677a",
+      "git_blob": "0de97099dd356b30a9720e0564f71c5767011ed5"
+    },
+    "forecasts/issued-analyses/50037af53cdbb7c2bd1e3bc4cf9b31ba2546536bc25e62ea34d0782a6bb68c62/000001.json": {
+      "file_sha256": "40816798b1887f76eb0812330b2d9a71fbd810e6d2702ac1c11432e09d3ab467",
+      "git_blob": "f4b7ed04b12154c38983b9e15b4bb1e400c2670b"
+    },
+    "forecasts/issued-analyses/525ba8abf19f1ee181e146a830d1fd9dd5103349a52bfc787242e43c09b0231a/000001.json": {
+      "file_sha256": "f6d94f0d2b20d826d1a21bc72101d26de725669bcb823b0f1a2de74187745a04",
+      "git_blob": "05e7c4cf9af18e77c001229f016fccac7bbbc729"
+    },
+    "forecasts/issued-analyses/527c8afd71a0a88fd7d094b66f84fc0cbe4ee1277b1fc2b0ff10811b6334490e/000001.json": {
+      "file_sha256": "6df077f16e7efb39b61431a77f17b2eb2b0467db5de4d0267eab170417d5c202",
+      "git_blob": "e953a111c15f6cf079c1da727715e5032702a58d"
+    },
+    "forecasts/issued-analyses/532c1f31f42c35cae392c6cb2631e0469c2f605feffd1ad9b8b3e9393037e009/000001.json": {
+      "file_sha256": "3f775c83f72479e7c318a2a5b766b1d3001d3ae526364a025e770b6e1c1bbdb0",
+      "git_blob": "37c70af596987153787a3479455d32abdaa2d450"
+    },
+    "forecasts/issued-analyses/532c1f31f42c35cae392c6cb2631e0469c2f605feffd1ad9b8b3e9393037e009/000002.json": {
+      "file_sha256": "69360aafbea13102e4c03682d61e5776393177a581881bb0dbbc464f99ea8ee1",
+      "git_blob": "3da13e400d054c6befabc919b4a55c93e8027a78"
+    },
+    "forecasts/issued-analyses/5498e484f6af7ff034fc76e7d8d6db6f02ecba3d7a083827cd3e50c7f52eacf3/000001.json": {
+      "file_sha256": "e7d29e8e4c03945d088426721c9ae10f2d77a5b195fe532b9ab2a159c0bdde96",
+      "git_blob": "1d16e33d0980b29f485c45fd512dd9624f327ad2"
+    },
+    "forecasts/issued-analyses/54d29399a9b28e09613bda29d9839446edefbafae222478146a5229818454a58/000001.json": {
+      "file_sha256": "11297425d3b4c9d4ef24586b51e57f3a74eb24722469a18626dab7374f344707",
+      "git_blob": "c171701b566113043f4969346ebd03abe36a6354"
+    },
+    "forecasts/issued-analyses/54ddf7e23d6c0e2ed89121ec155a3414c40d5d4b08fd111b5b3c08b13dc77efd/000001.json": {
+      "file_sha256": "4016f8702761be3d18cb3ebc4ac94b4a9efb5b28590e9f8785ad8a7bc2068d20",
+      "git_blob": "fcde190a6ff645ea9349fbbf2c310006469cb31b"
+    },
+    "forecasts/issued-analyses/557e16561699fbe43cc5cba480bc95dd4dcae51897e72503e10607bfa016bea5/000001.json": {
+      "file_sha256": "20139f3ac260fb7dca967146e3728e6d31f38a3f070e916fbceb935bd38f56ac",
+      "git_blob": "271608a7a736613b1c3a971e43ef312efceb1ab2"
+    },
+    "forecasts/issued-analyses/58ea343c9f64b3e58826283fa28b64c6aff101cbb36e9fbaa7fb71e2cdac7957/000001.json": {
+      "file_sha256": "4f353a419199010942a81c12dbd5b38ff45cfe4097739578194edfbfcf50cc0e",
+      "git_blob": "d86fee32a7cd571f626e5a12db750901c8627157"
+    },
+    "forecasts/issued-analyses/5e440a9ec13cb0727fc44b8c722d51dc2ea6b7cc4bf63952dd4de6dd5458beba/000001.json": {
+      "file_sha256": "9b1a4c0e07f1e82def6c5513d6c9707a796b1443c4e62c3019211d5e9003c0b6",
+      "git_blob": "ba061890028638984ba07d2718161a916751a477"
+    },
+    "forecasts/issued-analyses/5e68ab31f050954caed8515456fd31bf9a3f95c12263e020f00df0818a911cd3/000001.json": {
+      "file_sha256": "1023f65309825c1d7e967a2a3e859eebb1ba8dffd380e0a50d79dc40a04da466",
+      "git_blob": "be9d7ac578f900b482a538a5c444f030962e4011"
+    },
+    "forecasts/issued-analyses/609f623f1ebbeb489c6f71e39ce0b1a4e8fc76345c7136c7a92d48089da0da0d/000001.json": {
+      "file_sha256": "b80a0e8ea9f353842fd6fd6bf4867ea536724ff4330a9dfd277fe8379c2172f3",
+      "git_blob": "cb16e60df235aa696b835dbf1449ae652163eef3"
+    },
+    "forecasts/issued-analyses/60dc4db479d7d44e226cbc6be04adb2fd2b4f82ef09ed88448a9db3e41d2a3fc/000001.json": {
+      "file_sha256": "73a10cefc7781f5cda0f626778c68a0b22988149c0093a82582e79c15afe4407",
+      "git_blob": "fe2cce70495b02306cce32e3ed7cf48cd47f6454"
+    },
+    "forecasts/issued-analyses/6547631b1f2cf225161f08c8601182fcaea31edf0ca2264831ed45d0c448944c/000001.json": {
+      "file_sha256": "42e890b0c95b7d3c527d399ca4ee673aeb4f668c3ca5626fdf70b11a1899ae94",
+      "git_blob": "a3fcd38115d33f1bd55efb246f68ddfa893631d7"
+    },
+    "forecasts/issued-analyses/68d61d1823e334544f51a27fd014e9713d01403dd8405bd110edb359f3ebec83/000001.json": {
+      "file_sha256": "345d404fcd830dcb751084938e064527df1d97585c66b3dbdd0b7878e520ccf1",
+      "git_blob": "27d1a2afa27e2cb9900e548cf6ad6bfab0a57a92"
+    },
+    "forecasts/issued-analyses/68d61d1823e334544f51a27fd014e9713d01403dd8405bd110edb359f3ebec83/000002.json": {
+      "file_sha256": "01d70945db9d41462c7ef8c0ebc6fa4d9216c53004c25b3375e6b33a548427ea",
+      "git_blob": "08e14aacabbfd24294ea42a15ef62e52b8d10c9d"
+    },
+    "forecasts/issued-analyses/6c461ca09768894d83d490413cc4d4f22181dc774a89abe0a90cade0d4426735/000001.json": {
+      "file_sha256": "20a05f60dad85d68b5e99338ce562c259ee1df394d51418094051b66fa04a63e",
+      "git_blob": "d6a406a47f0670ba18c375d7aa9bbcd13d19e473"
+    },
+    "forecasts/issued-analyses/6c571b8d3b1a617ee269247a1fb01f2ad13dc80cbf462de9d72ada5cad29fc17/000001.json": {
+      "file_sha256": "bf1df8a861f6a340871d1e9d3246a82ba107fc7442cc2c8840353e98549af395",
+      "git_blob": "46c33267ef021fe4d357e23d0cb23232fb85e303"
+    },
+    "forecasts/issued-analyses/712ad91726e1f865ae3bbc4d3916b19cdc6c9cbb512c823ec78b0685526122f5/000001.json": {
+      "file_sha256": "9cc423c58b908bc973dbba9d24fb8e5e25e6019128b96d1bad6b7a69a9d688f8",
+      "git_blob": "2018aaa9b9534233fdb5ad4babea1f6bb17f5fb1"
+    },
+    "forecasts/issued-analyses/7619152d17665559fac3839046d6269ff47d9cf06e5c22f1c0d829632aea76df/000001.json": {
+      "file_sha256": "d0de92206e8588ad8cea46bd75ffccc700be5d3e4f1f504fe766afd60c4e0e5e",
+      "git_blob": "dc22ac20308a1952aacf6281c2e6df472fc6d84a"
+    },
+    "forecasts/issued-analyses/768479b04161a8afe1059d9b0bf7ece5c464648f1f1fddb47830743c6d42ce5f/000001.json": {
+      "file_sha256": "bfe7080c1785187c72ae1cff57dd0c9fa26bec8bdd95e0817803a2b64607e488",
+      "git_blob": "899b55f2a6d496cfc50982738277c757434d4dcf"
+    },
+    "forecasts/issued-analyses/76af93762e26d05ae4e8cd75f4a02b2444f05b84a3093b31b0726d65448a8328/000001.json": {
+      "file_sha256": "2f1d20edb3b13b0061c9fb659a3c7626636cefc3d1ea64c5ccaf1735d5ab95b0",
+      "git_blob": "4792eaedd2dccd2597144e46665e059713449eac"
+    },
+    "forecasts/issued-analyses/798e0e0439e099a4b7ee5a263ae238fac043ffe62bfb18ca596fa252559598e2/000001.json": {
+      "file_sha256": "90e559f4987bcf71d0ca03330218d14a05964741a2ee19637684995756aad98c",
+      "git_blob": "eec607dafab011e02f2f400372801c0360002f72"
+    },
+    "forecasts/issued-analyses/7a18ceb86742896c909e7212debed259e5f28f24617de09b3a286496269078aa/000001.json": {
+      "file_sha256": "1c3dd0d48325e7cac0e551e4b67b89cdf7d72c719122acd087e6568c29984e1e",
+      "git_blob": "caa2a413411bfc516cede2ce363a3a0d0df83788"
+    },
+    "forecasts/issued-analyses/7a9d71f597e539c15fd2d33935f792ae2cba89c6010ec4c909142089083c3f3f/000001.json": {
+      "file_sha256": "202856eea0f2145722720597affc075f84391a21cef09b1fad49edf85e64710b",
+      "git_blob": "73663e91859bae89789545fc302445f8add4b892"
+    },
+    "forecasts/issued-analyses/7c08b39bdb8cdeb959f573fbc28d7aeb441f5b3138d4d068a7ca26ee6f95d6ea/000001.json": {
+      "file_sha256": "dd8c09fcf36cb10f2dfb0d6816a298f3861010dfad4e6fcf84946e02769012c9",
+      "git_blob": "a1e840d7f33ce578aa0e49d49707100e4b7bfbe9"
+    },
+    "forecasts/issued-analyses/7cb8d7fa833e843d8033f179d807a80be8533c4ab88b11b3e917abff51ec3011/000001.json": {
+      "file_sha256": "d1a7240deec35e55f66fff0931a1e1b228ad91748ac232bc04fc6158cc91cb97",
+      "git_blob": "96cc201750942ad87ac697ac5e4c54bf78fa893c"
+    },
+    "forecasts/issued-analyses/8130a809abad9fffb7807d7b311fc4df82e2b1e7a72325080d5f3a1025f6bc4f/000001.json": {
+      "file_sha256": "b4698ac53b45efc4214943fed7afeed5fce9b727ea8caca8fa99abc39bc198bf",
+      "git_blob": "90308e33f016b974317ac8a4e0c63abc7d712b24"
+    },
+    "forecasts/issued-analyses/8172ca529340890d41f44450f71043c8fdc72484c6bee0295b7089a81fbc0421/000001.json": {
+      "file_sha256": "2f27c21c24f8ec94821c8856d2d4931e42c9eaaa36b746a649f6996471b90317",
+      "git_blob": "7024d9adf95614fa4b8a513dfd47960010a2b5a1"
+    },
+    "forecasts/issued-analyses/834d98bc64235a326fed761fc85878269047645449cd0e1acd8b5ef19cb6e4f0/000001.json": {
+      "file_sha256": "1752f6acff7ff84d2dc50276e334215b3251b87dd262ead140db269ddd271988",
+      "git_blob": "5cb6cfa5d217971a662953e68b3e340d012465e4"
+    },
+    "forecasts/issued-analyses/845353b3c6a3e8a87754ff8dade5bae4c7bbf278fe7632813c25b49238f32074/000001.json": {
+      "file_sha256": "543b0c4ac8a85a8d55ee107efd0fcdb4b96721fa46d9884a3a46174097768420",
+      "git_blob": "d8371ad3a6bc6f919266a41403eeebe3c60b908b"
+    },
+    "forecasts/issued-analyses/86f4d58f8a9ac4d5ca5d062af3941e458073511af44d01ed4f27433c4abc18ba/000001.json": {
+      "file_sha256": "9f47d8f3a3de1f40e3bd347d8a5d193c7ad42ae257ef3e11e7ca4839cba2e6e5",
+      "git_blob": "3f7a8f773232d5025498c71e95b1e88739b74fb3"
+    },
+    "forecasts/issued-analyses/8e9de3b75492655321d314f9832539704445591fd079f466dc750b2eb6271851/000001.json": {
+      "file_sha256": "280588f882adb0a6ee52e1465f1ee5efab1b3ded211b29bb54f3bc04ca206c69",
+      "git_blob": "ab04cda1adf58bf23e09e28f516787070c07dfb5"
+    },
+    "forecasts/issued-analyses/8ece5d018009677d64c71ca2b68193ea1f2f063f5d9bd5dc2b746bc0efc11f94/000001.json": {
+      "file_sha256": "f7d96a296007119682cf392828d41c6c347ef231ed5f07382e7bcaef68eac69b",
+      "git_blob": "a5ad53a228ba3d0118cf7b66f1de39e36a722a8b"
+    },
+    "forecasts/issued-analyses/90e216660b9121a2b5581c9889a93624965361b5d752457743308841528ae4ed/000001.json": {
+      "file_sha256": "ffcca03b2a10fed763c5d1235786fa7ddead2e499a6314c65ccb075529db02ec",
+      "git_blob": "e610910290b961eeacdddc142c3e2c9661161b4a"
+    },
+    "forecasts/issued-analyses/9141a973ba4824b9f0d58dcb4ce5b9097b44285bc65cc55b6f18dd76cfbceb81/000001.json": {
+      "file_sha256": "cac6d645d6fb99bff98c8b1a1fcfbc5fcba21e9c52a62a628ca8efd9e5fe160e",
+      "git_blob": "b490c2b2667b18e3221286b8a1d3a907cc6263ee"
+    },
+    "forecasts/issued-analyses/92223f8fd4cf927fdc54a74630f0b2fb5d38ceffb9900c4381935a64dafec4da/000001.json": {
+      "file_sha256": "74b7bfc516164d9e843531420854c57b32a396adbbe91b1d2c325224306affbc",
+      "git_blob": "a5dab23027d28fab316a1cf91f3fb80b019f13e3"
+    },
+    "forecasts/issued-analyses/967d83dc988cd10cacfc4e1d4600c8784673abeff4c468a0a11ee15d4d3a2482/000001.json": {
+      "file_sha256": "b2363fce5c5c77efaae9f9c9a1c7c54968f532a83c52bbd9dc2af24f1e580861",
+      "git_blob": "2a3520ae15a3bd16f403eae2ee2a698ca3da76d2"
+    },
+    "forecasts/issued-analyses/989d29a3b284e49a2a51826f58391d976a7a928baabf8cb91e8d66a72b59cdd6/000001.json": {
+      "file_sha256": "620a93d153585f7b64f96aef6e21e7cc7a691dc6e857cca619cd1e653b529322",
+      "git_blob": "35c27570ae9d76bbbc05d7ecf669c2d70677bfaa"
+    },
+    "forecasts/issued-analyses/98e398ab0585e662a78dab71288eed2234a2788938f740fa0e25281ecd2560b4/000001.json": {
+      "file_sha256": "7210429e8c27e9a2daccb025f15775e4502d07c7385fae6184a0bd68ae65e90e",
+      "git_blob": "9c310e902146c9245bc941d79bfb0d3de2b0e6ed"
+    },
+    "forecasts/issued-analyses/998c936cffcdb809fd2c47f68d298e740d4d6ee36ac9d4120363fcf71afdf7e6/000001.json": {
+      "file_sha256": "8892e11c11e03ecccfd83099a4314abdb5601e461086b4b584cf1893cdfef07f",
+      "git_blob": "e1f2f0196d0bdec2a470a2b986e2c6dcb5a75e85"
+    },
+    "forecasts/issued-analyses/99f57bde13ccbcd514c6069cb00809629f836c92df808e37314e5c8df134f2fb/000001.json": {
+      "file_sha256": "5f4c5d7e6359d1889e6588648e6a33aa6ad2b34d07b9b45cc579d88dd504a479",
+      "git_blob": "10132cf457d2b4729b9f7ea95018e9a82589c2c9"
+    },
+    "forecasts/issued-analyses/9b6febbdb561705f5a881aad4b6ad93b622d8a9e9fb5c881fdf2ca3d4f453ae3/000001.json": {
+      "file_sha256": "f4686ed5749bf06f5b73f5ce77118d1e60ac4aec833d06783ded106d13d9df3b",
+      "git_blob": "0dc256eed45626ee0e6f5da61d937db9cd4e24ef"
+    },
+    "forecasts/issued-analyses/9bb5f0e21f39f4ffcc2c16fb777659329ca5874f9243f942b29084d412443bb5/000001.json": {
+      "file_sha256": "44fb1759b3870e08a8a164c3b76c991844b677d390de6ad0183d2bb65ca1921f",
+      "git_blob": "180ab63a1ff18dac31733cb4471bf93e03975fe9"
+    },
+    "forecasts/issued-analyses/9e26447a060964fb7b9be0c5b42a7b6e3b139b6b10b4f430d96c103f8811d9eb/000001.json": {
+      "file_sha256": "728cae6a3a47dd7ac460a903bf02d79d9a49f02cf561fafdff657de780744958",
+      "git_blob": "fd2337becadf313f8580c5f28542eea8228d0ea2"
+    },
+    "forecasts/issued-analyses/9e3f267678d6a52f260084f84c8ad7204f26a67ef357e7c6a59bbc20cf2ca69d/000001.json": {
+      "file_sha256": "2ed07ea9ba148a880dfafaf348c1c4cebd42ae16dbeb61b76b86f06d9cc90643",
+      "git_blob": "258e3760a2c3c20df0372d86eccb90eaa1cb2b1f"
+    },
+    "forecasts/issued-analyses/a048f5b50b038ce58412e61ffccc60a45a58205a08d27144f47e3966a68e0ff4/000001.json": {
+      "file_sha256": "874daf7a078905d17f224fe0cb33d77bbc8146eff70543892d8908b266476ac1",
+      "git_blob": "fa1dead5a9eee9656e8f57fd129be5a6c913ebfb"
+    },
+    "forecasts/issued-analyses/a0c759279a0418d4a57fc3928b81a7de01aa66c564df7f322ad3a72fb3f88e6e/000001.json": {
+      "file_sha256": "32acd525ce19e3921f232fdcf5e8d2b5801908663dca7e0ea7ea361f67798dba",
+      "git_blob": "3b4c952bb41538425c8ce87ac489d150278c6c54"
+    },
+    "forecasts/issued-analyses/a345193300f68d0748ef477fefbb560e6dfa056c77732a19d286aac304cd35d1/000001.json": {
+      "file_sha256": "c67a991a9f6c61b94f72d04cb5fd1dfc3914b01308c35cdd70de6efabaf332e2",
+      "git_blob": "b922e357ddbe38d44d0fcf4293c65190b3020376"
+    },
+    "forecasts/issued-analyses/a3cf9266f2d6a357dc8a45548d51fa7add3986767e3f785095ecad270fb11f58/000001.json": {
+      "file_sha256": "aac7bebc0f72d951458c88de216cd2ded809a12330d0af31af52aead724bcb3c",
+      "git_blob": "c2dbe648fa927e2e1a4db323c17fe39ac60ab5f8"
+    },
+    "forecasts/issued-analyses/a62fbae300fc5cebe42d42fdfa7ca32fb40518d4849a4b551e23bad471785ad8/000001.json": {
+      "file_sha256": "e3ef6ef281412172c7e47e7ea6e788497a7a365a8990cc04a62e9d85b4a7738b",
+      "git_blob": "a30a0a44a9284887d852faf52cc06091a61cd795"
+    },
+    "forecasts/issued-analyses/a7e7f0227e61ea3363f3eb2c5135ba3b39165f476ee0e30a610cd5e9288fe292/000001.json": {
+      "file_sha256": "597c811c1567be6c5e90d050fda6fbec816d0c8aab70b4436f72c9ad41812814",
+      "git_blob": "ad3d971202e34dffcf71162329657a341c85f1a8"
+    },
+    "forecasts/issued-analyses/a914479e65de6cea78e00b91e52e3f2745e437395b30cb575dba572cccf5f980/000001.json": {
+      "file_sha256": "99e56ac6b66a125b95b6453b0e4d4a6f67a116ce2939ff718074139a346ead7e",
+      "git_blob": "2dba22b469acb4482d48c9968cbe3ee6eef78014"
+    },
+    "forecasts/issued-analyses/aa15d132049a3481d9fde8f58316932ea68752e082b3de52f76c19be2d787cc4/000001.json": {
+      "file_sha256": "3ba25c9dbf0b0988a04fbf394d660251259ad876f553f83473c935da30e84f85",
+      "git_blob": "4089fd2b40f12d5d620fc44dff764e11c95e452b"
+    },
+    "forecasts/issued-analyses/ab692ab1f0adcba927d745ffd1ddf3bec7417cfae3a5d929e0737edfcda6bf79/000001.json": {
+      "file_sha256": "611e5ecb710572d020ad078743622fb28fe5ee59889bac87af93e414ba73ffa0",
+      "git_blob": "fd3805a21cb0f8c62d20335fd72633356236a876"
+    },
+    "forecasts/issued-analyses/addac2a16c0eb9ba2420361a4d4af5d8fac788572e3b0388148f16713ae0ac6e/000001.json": {
+      "file_sha256": "a320e0d97c7cef155cdbc6899000afb5ade736048f357df0cf20b66c1d8b8329",
+      "git_blob": "a043da1d73e87003e547193c6c123921b3c7e61b"
+    },
+    "forecasts/issued-analyses/aefc9f91e1d923fd6e66e6cceb474180154ab4a7e975f398e66508570a87a992/000001.json": {
+      "file_sha256": "e5138cda366babd21e035428d84ed51b3708727bbba7d78a670e461b29f1858e",
+      "git_blob": "c21cb73ad0cbdcdf20f40f1b150ea23a7b3e3ca7"
+    },
+    "forecasts/issued-analyses/b0804b471a117c34deda312fc67bac273b9d6863cd0340e7075dba70f4035113/000001.json": {
+      "file_sha256": "c4e1756f35d414cf5ea4c90271c263f8cdb1f90f4027f443e1d25bd3c86114fd",
+      "git_blob": "7a8587ab50ae92fbcd40a15899d218f743216d58"
+    },
+    "forecasts/issued-analyses/b269227629ebd4ca96520a4611ea166887225a8461eb58565b02476e8512c7c7/000001.json": {
+      "file_sha256": "d4f050cbb459203ced6894c7fed642079a1750580b107d893a4df2f83ecc495f",
+      "git_blob": "4301d4ee98a729d3a02344e9972495a960122928"
+    },
+    "forecasts/issued-analyses/b40c835e3a753f0e294ebaf1679332bfcd052a46899ab8adc9b2deeae27ac1dc/000001.json": {
+      "file_sha256": "966a06f7281ca9842b3c46ff97cc17425e58684066b33bb6aad4cc4990c70acd",
+      "git_blob": "7d47dfc447f945008747386b68e05bd43b7fea1a"
+    },
+    "forecasts/issued-analyses/b6b2149b7247846afddf249a0a3101c479bceb6cba61281860fefd99c8f6b77d/000001.json": {
+      "file_sha256": "c3b472da9e3f9c923012cf7f92d3b4dc3f0713907cb5dc49e3ff45ba4a656a79",
+      "git_blob": "174488be1fb3b17510c827beecd7c9f62c4a6339"
+    },
+    "forecasts/issued-analyses/bf1229db0d2b37d1afaeef5d8fc5c4890f236196f3941558093c9d147b62004f/000001.json": {
+      "file_sha256": "4efacf0dcd1a915e5e613c629d848f5a405bc6a5f6d41b0d43819bcf4800b067",
+      "git_blob": "74a3a2c1f851c5542e858019db0d645f448dbe39"
+    },
+    "forecasts/issued-analyses/bf80004b120c3ff3f180e9dbbd78ee713760b2b85bd3d4aa9c42405d5ab1aba8/000001.json": {
+      "file_sha256": "7aa657bcc43fbfdbaa361382d49c343ffb05226399dff0337ad36fce9e063469",
+      "git_blob": "27958fbb13cd27f99a805055a453b3660d554660"
+    },
+    "forecasts/issued-analyses/c20734d1ac2ef4312b730f205fdba10f0af3acebf9b6397a3606a8dd84a737dd/000001.json": {
+      "file_sha256": "fddde8693b36ca58711ff142a8451f379a50a62a75af322e14bfc55919600682",
+      "git_blob": "5c22714307d28f5926473743e3ce450d02865416"
+    },
+    "forecasts/issued-analyses/c207dbdadad64efb4aef9a11d82f02c8742e66ec3aa0821ea30c64f626f87bc4/000001.json": {
+      "file_sha256": "82f2407e618908abb0bb81ec60190c43990659584f3514d8d34a08f30505d0fc",
+      "git_blob": "dad6fdb3eaedbeecc51f98a036b5fe8058ee30f6"
+    },
+    "forecasts/issued-analyses/c3ba01156c47be4b25075f4ed7c221d0cca9c3dd8de8ebe3ed75f80da2392b86/000001.json": {
+      "file_sha256": "9d7b7c6a5bc77f249a9f899d83831e333541b1991bdebcce7c876ba704c1aad4",
+      "git_blob": "7a40b4d0764b4f3902935a9c958ea1f64315aef4"
+    },
+    "forecasts/issued-analyses/c3f2d60058d48d82e4db241a1f8bbd7f3a9bae6dd7bdc8854fd80408909679f4/000001.json": {
+      "file_sha256": "b1fd5925fa303a359949fb52996e2368516a07136471f64cd3e2d554669ad472",
+      "git_blob": "8355433ea693ca676794b1247bf8221de56db2d3"
+    },
+    "forecasts/issued-analyses/cf29bcf79e3fdbfbe090b3f3d259d283faec3e0eaf0da0301765ca4a1948ad13/000001.json": {
+      "file_sha256": "fa91ed8f04ddc76e989dbcda7a5868c58e66ccea07838170158c26c9a25976ea",
+      "git_blob": "8fe5dd497135069a70ae1c0a5403a1fb638a3c30"
+    },
+    "forecasts/issued-analyses/d06c91b88835efb17073b96585032c7f3e70106013de060d4d180da655dce680/000001.json": {
+      "file_sha256": "9753a28d2a5aaead74a08916a16ed34d452916be9ea6d1a11ee6f9dde0494c1f",
+      "git_blob": "1100170076fec4afe48ce6d6a766317a885aa389"
+    },
+    "forecasts/issued-analyses/d1698e36b3b822d6c267617ec12008c57caca7a0ec443178545410a168b6a430/000001.json": {
+      "file_sha256": "0f8d5b8db9a5fbca3606caf37c3e499042427814854bc270ed45685ae015b2fc",
+      "git_blob": "b78c24b2e14f175b4b0e311b0f5b5e55e464f9e3"
+    },
+    "forecasts/issued-analyses/d4f9346931dbabaa55511b3e90729432e045ec80b2d4b60d8090407d3383d002/000001.json": {
+      "file_sha256": "a883020063cf6bd63effc5d0b4a8449844eb6fb4e9f0ae27defd096f24e3cf7c",
+      "git_blob": "95119664a5d556608055edeeccc6937ac71ed571"
+    },
+    "forecasts/issued-analyses/d8105a81cb54b3bb843ec3188c57cef8b901a43e4f24b2e4a825625735fc5d1b/000001.json": {
+      "file_sha256": "d6dd9ad2e0715668454bc8cd07deb14806098f7322ab344baec895a5fbe05652",
+      "git_blob": "c92bbd6b7234e624f7061711f13fc0180f4ff981"
+    },
+    "forecasts/issued-analyses/d82746ea27db1c5aaf513fffc2476125a2ee42a81c1d1eea730cd05689d8bcb6/000001.json": {
+      "file_sha256": "c2a340b0ba45dac2bd43b21d38a64b9a2e307bf8f9dcf06e619db46b0b518b3b",
+      "git_blob": "3974d135b49d60e428f4f8b64c50f6f17227bfc0"
+    },
+    "forecasts/issued-analyses/db1893e8dc5ffee50477bc982400e27982159c4f38a70ff2c49025c902c0e5dc/000001.json": {
+      "file_sha256": "686f11872171eea1a7049737e9111c0681009a61cf4d76f7ba4cf1cadb312516",
+      "git_blob": "404657d69d2dd867c31eea85d52e725fbcf309fd"
+    },
+    "forecasts/issued-analyses/e124132c4f7f8b2da2847bfaf5ebedfc9e1fa9dc94578575b3bc563434c52e0d/000001.json": {
+      "file_sha256": "18e92d0fd085f8d92226b88f3681a9e9e527d4c205e11293e6f26732c5458bdb",
+      "git_blob": "ac9e86c4cf8a90a40cf5b31079da40bcce17174e"
+    },
+    "forecasts/issued-analyses/e28ca1d78937412425260098ef52de36ab60e2b285aa7668782e60440267326d/000001.json": {
+      "file_sha256": "3002f1e1f34557873ff82806f83b3cac0f7a47fbd38523ded213fff902cea38a",
+      "git_blob": "56d5a75677bb60a2b76ea204c6c67ae97e17f2b3"
+    },
+    "forecasts/issued-analyses/e701a0e2316cf076251fad4dd2217b145ac6eb744dfe71ed10b11c3461b9b539/000001.json": {
+      "file_sha256": "71b5cea99ed3c7017427a7d672c94844274c83fd132fa5627eb4f3a922ffeebf",
+      "git_blob": "9cf622469448bf0c2e812ac343458f3555e2d6bd"
+    },
+    "forecasts/issued-analyses/e7f5bc797f5867de25ce5e5daf1d6f5c19b18148f87e7ef564c1a6318830e5a4/000001.json": {
+      "file_sha256": "39474c26c01372faf00c725afc61711529657090313793f0fef25f0c994a59b4",
+      "git_blob": "dda7a510ba83ecb2167b2bc37a0ec6797b354f65"
+    },
+    "forecasts/issued-analyses/eaa0d6bef53b5d2e030d6d5a38c76c169c72c29eb21acde0db7f6e712f891156/000001.json": {
+      "file_sha256": "6a89ad0aa0f64f9f4e6aaf473b0fde752c00ba96df4c8ca10b7ccc58dd06447e",
+      "git_blob": "7051cabac866505f9a2f5ccfa2777be1dae2d317"
+    },
+    "forecasts/issued-analyses/ecd46c8714d799efdbf0b7d69f817b47cb16a0172dcbaecf911bc902b8d0b3bd/000001.json": {
+      "file_sha256": "c280de939298b8b6ad790d82ccfda0b4d0c3320d1e2ffeffebe204dbd03eb930",
+      "git_blob": "0777cb1548995f5a3ef7b41530fe299f301fa02c"
+    },
+    "forecasts/issued-analyses/ed5ea46b66aab4bc1e4d4983dcd7e512b934a0dc0577c7c4f419cf5099b566b4/000001.json": {
+      "file_sha256": "b503fa5810f544fcc27ae604b9c11a782ef8f71ac564e1957313427549470cdf",
+      "git_blob": "c4a0b43743c86c0e5bb0c7e5ccb4a80e28d48165"
+    },
+    "forecasts/issued-analyses/ed9b569b676b0601dd33fe5122676bc03e9cc0a2d6e6f1e03098358b57d5d25d/000001.json": {
+      "file_sha256": "99475361a783942ffc68083d066e581c28a8c6f4e279ecf1312333b194fb8685",
+      "git_blob": "40bbf0ecfd58914544b9139e5098f6ba38011b71"
+    },
+    "forecasts/issued-analyses/eda8dd7302b6a659dcb72b4e8a16b766450029a74d4f01af27d80396f7c75d95/000001.json": {
+      "file_sha256": "883951e39e14108ea8bb2e3e1f2a9083ca341fd6cf78977ae6c09cc264ae7e42",
+      "git_blob": "126671ca61f59040a0a6e48632488a820fec9905"
+    },
+    "forecasts/issued-analyses/eed77761cd51b88fa74e1894f72fff5aab510ed660ea5921af0357149170d87d/000001.json": {
+      "file_sha256": "3e3c682a4bf83443c495adf3737a0e3d493b44a0968eed8e0034f924ddd67e0c",
+      "git_blob": "c94ffed45d0d4c4c892403438685ae8319cbca08"
+    },
+    "forecasts/issued-analyses/eed77761cd51b88fa74e1894f72fff5aab510ed660ea5921af0357149170d87d/000002.json": {
+      "file_sha256": "7ec94f579e865a1643ff03416d9addb82d1bc99972ae4675af729b05a3fc07e4",
+      "git_blob": "7438ff29195d889dc891ad5a4d4a6d653e61ca38"
+    },
+    "forecasts/issued-analyses/f264256468bc2ad927b5a7f7272268218d24dcb05402e562a944e0b92e272e09/000001.json": {
+      "file_sha256": "798c63786cad36907bf0ac5583268e60ae8f861d32524a88cff5062f4d3e29d7",
+      "git_blob": "333e516e0eef67868e78fed8d38772ce43ceb02d"
+    },
+    "forecasts/issued-analyses/f34b5e173c31565b0f5b869bb14203a5c467505002574b61bb66ed5b0d94a781/000001.json": {
+      "file_sha256": "71a5ab3cf8680c3efcedd919ab61c2c92abbb0b9b440b5603b6e5cc71eb808b7",
+      "git_blob": "4646380945ae6a3655d06fee78a51d8b9d23879c"
+    },
+    "forecasts/issued-analyses/f99a8c10a7d220ecfabb34279910cfc7fd4bf568f52d1281df6a93c57c044167/000001.json": {
+      "file_sha256": "de75b24e35fd629d55642dd383d9f01c2e3a1ba267ba88127c7920adac0ea707",
+      "git_blob": "45efeceadbd22c7cf64debf937037a466114b540"
+    },
+    "forecasts/issued-analyses/fe30b6fd3a12f2e95d0f6748c8db357161ee04a752279ed096489012cdec57ef/000001.json": {
+      "file_sha256": "dfeb1c195f96498b82252a699384f341a321f2a9ced02a0c15ef25baae99e2c1",
+      "git_blob": "22e7155ea8c37bcf15a6e77575bf6a36fac92efc"
+    },
+    "forecasts/issued-analyses/fe543aa0d7ccaf4410d65641cb6df22516d3e0a47966e5695c890162c67b5575/000001.json": {
+      "file_sha256": "9cf56ec07d6abfab575e8244cccae2cab9383544e6ecfe2cfa5aaa9ef00463de",
+      "git_blob": "31385f77150e276f88d724c6d0a98390567d9d91"
+    },
+    "forecasts/reviews/2026-12-01-acl-elite-postlineup.json": {
+      "file_sha256": "565f7ba0c76328faeea616514c4afcd4b06c245a0818ff0c174f5d36eaa97536",
+      "git_blob": "118c742a826a13d2d4879a34286ec00aef83739a"
+    },
+    "forecasts/reviews/2026-12-01-acl-elite-postlineup.md": {
+      "file_sha256": "21dd365ba8f51746770df553580cc4da063664c80fd254ee73997e58c0e62e29",
+      "git_blob": "3fa0be92bfe78863dcf05838d0cca087b089afe8"
+    },
+    "forecasts/reviews/2026-12-01-acl-elite.json": {
+      "file_sha256": "063a1081bd9ad17a5a809632aaad186aec60a49f618b984996c84c15ba406aae",
+      "git_blob": "92391001a4b5ba8483860406565612f135116428"
+    },
+    "forecasts/reviews/2026-12-01-acl-elite.md": {
+      "file_sha256": "b9ce1c7d67e744fca605cd521843cc78dd2e48644f2aaa6994ea221597b5fa54",
+      "git_blob": "b46523fc67905b86e5851bfed99bd9ee4cbb2bc0"
+    },
+    "forecasts/reviews/2026-12-01-four-leagues.json": {
+      "file_sha256": "45ee00f360398baedf6c30545053a3c6cfb5e10078864fb6f383379cd5664167",
+      "git_blob": "1de7b4b2d53a7ebb70bfa2238cd0efaefc00d36b"
+    },
+    "forecasts/reviews/2026-12-01-four-leagues.md": {
+      "file_sha256": "87b372d2860e849b2075ce1ad885f5087b980f96933acf951c17b8d335491cb8",
+      "git_blob": "1d88652e85bbdfaad6c4a112b2271da2e4a13d3d"
+    },
+    "forecasts/reviews/2026-12-02-epl-dfb-knvb-coppa-first.json": {
+      "file_sha256": "005c88a5dabf1839c3053164ca4a27d3fb5424c567f1ab9bb329763dad97216c",
+      "git_blob": "2b0cc299315c758c09976569712d6a38f56cc305"
+    },
+    "forecasts/reviews/2026-12-02-epl-dfb-knvb-coppa-first.md": {
+      "file_sha256": "d2d3d38364767fcf147210e74cafd96211282b13ab72a3f376128c0631560075",
+      "git_blob": "e5465a821fccff59a3ef07018ff1bdbdd88bccd5"
+    },
+    "forecasts/reviews/2026-12-02-epl-dfb-knvb-coppa.json": {
+      "file_sha256": "e8e609cdf31db768ad85e5c93327d9e78205a4301d219e102a32aa55eadd0c34",
+      "git_blob": "fe17291d3fd7f0b50cbf13e27ae7340be8418a91"
+    },
+    "forecasts/reviews/2026-12-02-epl-dfb-knvb-coppa.md": {
+      "file_sha256": "500183f696de3517cef060994bd2acea0e16fba171e72aa31f967ff1c1b3dd4f",
+      "git_blob": "a5be1d6d95f85b40fe723edd8e81097ef5109aaf"
+    },
+    "forecasts/reviews/2026-12-03-acl-kor2.json": {
+      "file_sha256": "c271425501b3a03b0ca33c3b696cf182ea93f82188f65a0a7db723cc01043c4c",
+      "git_blob": "781ee26834291f40fcf32c8144dc58784da0a5c4"
+    },
+    "forecasts/reviews/2026-12-03-acl-kor2.md": {
+      "file_sha256": "f6a37b96723b221320018a2fbb7ea25d214c9d48d585c9f813b333940608a1c1",
+      "git_blob": "0997241827eff5bc0568c709b84fe763e0e987fc"
+    },
+    "forecasts/reviews/2026-12-03-big5-epl-laliga.json": {
+      "file_sha256": "cfcdb7746326e1e9f95ddf0ce8e43d5eabe966f2065ecbe289cd92708100e0ee",
+      "git_blob": "a95bc0635b4085f3ef6bb4b111dc5090c9bb47d3"
+    },
+    "forecasts/reviews/2026-12-03-big5-epl-laliga.md": {
+      "file_sha256": "87efb1bca3816166e310507609bd98abfecb051e79f825b5b5f6b1a179a64077",
+      "git_blob": "e1b8348cc023561a0ebc159094d71ab2e91744fa"
+    },
+    "forecasts/reviews/2026-12-03-mls-ligamx.json": {
+      "file_sha256": "15c6e8df73a15d649ef0031b034e023738c678beab01eab4e3a86e26e3918507",
+      "git_blob": "39bd83f35326cf97893a68ec4155e6b17e222003"
+    },
+    "forecasts/reviews/2026-12-03-mls-ligamx.md": {
+      "file_sha256": "d43f66461a4de6d5632e3cdc42419cc5d9a2947c8a03f39b2688d706def19995",
+      "git_blob": "58c17b1b06f19773dd2198797b768a6c7da22fee"
+    },
+    "forecasts/reviews/2026-12-04-acl2-epl-coppa-knvb.json": {
+      "file_sha256": "d645078ce11bc2148515ce3e079e1b1ca4ff4de2dc13d4a262cc1bc95ab8a8f0",
+      "git_blob": "44d7680ce2c38a289ee52caa4d3d3845af2c05ce"
+    },
+    "forecasts/reviews/2026-12-04-acl2-epl-coppa-knvb.md": {
+      "file_sha256": "2cbc87c12a14829950012733a14fd6d9407886182d50e59eaef1a523f1aa7959",
+      "git_blob": "c51eed7e15b97648ed32ac099d12e5ee268ba220"
+    },
+    "forecasts/reviews/2026-12-04-acl2-late.json": {
+      "file_sha256": "aedbfd510fbd2cad2d214e9eb2a99c2b4181e36c4fdbf531d00288806fa7dd2f",
+      "git_blob": "d0c7723fed9d70a3d79e121882ec1a950b410c53"
+    },
+    "forecasts/reviews/2026-12-04-acl2-late.md": {
+      "file_sha256": "a401e47fae86e9a938537a8147acff7612a31824a054cb767db1a8d90fa9add4",
+      "git_blob": "eb291b2953b2f84aa3b4f9913e1a12a9b8453b71"
+    },
+    "forecasts/reviews/2026-12-05-j1-eredivisie-eliteserien-big5.json": {
+      "file_sha256": "edc7fdcec2ae5b6a52691928399f13cd2bd9b6ae967384b77a95ac01cf891919",
+      "git_blob": "a6ebffbc844cc03440e8478e99de8e68a0f83b0f"
+    },
+    "forecasts/reviews/2026-12-05-j1-eredivisie-eliteserien-big5.md": {
+      "file_sha256": "4acb2b2edf9c41a786d43376bbe44bdf48c82354ca6e8749b683587c8dc07506",
+      "git_blob": "3825ec3ec54863d53d26e934fe7369e7ef4655a7"
+    },
+    "forecasts/reviews/2026-12-06-big5-saturday.json": {
+      "file_sha256": "c8232c5275de6dc31b9c7e36c02644792add017d909653fac6c8227b6e2417ea",
+      "git_blob": "aad4fc87f21ec3ec0721c8599f3de9ebbd6ead7a"
+    },
+    "forecasts/reviews/2026-12-06-big5-saturday.md": {
+      "file_sha256": "345aa99c891823fbf164cce51b307f585e2e64d248507fbba98a08392adb2a58",
+      "git_blob": "fef38848b23c3da731087a913d0c358916de6cde"
+    },
+    "forecasts/reviews/2026-12-06-kor2-aus1.json": {
+      "file_sha256": "13317a0e2cbe2a63da824839e41f8ee97130655c23f71959f019e06c7016c2f3",
+      "git_blob": "c45dc03996766af5212f266cdea93e4ffc80c3d4"
+    },
+    "forecasts/reviews/2026-12-06-kor2-aus1.md": {
+      "file_sha256": "edad86c9687784c3d784fe51bc8ab546193197224cecf3eef5591f62c2e7a5d6",
+      "git_blob": "20c69c140fe19c97c973154ac07cd406c763be33"
+    },
+    "forecasts/reviews/2026-12-07-aus1-jpn1.json": {
+      "file_sha256": "f943060fb1e835b17f0975fb3e3d6da440667c8aeb20cc75732e1a3e814e4968",
+      "git_blob": "aa08e03827c6d03b7f8d6f36ccb4be9bc6051fc7"
+    },
+    "forecasts/reviews/2026-12-07-aus1-jpn1.md": {
+      "file_sha256": "4ba2b061d7bd7e106ad386587de14913775054a00fbbe9534786fd85dc2eadb5",
+      "git_blob": "78b616224bd7104e2c16f0c2437c5c8d2860bf72"
+    },
+    "forecasts/reviews/2026-12-07-sunday-10leagues.json": {
+      "file_sha256": "c1a024923e58ad8b5635c025678e52f157aa66f6860c0691d8cb03c322312e73",
+      "git_blob": "cee3985f46db7dbd44bab2eb818038d132fc81f8"
+    },
+    "forecasts/reviews/2026-12-07-sunday-10leagues.md": {
+      "file_sha256": "5568c9b27f906b1a572a7b020a16769cff838d8ad908cc67e174b041ec516171",
+      "git_blob": "0d4ddcb9f12c5bb4bf64a36a5659c616c97f8861"
+    },
+    "forecasts/slates/2026-11-30-four-leagues.json": {
+      "file_sha256": "12484c546bdd251bd6369fbe220674c22f95e21ec954b45ee44c0d0d45098f3f",
+      "git_blob": "2365bf46b471e40d12df2d40beedbb80101c8221"
+    },
+    "forecasts/slates/2026-12-01-acl-elite.json": {
+      "file_sha256": "9e22e0341ce584cfd33774cecdd9f8c03e525e7717af895e1900946b87668d8b",
+      "git_blob": "3f09fba77a48545d1fc2ca3230b4a43e7e582883"
+    },
+    "forecasts/slates/2026-12-02-acl-kor2.json": {
+      "file_sha256": "87694422b55f8233debb3e97a6814944d67fd10379a84304ae8b7b51ce116a19",
+      "git_blob": "449b6d05a9da7fb05db5508eab9982aa9fe87bfc"
+    },
+    "forecasts/slates/2026-12-02-big5-epl-laliga.json": {
+      "file_sha256": "4da1ee658b08d86f4861cf112daaeb61496bb3c6e9f308531599314dd692569c",
+      "git_blob": "705b6961521d088075beaefe4164f3494c1cce77"
+    },
+    "forecasts/slates/2026-12-02-epl-dfb-knvb-coppa.json": {
+      "file_sha256": "db47cf97be379054fd3549f804699680c3a6139c47d8bfb2b884f2469fa711d8",
+      "git_blob": "77734b1657421c0f1b843f657959329500d82c50"
+    },
+    "forecasts/slates/2026-12-03-acl2-epl-coppa-knvb.json": {
+      "file_sha256": "f6b04ca5fe871819fc745c475c713eddaa90ed1412389128fdfeafb6cdf0336c",
+      "git_blob": "6c29e8ea07770fc77c099ccb1ce5de8446439ff0"
+    },
+    "forecasts/slates/2026-12-03-acl2-late.json": {
+      "file_sha256": "285960daa189bd1f9b54ed7e941717bbe92684f8d1bee020cb96c171c96aa4ee",
+      "git_blob": "4f8b62789e344fd93e72237b225dd9fd0eaa2aed"
+    },
+    "forecasts/slates/2026-12-03-mls-ligamx.json": {
+      "file_sha256": "3f3995a9402aa21672ba12cf4697039e872a5eb77f09e929c6f94c238e5e292b",
+      "git_blob": "68f263cd034371124e51b13bcdc405fe16f2b8ae"
+    },
+    "forecasts/slates/2026-12-04-j1-eredivisie-eliteserien-big5.json": {
+      "file_sha256": "c5d84aa0be7288ca5fe05d04d9e78c5e06b99993a5e994fec6fda8ff9b7b7c92",
+      "git_blob": "4c168a5cb57b4bc80328de4455924ec292b22cf3"
+    },
+    "forecasts/slates/2026-12-05-big5-saturday.json": {
+      "file_sha256": "bfe9926b1fd2984f2458c25aaa08371b71f0844fd2cce4c01047116459a1ef61",
+      "git_blob": "08810465ac043bd9702e7c53ed7fb5fd9c9850aa"
+    },
+    "forecasts/slates/2026-12-05-kor2-aus1.json": {
+      "file_sha256": "7fc923626b3692d4fd18aa94e1707344139ebe80dc50272a0578891528b5eb43",
+      "git_blob": "1de38366604c0f8d2ce6d01fad9644de13ffe997"
+    },
+    "forecasts/slates/2026-12-06-aus1-jpn1.json": {
+      "file_sha256": "60b62b68b23a7753f7319cbec3ae52b8e1240d83a86a0be0c558a57e7cb100bd",
+      "git_blob": "c383f1b219d4a4a23091cb92c9a18dabbfe220a1"
+    },
+    "forecasts/slates/2026-12-06-sunday-10leagues.json": {
+      "file_sha256": "c8632e8f0aea2c8af5a9d7774979661dfe078cc7dea32aadb568e34533e9b19d",
+      "git_blob": "bc82be2a244b30f131cd6e94213b90eb3c26cdb7"
+    },
+    "forecasts/slates/2026-12-07-mls.json": {
+      "file_sha256": "70d789ef084ce70105dd670a04b57816edc0445344e327b7df4c833bb1a6bd77",
+      "git_blob": "a7247f64d890fc799b335061ea7b5975fa53437b"
+    },
+    "normalized-results.jsonl": {
+      "file_sha256": "212765ccde3450bd49cb29d6d76def218813792699ffd7398bbf515bce4c6c2e",
+      "git_blob": "884ecce8c6e42f523e2fd24c62fa43bde946ddaa"
+    },
+    "quarantine.jsonl": {
+      "file_sha256": "6677194ff4259f6801d7256434d39c46cdeba67dac4a1a1718ea60835615005e",
+      "git_blob": "fb56aae09ddf559d17a7c8fade2b257ceeaaa938"
+    },
+    "raw/01fa6d54c0befa2da2535fd38dd472fa6941e9667efc294b41057e1df079b725.json.gz": {
+      "file_sha256": "6d7c6effac70a59acb2d0564f9f8c78c20e0243104301130ea28100e8ae0e4a3",
+      "git_blob": "ab0135bc312be69b9731749c388b416974b5efa5"
+    },
+    "raw/0320cd67466034f8dfeddb9a3428124bc9e7de8a174d628c7d422f1bb3c3fe66.json.gz": {
+      "file_sha256": "75c4cde66623aa660c64832e5ab93014eb77fc41689a57b14d1000dbbb612d34",
+      "git_blob": "6c9e3f61093418addb60dfa07b203346f5be5601"
+    },
+    "raw/06aa9ec0b4491307195f31de0a651c3ef5728c04f9ba5be7b069155d72410fc4.json.gz": {
+      "file_sha256": "9032b5f02949e010a970b6ad8c7b0d4f80a3c6b11309eab044cad11438a75496",
+      "git_blob": "1c56aea2764c0962a74088818f48ac744da63b90"
+    },
+    "raw/0fba85e9dd97f9584820829487f1b9125194a33bf2dd9c1d29e633b710806869.json.gz": {
+      "file_sha256": "ce26535defe8351625ef8a3dbb8dd3a4ce48ce72be8dd721d7adf108ea5e8240",
+      "git_blob": "c4e1ddaefecbcaae3c481242e0691a5287907440"
+    },
+    "raw/1062b662fc44520a445cfd318867da738d4b0c644de2f0447cfb8aa03de7de6f.json.gz": {
+      "file_sha256": "1e10b92a79a897c3ea82f07784786c6a650a88a2571e3a5463670eb84af6ea37",
+      "git_blob": "647beeb0d6d885c03bb44a307fcbd952e764f76c"
+    },
+    "raw/112027e4d3a66ef9b90ffb67814f18db3e2bd2478ed800954392181b4e4888d8.json.gz": {
+      "file_sha256": "d487d1cd3a4d9053d660abd25388a9eb1a55f41b8ea34864f9311342f80ef736",
+      "git_blob": "c02efaaf0e42e72ae4718e646020b5aa86b9f75d"
+    },
+    "raw/1a2484b8e23f464122d085243a17b94b4a128f41fef839a9f2accecb233dfcba.json.gz": {
+      "file_sha256": "e984fb3f78ca9f8f9202d7f80790419213f517fb307639ba6c610b956535e345",
+      "git_blob": "deb78ce6368049210cfd9a1a4d43f499d2d4268b"
+    },
+    "raw/1f07743443dcc31363442f6f088cbf5b67b5c449c70aee1a005175d22b81c976.json.gz": {
+      "file_sha256": "983a44eda06e27f2258055ee6d812223b1bf6fc2d92142584d67d40d2720621a",
+      "git_blob": "bd53ca90bb106c84cd0e9a07f7962da97b651bbf"
+    },
+    "raw/221e868544c9ab2f22f28faec758c5dfd11bbafd673a4653d9cdc8f8877c4153.json.gz": {
+      "file_sha256": "0023224f214c1e03af1e7523759f3750e4fabce536826de98e266360f313450e",
+      "git_blob": "96b61fd66153eb0dac689319b01166a54574d29b"
+    },
+    "raw/269ef3c2a4ea8d44aedfd648cd3b46c9008b98a034c52f8f5054ba094e930f04.json.gz": {
+      "file_sha256": "42c1f50e6dc5b3445702d220177b392ae5fb0d4f157393804afa4559db3829cb",
+      "git_blob": "e0ecde2c4d81b5e316ecba52e928804d78d94008"
+    },
+    "raw/2e185e8ddad0d49acde1c551914454aaa7f0ad29267b6ddb51816928ac77d4e3.json.gz": {
+      "file_sha256": "89a9615a3b326745c385a3559623d909839968d7613ed13ce63fe1d37afbe5d9",
+      "git_blob": "0ba739ff5467b227e64bd43183229bff93e39d4b"
+    },
+    "raw/2f798934aec255136281129a6e7c62dd80530ed447427b13e25373234c4a4a12.json.gz": {
+      "file_sha256": "9df4fc7a4304f728765ad0acf7b64c63db31e008de271d759cf27f15972a289e",
+      "git_blob": "d34d0065a491eb9151ccb911bd9d3d1785481c77"
+    },
+    "raw/316e640e688080c20313dcec4ec8cac772563708ff5e64848ef186bd5699ef7c.json.gz": {
+      "file_sha256": "dc5e012dea10318885665c605e113fdc7f253f24ac389aa5623e72a34920107b",
+      "git_blob": "be23e06500919ff2d4ee4ae31e53bc546484195e"
+    },
+    "raw/34aca9585cd953944ca9360e844973042260976c1bb45a5571aa5c6063f2f99a.json.gz": {
+      "file_sha256": "1dce404a842abe7ebfb3027c48345f3fe3ccc361b8593fe011f6dd1f57927ba5",
+      "git_blob": "3c5a0ef39206740b15f2e12c86ab5df6566d3260"
+    },
+    "raw/36696750d8e61dcb7ba73b5f82776eeaeeb806ab614bb0d648c3f7e392025051.json.gz": {
+      "file_sha256": "f88a364bf89a059935f0a4116369ca1b65b22f7aee896b54bec38e4ab0c252a7",
+      "git_blob": "f0da5e32e8e1f54da75a1bbd4e42a300725eeb9f"
+    },
+    "raw/3ae993b2863cb37d7eff7b707536630e07d395034386193eb17e312259d38e13.json.gz": {
+      "file_sha256": "65e82bb669228d4849a3ed69822adf9463fece831d07529812ad715cfcef5428",
+      "git_blob": "5335368f76388902e6da6a24ace56d77c848f903"
+    },
+    "raw/41f782774fab1386054a9032f2a265dc09c73ee49e374cf53a758c6aec06b039.json.gz": {
+      "file_sha256": "4db63147de44c2c4b939a582ec9c0d53d6399da21edb28194da99ff7be39af79",
+      "git_blob": "89c48d7809a664ece3fceb22e6f57ba17f9c2de2"
+    },
+    "raw/439fedcb21199ac91fbb41d972e729fd4da772a47f573bbf02563143bcd40bb9.json.gz": {
+      "file_sha256": "ba93d727707b4ddabc19975f1786645ffd2f16d931fb02ffe38c18eb3a0931fd",
+      "git_blob": "e2d08c161a78058e7614f7c2480db6db4aef0d22"
+    },
+    "raw/49d27741db794937747bfd7be5a6c854ee33b37cc681a870d5c89f504aa0fed7.json.gz": {
+      "file_sha256": "e737d5999ca5bb733adff50c0cd1c159fddadfadaf1510e63e91c343b24d92b4",
+      "git_blob": "04f069067d5fc88d5dec5c1a9dace318e5d8d14d"
+    },
+    "raw/4a21e3d1d82fe82de3411117497efcd77416a84d9ae526d15b8180ea53a975b9.json.gz": {
+      "file_sha256": "67d195d3d1bf11c7cb8b2647f7aac2b3255fb2eb14aa73f5eaca8494ccfa79f2",
+      "git_blob": "24cd587964a0fdf0544302b0d3a6d3b45bb7df82"
+    },
+    "raw/5024a8b7e2bb622566a516b069f3832d24d5a352a36827ed6ae21703f938baf5.json.gz": {
+      "file_sha256": "c0b3af57b95bf0fc40cc877e724bafadf631961b8c37eeff41340e37b463ddb7",
+      "git_blob": "67fe35fc919b70bc22e3e28ea07bcd3f314ba36e"
+    },
+    "raw/50ddb7fb4c19b9960f7d4f37944cd9cd6baf702c5c4cccbd1015890db2514801.json.gz": {
+      "file_sha256": "c58bda8e2cc596fb9675e9715aa63872de170981a492e0b5b59fbbaab568354d",
+      "git_blob": "4d132844cd58cab4b1943d43f8d0a0e8d79f97a4"
+    },
+    "raw/530907c0dd7398d46e693c67411e87a8a7bc9fd78fcc8ce92f79b1a708b3f3bb.json.gz": {
+      "file_sha256": "50a6c3a918cdc8653106ef064ff31da66e816e9992b211b1106801ad23584ffa",
+      "git_blob": "9892f6daf923fdfd5fcbbc0e45f32c7a525692ae"
+    },
+    "raw/56ccde239144394b1855cb138b0ccbd7c7dfa4442673a586f87f7e9251ccc17a.json.gz": {
+      "file_sha256": "527b5461012b85d256479b5e2bb6331b97f19225150baa8f125455d485153da6",
+      "git_blob": "f5340ca6f8cc57d55362b895b6a96ed23c6fe68f"
+    },
+    "raw/63a46c2050421bcb06b0cd74ccdfe02b17cd0fd5709e16a57b9ee5d92852ddc3.json.gz": {
+      "file_sha256": "4ee86e4f99092067759091c408c24310ff92350d6c11bbbbedd3d19375c9d5de",
+      "git_blob": "e188329b2b4cf5e8556961c3d6bd958839ddd20c"
+    },
+    "raw/6473c2f08330b843b4e7e0efa2b6b14cb50663583a691c455b2cc0f5d5af12f0.json.gz": {
+      "file_sha256": "0dfe1f92d21cce4b5f6fea53dce27c26755268f147a28f27185a7c944045b852",
+      "git_blob": "c44cac14ec5100ddd22f8f11cb4f91916640be93"
+    },
+    "raw/69d750e7e80887d2b392e0552fbdd8bb4fbbf21ff162586cba780c7ed19520b4.json.gz": {
+      "file_sha256": "ae527210e9bebdcb2ea0c42d43ae58123cca14c754b1404741b1eb21760897dc",
+      "git_blob": "990bec926b159405479efd0730028d9954453c92"
+    },
+    "raw/6c2f939ba8ed5f09fbfd70efa3cd872031bc24dd1666ed3e38c8f68cddc48cfb.json.gz": {
+      "file_sha256": "e99e4779b0eacb6ac7ec5c8c25eb97de56449da43156870c301483a5f2d6ab62",
+      "git_blob": "befbf4c9559e858ea1c477bad9bfea5531dcf08e"
+    },
+    "raw/6c50a3033b781b956b458487c7720967c3a4da5e96cf362c68d9a59c6f60f748.json.gz": {
+      "file_sha256": "8849925660a32a478fb50a33405251b52300aa9eb1e0a5791b725496b491cace",
+      "git_blob": "51efb82f6097cd0b2593c79340885bda20ffd88a"
+    },
+    "raw/73976c21587fedcc6aca94bd82fbb706583a09fa17985093899f83a546c7e0d6.json.gz": {
+      "file_sha256": "ebc78d7033920b53eaa6b3d75c82f046922752491688d3da1d275c90a9a376a3",
+      "git_blob": "5527c8db8ae76352fe56b4f3ae4db4ba0de31cdf"
+    },
+    "raw/7b59b778b1b0bc655bc30c9decfae35a49a5380405ab4e02b58080d01a4ceb33.json.gz": {
+      "file_sha256": "6803ebf6752031803d2917fc98b913b5290f0f0d46ce1639c063278add8b74ff",
+      "git_blob": "4840d944b37f94136bd1e1b84ea8bc2165bd0920"
+    },
+    "raw/7e1302004cb6b7e8ff71c100e58dc4d4ca21662c30224ca0924136d89f3ae385.json.gz": {
+      "file_sha256": "6111845c6c640a6afebe78b094aaa34c6c247aecf8262fb6f85cadac281aeef9",
+      "git_blob": "7c097b4202bf3a0e5acd990300014a332f22c829"
+    },
+    "raw/864b02354ef372b98242a82398e1c250fc928bc767fbafe19b0a7eec056ab551.json.gz": {
+      "file_sha256": "eb3cdbbf242ff68937440c67493a62114cb261bf2737f869fae7119271d16590",
+      "git_blob": "39ebd012f1257e9c09478fa0e798a292f7407398"
+    },
+    "raw/8f5e8f19040574859305da90e2ac2d71668deb6e716610b21dc1304b7e3a7131.json.gz": {
+      "file_sha256": "ed9698deda443e8db39d1091b2c34480e2ed8d9ceaebc66a744f8feaf86f268b",
+      "git_blob": "1be6744048ee40857c826c0478c4b218bed436cf"
+    },
+    "raw/92ada454f1eb8b027137da6c5f08bd1df80b1b6a76ad9cc58c8719676e77786d.json.gz": {
+      "file_sha256": "38b80a18065a2f75faf4450a0bd5c5ca6b66a6ecdd8ccb523ea5bc537558ad6c",
+      "git_blob": "63504db4170e6bf6bab77d2224d61411926d6c00"
+    },
+    "raw/9cf329df623a67ef489364fb84e39ed7b929f76c0f7d64d7f1b83c49226d82b5.json.gz": {
+      "file_sha256": "4decf3e4010e115bcdf1f73d7b10f279b8678eb42ad06f9f7967661f76012400",
+      "git_blob": "b4f6bc761c40ac6eaeaabf9977cf3def4d95b554"
+    },
+    "raw/9db8e3eff22fc2947b25f91da976549a047a88bcf92acf4123c6504a5a313f02.json.gz": {
+      "file_sha256": "3f983189d82353859066fa39b6d355f050d79017607aa12e414ca64393053ecc",
+      "git_blob": "5b69282b853eb66f42df5ce5a9edfc400cd4dd96"
+    },
+    "raw/a62aec790f41e857610174242a5cc3bd72d399453774750da02dbd13444e4e9b.json.gz": {
+      "file_sha256": "52d424a8038d7dee9398641224a0934b779e2ef88dfd72d80d84dccf8f8dcd24",
+      "git_blob": "4c53b8b5a38c83a47b31470fc3762e69a40ee84a"
+    },
+    "raw/a69d24014b19af798f99c47d00df80fc3b25cafaa6afa8128af7a7c441313dd2.json.gz": {
+      "file_sha256": "0412d7c7c347c9f18d9d9ebc15a4ef4bb93d0ae377a4a4dd4ddb05bfcf50b71f",
+      "git_blob": "8adaaf4f3f0f7810b18991c82e34d2229cb68303"
+    },
+    "raw/a9fce6b09a3934840b96bf73294b83dc9edb683a65c4623490496bbd3264514d.json.gz": {
+      "file_sha256": "234d0d012a5bf033ae1cbb7afb9574d9264d8c7f4c1dac538e9666e093629d15",
+      "git_blob": "68daf9296bbe4280fc0cfb57df4c6c530cf4eda3"
+    },
+    "raw/ae3745d86e23a33bdac2ba0f427e6b9163c95465c4f51a237bdb5630499028f4.json.gz": {
+      "file_sha256": "a09b08799255bd184b055620a50c0ea36f8feeb6e010af45ad69dabcd84a4948",
+      "git_blob": "b8eaaee3d02eb1af11a277d9acc5bacf60b63e07"
+    },
+    "raw/b339924140700c65f88d33de1f422a0c615a8f447e10f2fe74257f56f2269a3b.json.gz": {
+      "file_sha256": "fa90918a379b9f3ebe95da25c1f9150dc9d251bab1f46c95c85f44551b465ba6",
+      "git_blob": "f8d33ee43de8730b07307ef21fcc27348a3b8f62"
+    },
+    "raw/b35e2f5773e542b15977203421e3826e3731e776ac139b0fa9797bfb132c02f5.json.gz": {
+      "file_sha256": "2aef42994d00a214fc3f2f88bcafa3b098b3c43ddadce83515c72f72ebe7d30d",
+      "git_blob": "2bf094666494b84e3ea50beb89e096c7b95eb383"
+    },
+    "raw/b4169bbc685c4952b5ba244134602f02660347dcabed28bee77ac271531f654e.json.gz": {
+      "file_sha256": "caad7f92f390c1aa24f2b872bf0222ff0a47ef2965908ac1f014c30f0285a3b6",
+      "git_blob": "ead0de90afee1f8eb3aff716c9f4fa6ad5041e39"
+    },
+    "raw/b6ebf59d42d9f2f8b6fc2406c81c4d563ed38038cc586fb456f6d23dd58fbe54.json.gz": {
+      "file_sha256": "316a74ae6b7550e0b53ddd4149e01bdef5aeb0f34f4f7a223c5cb5f9aac3c57f",
+      "git_blob": "899786454b051ea21cf4612dbedabe144d3d9cc0"
+    },
+    "raw/b72290e8604c7f58b0c13211617f1e9220cfe53d0f817c965895d4e598a36e1c.json.gz": {
+      "file_sha256": "d909e8e107da700fcb1b56b11d8acb5e0435e9492f2b032cad41b8e3175f1107",
+      "git_blob": "58e6ce53b6751fe3c664b801c379e8bd680205a9"
+    },
+    "raw/b9195f74fb65099cd8b0cdcdf9a05c57d9d759708138fb39dad523a2e052a2ae.json.gz": {
+      "file_sha256": "53a8dcfcead802ca2136469258464e447fca4b09a9f5fa770d671cecc7893722",
+      "git_blob": "dd0df1e12695ed0a5695b653ce36c9a9a9d39c62"
+    },
+    "raw/b94344d2e233572379e71adbf03f50c0adf652d10570ac63e06649983e24fee3.json.gz": {
+      "file_sha256": "d23cfb1115fd5fbaf368c3b2e63c5be4a496ae95748425d501f91a6d6d4274c8",
+      "git_blob": "429c719c1707592e2c97b48528c3159a5dcdfb7b"
+    },
+    "raw/bb29af19080ebb961f51b19ee70b73f398f87702460469b2b76fcb08bf0fa850.json.gz": {
+      "file_sha256": "5acbb9c721929554357d0e1d2ba76b5295337d2f683791ee32d93515ef78dfac",
+      "git_blob": "6ebccc02575e517e2ffb7350fde33c22451b581d"
+    },
+    "raw/bcb78fd175f9e489c2de28f7f7ac52e73d94e0ce5893e77ede19f834bb0cfd43.json.gz": {
+      "file_sha256": "df067f900a9439141f2c2eb6b9e64a56fc2659c52d049d6b3c81340a0fa9e19f",
+      "git_blob": "874b07a7df532f70f672f4a2890764ddfa183d56"
+    },
+    "raw/be46e28bcd137db28efcc9dd5bdecee6265386f5638dbe953f4d50801f6bd800.json.gz": {
+      "file_sha256": "1143b7cbdbc8c10534be946aad17505228abdfa270e8bd6149795da1c31b8377",
+      "git_blob": "2bc834101511295505a7499bfbfc6c6bbcf404b0"
+    },
+    "raw/c18cb9c78d58dee384cc575169cb44a3fa4e130dca267861e814b1b949dd7cea.json.gz": {
+      "file_sha256": "ed77691eba8401c09f761813edda021047ae8422607efc4297835e3b4b31fba2",
+      "git_blob": "37f83d4c6eae0561f7e4c28c2758f731ac883c8a"
+    },
+    "raw/c4b673e515e63a4e6d2ab31f1b385f9a8bc44d71e0f8e21a3b554c47d79c3baf.json.gz": {
+      "file_sha256": "b668eaf504238ab0441c7ebf75a3d80c21b8dd25d39c735fc5c4c7112eba24ef",
+      "git_blob": "f99160dc02dbf92a601db426c5dfa7696e406067"
+    },
+    "raw/ca185bb8f6b836982c4ae50392c423b841247143bbad3baa9a416f5469b64015.json.gz": {
+      "file_sha256": "a5a1e0251647cecdb3c747bc57909f46c279756a5b323ae0abe856e71fba88af",
+      "git_blob": "8c2273990883e380902568638ad81a47db368842"
+    },
+    "raw/cc59bd095dc6a072c689ca4c71aa333c75ce96582763a53c66bc69d10d1bd5d8.json.gz": {
+      "file_sha256": "8a24ac6c476265f4c989a0e480b5b8195396d03f5edbc233c345f9773d918207",
+      "git_blob": "efe3d7adebf4c98441157797f35d68daa47fce93"
+    },
+    "raw/d02dacae0a3a2c66de9f5a6547112650f70fde3194a055ab6fa3d83bab56ffff.json.gz": {
+      "file_sha256": "473e831a51c9cdf69a8a03527df6bdaa3f4b2271b13cacd3ab5188ff1abaa945",
+      "git_blob": "60b3299644da7ae4a55cf06d0ca9de83c48a8c5a"
+    },
+    "raw/d1d785c1fb10f8ffbf9ed60337c32411d4c3371ccabccfd7f538dec7588e74cd.json.gz": {
+      "file_sha256": "7f4420f59d02651ff20400cbfbac1db050366505b5a021a05be06cb4b0163857",
+      "git_blob": "4201e030b1b83efbcd2e7928b6c18df3f0da64c5"
+    },
+    "raw/d408da5b4c0bf25151c8a82719f53bb4cae84f0442ab264efb0d93d4a41e80af.json.gz": {
+      "file_sha256": "2b20e3dabb4fde836eb412316834d273e45d424f30ea59b9442987411dea8e56",
+      "git_blob": "b516e4ea4f5dba10995d8f7990697e46f77a09a2"
+    },
+    "raw/dc59f061a15863c59841de2413daa0989bfa71777a14c02803b93b8ca6637954.json.gz": {
+      "file_sha256": "e805b68f7a971dc0238b6a1ad0c5754222326f97c6f921f40ddf5af2246588dd",
+      "git_blob": "47eab22469e2a66acdc18b27c830291f0a8db590"
+    },
+    "raw/dde3e284c2df77c8c80bdc6394015cea2dec4757022f3ff24a96d49de00f5ef9.json.gz": {
+      "file_sha256": "5b808eb79469a0348586d8ea6cb40c071ac21db4cd171ada884979057cc16d13",
+      "git_blob": "25473a74cac7e7cd7b3c346fd7467685b1b22ba7"
+    },
+    "raw/df4f1ee00c3f6a8187636e960c809c45469110d9529d6f436f019b774fe7de25.json.gz": {
+      "file_sha256": "78a5ceddb1dd66a9f0cc92b933af12e428af567cf44385da358396dcc611f273",
+      "git_blob": "1cce3cc3af4ddcd86ef4ddba08b5c71934470a58"
+    },
+    "raw/e057d3817f773cf7a734759733b9c38cd8789491cf7f3964e6db365221ffe4c4.json.gz": {
+      "file_sha256": "44cb4de1d2c23744abf2350c4617c8099a45644d975825fe325a5a8c343b4da5",
+      "git_blob": "6ef4bfd27a9ddabbf2c152cbd37bda417e812b43"
+    },
+    "raw/e0a5d2b86b4b511686dc54319b81003a103335810e9ded6ab83858283282bb60.json.gz": {
+      "file_sha256": "8fd38c986af5332642e43c157750e2d20a24f02cb6a900ed775273034225d1db",
+      "git_blob": "00155ce8bd6145fc51267992be49082ef038e617"
+    },
+    "raw/e6934ba4d288db9aa7d4250f6350b98b31385c127426067486d78a87fa8be797.json.gz": {
+      "file_sha256": "75b2243a54ca8675a398d8d965bd0c1516e7797a9bbaad38f1266850d09fa4ca",
+      "git_blob": "95e93618f35e41580deb96ac5464b3b6666c9783"
+    },
+    "raw/eb0e3ba23d8126893272f9108d48fee9d0c026134c9cae5a659366ca367e392e.json.gz": {
+      "file_sha256": "449bfaf19705e5fa95806fd8ed10b9686cdcd8ba01deece0132fcaf94b62cfaa",
+      "git_blob": "41a255164327f60758dcdb27152ada40b89856c2"
+    },
+    "raw/eb4b3bce88a39583f3ecda0794de8f1304245663cf4e6916a06a54e54be44f97.json.gz": {
+      "file_sha256": "57ec263ce6cd518dc69ae8411edfe9ff4e8177a4254ad755f2efe6915141ffa7",
+      "git_blob": "7a3c179cb73c8eb620bbdd29d1d115dc3886c4bc"
+    },
+    "raw/ef14a5c20b9a701958383bb7cfa01e1f7475c30230abd4d23cb59b3446321baa.json.gz": {
+      "file_sha256": "6ebbe3c4c64017a5700d1751e1d184a2923cedfde38620dfce2e81e52fb88cbd",
+      "git_blob": "51b7aa88b59b9724e9cc8792869850f355ac2340"
+    },
+    "raw/f191df08cb453028cdab267b36ed0d3ab3617357a7e757bdf9873e1eef430595.json.gz": {
+      "file_sha256": "fb6c803edc9ec252b8e5237fdc06b05fe90406fb9551cfb1146e7c090443de36",
+      "git_blob": "d3d2d5ef83c7334fec96f5af0da2157f0ee90837"
+    },
+    "raw/f5dd6fd8246377b4ad24106ef3e134cd0f3ff69781b917c4f1a4b956f85261e4.json.gz": {
+      "file_sha256": "402d80ec02723e8d9e473a8c8cb1f5104a0b0c4493ff5244a6c575c2e5a57015",
+      "git_blob": "e86f5cce05d4d07e5e6363da2e1d295bd2ee416d"
+    },
+    "raw/f7b86488f92f0e57e2dc66917e70439d3d75114899c8e2ea70bf73cde2e18a1b.json.gz": {
+      "file_sha256": "a57e25ffe579c30bc8c69fa4f9c052bd493b9da6f4c347a3ae7b7a8ad34c6c51",
+      "git_blob": "736d7b29db321fcfaddc4c399f2d02126e546a29"
+    },
+    "raw/f7caedaef441c0fad62f09cb567f2422571fe4568e6cf687913db64338b15b96.json.gz": {
+      "file_sha256": "d11a43774c064ba4237aa7f9099631feb40876b469553bb2e0428c96197f1da8",
+      "git_blob": "565037aa032a0f718ed816c6587a5570fc105206"
+    },
+    "raw/fc4d0581722cbfb345d0b24713132b64d5347c57fab672f2a27a939ff83255f7.json.gz": {
+      "file_sha256": "6b7abb624bab115c7a6d804157382261d99bef6d04f26e1a5d0ba3ab39b666e8",
+      "git_blob": "5714e7e58f5a2bb5d46501ccc6f6c5bb62cf138d"
+    },
+    "raw/fd790eb08109b1049dc568b13609c707881825eff3187fa9f0d33ad2739e7e95.json.gz": {
+      "file_sha256": "38fa185df732428055f9c61da3fdf944ce3dc65eab221273c93b7fcb6ffd2c0b",
+      "git_blob": "4be7c79e4badc667c76e21f5332624c3e92fed6f"
+    },
+    "raw/fdd0f5019911dfd6cbf668709363b85e1c846ebb51fba08b97b320a9ff428b5d.json.gz": {
+      "file_sha256": "c9eccb4659e7eb72f8f8d505dbbfa33ceb36d6af703a0d77e52be018d60632fa",
+      "git_blob": "2b5f9bab1fe1e2c1fa55beef2452843909f5d048"
+    },
+    "requests.jsonl": {
+      "file_sha256": "0679e615e1bab325f995de45f63418e5bc6630bd532c0ee2cc7f82a7e305a854",
+      "git_blob": "104fbcbf4692fc76c89c398f48b9cb5dfe744b16"
+    },
+    "workspace-updates/20261117-tonight-analysis/publication/freeze-receipts.json": {
+      "file_sha256": "21ac4351f0ad9ca9257c227295188d5be267ce6ff0c5ffe61572512f96584b52",
+      "git_blob": "8cf9edab180bf3222f9b0014f9ab615b9b632cfc"
+    },
+    "workspace-updates/20261117-tonight-analysis/publication/freezes/985fc70e65d0f9a2-v000001.json": {
+      "file_sha256": "1ce5503836b37f64cac23c212d512121900c8808dfb10ac685009b2430064690",
+      "git_blob": "7a68906c5cf8b87a2bf72e8a1cadc333894b67be"
+    },
+    "workspace-updates/20261117-tonight-analysis/publication/top3.json": {
+      "file_sha256": "1b3f678deed826f48c5ab3528a12e1996475ae53aeeafb58df3a463ffda00664",
+      "git_blob": "38e6ac19979f56241678b1417dedb688c2e6c07f"
+    }
+  }
+}

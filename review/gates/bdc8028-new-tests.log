@@ -1,0 +1,260 @@
+test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) ... 
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['payload'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['payload', 'file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['payload', 'file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['payload'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['payload', 'file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['payload', 'file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['payload'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['payload', 'file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['payload', 'file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['payload'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['payload', 'file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['payload', 'file'], valid=False) ... FAIL
+  test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['file'], valid=False) ... FAIL
+test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes) ... 
+  test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes) (bad_field='evidence') ... FAIL
+  test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes) (bad_field='capture_receipt') ... FAIL
+  test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes) (bad_field='cache') ... FAIL
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['payload'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['payload', 'file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['payload', 'file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='evidence', representation=['file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['payload'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['payload', 'file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['payload', 'file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='cache', representation=['file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['payload'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['payload', 'file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['payload', 'file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='capture_receipt', representation=['file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['payload'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['payload', 'file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['payload', 'file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_clock_donor_must_authenticate_its_own_payload_or_file (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_clock_donor_must_authenticate_its_own_payload_or_file) (carrier='nested_receipt', representation=['file'], valid=False)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 890, in test_clock_donor_must_authenticate_its_own_payload_or_file
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes) (bad_field='evidence')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 906, in test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes) (bad_field='capture_receipt')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 906, in test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+======================================================================
+FAIL: test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes (runtime.research.test_match_alerts.VerifiedFavoriteDriftTests.test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes) (bad_field='cache')
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 906, in test_good_receipt_does_not_rescue_another_timed_response_with_different_bytes
+    self.assertNoDrift()
+  File "/workspace/football-pr-b-20261207/runtime/research/test_match_alerts.py", line 664, in assertNoDrift
+    self.assertNotIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
+AssertionError: 'FAVORITE_DRIFT_MOVEMENT' unexpectedly found in ['FAVORITE_DRIFT_MOVEMENT']
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.051s
+
+FAILED (failures=23)

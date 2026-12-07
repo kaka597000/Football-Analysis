@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "/workspace/football-venv/bin/python",
+    "-B",
+    "/tmp/pr151-public-donor-o2zfnk0t/parent/runtime/predict_active.py",
+    "/workspace/pr151-donor-qa-20261207/public/donor-comparison-a643f36/parent/invalid_cached_donor/fixture.json",
+    "--out",
+    "/workspace/pr151-donor-qa-20261207/public/donor-comparison-a643f36/parent/invalid_cached_donor/prediction.json",
+    "--freeze-root",
+    "/workspace/pr151-donor-qa-20261207/public/donor-comparison-a643f36/parent/invalid_cached_donor/freezes"
+  ],
+  "cwd": "/workspace/pr151-donor-qa-20261207/public/donor-comparison-a643f36/parent/invalid_cached_donor",
+  "exit_code": 0,
+  "started_utc": "2026-12-07T09:10:52.869868+00:00",
+  "finished_utc": "2026-12-07T09:10:53.604333+00:00"
+}

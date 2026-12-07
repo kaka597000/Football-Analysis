@@ -1,0 +1,25 @@
+{
+  "status": "PASS",
+  "input_kind": "RECONSTRUCTED_SYNTHETIC",
+  "commits": {
+    "parent": "bdc802854b717eb0f07d732a08a4343c096f5084",
+    "fix": "a643f36456105d2dcc616b89f0b53f4637568424"
+  },
+  "core_donor_cases": 7,
+  "bound_receipt_cases": 2,
+  "verified_delivered_first_prematch": 18,
+  "high_cases": {
+    "parent": [
+      "valid_both_originals",
+      "invalid_secondary_file",
+      "invalid_cached_donor",
+      "valid_cached_donor",
+      "bound_receipt_valid"
+    ],
+    "fix": [
+      "valid_both_originals",
+      "valid_cached_donor",
+      "bound_receipt_valid"
+    ]
+  }
+}
