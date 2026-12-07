@@ -24,6 +24,7 @@ from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, check_quote_row_event_
 from quote_contract import snapshot as build_quote_snapshot
 from research.analysis_freeze import DEFAULT_TRACK, LEGACY_ARCHIVE_TAG, digest, load_verified, save
 from research.freeze_archive_review import DEFAULT_ISSUED_SUBDIR, archive_freezes
+from research.freeze_archive_review import main as archive_review_main
 from single_model_review import main as review_main, review_batch, review_top3_selections
 
 
@@ -458,19 +459,20 @@ class SingleModelReviewTests(unittest.TestCase):
             rev2_payload = {'top3': [rev1_payload['top3'][0]]}
             save(rev2_payload, slate_fix2, stage='prematch', track='top3-selection', root=freeze_root)
 
-            # Under revision_policy='latest', espn:9202 must NOT enter denominator
+            # The latest revision view lists the remaining match and the revoked match ID.
             latest_report = review_top3_selections(freeze_root, [], revision_policy='latest')
             self.assertEqual(latest_report['overall']['total_batch_count'], 1)
             self.assertEqual([m['match_id'] for m in latest_report['matches']], ['espn:9201'])
             self.assertEqual(latest_report['revoked_match_ids'], ['espn:9202'])
+            self.assertEqual(latest_report['formal_kpis']['model']['overall']['total_batch_count'], 2)
 
-            # Under revision_policy='first', Rev 1's both matches remain evaluated
             first_report = review_top3_selections(freeze_root, [], revision_policy='first')
             self.assertEqual(first_report['overall']['total_batch_count'], 2)
+            self.assertEqual(first_report['formal_kpis'], latest_report['formal_kpis'])
 
-            # CLI `--mode top3 --fetch-espn --revision-policy latest` must trigger real ESPN fetch for espn:9201!
             fetched_urls = []
-            h1, a1 = map(int, out1['primary'].split('-'))
+            by_competition = {fixture['competition']: (fixture, prediction)
+                              for fixture, prediction in ((f1, out1), (f2, out2))}
 
             class _FakeResp:
                 def __init__(self, payload):
@@ -484,34 +486,41 @@ class SingleModelReviewTests(unittest.TestCase):
 
             def fake_urlopen(req, timeout=15):
                 fetched_urls.append(req.full_url)
+                competition = req.full_url.split('/soccer/')[1].split('/')[0]
+                fixture, prediction = by_competition[competition]
+                home, away = prediction['primary'].split('-')
                 return _FakeResp({
                     'events': [{
-                        'id': '9201',
+                        'id': fixture['match_id'].split(':')[1],
                         'competitions': [{
                             'status': {'type': {'name': 'STATUS_FULL_TIME'}},
                             'competitors': [
-                                {'homeAway': 'home', 'score': str(h1)},
-                                {'homeAway': 'away', 'score': str(a1)},
+                                {'homeAway': 'home', 'score': home},
+                                {'homeAway': 'away', 'score': away},
                             ],
                         }],
                     }],
                 })
 
             out_json = Path(tmp) / 'top3-review.json'
-            with patch('urllib.request.urlopen', side_effect=fake_urlopen), patch('builtins.print'):
-                rc = review_main([
-                    '--freeze-root', str(freeze_root),
-                    '--mode', 'top3',
-                    '--revision-policy', 'latest',
-                    '--fetch-espn',
-                    '--out', str(out_json),
-                ])
-            self.assertEqual(rc, 0)
-            self.assertGreater(len(fetched_urls), 0)
-            self.assertTrue(all('/esp.1/scoreboard' in u for u in fetched_urls))
-            saved_rep = json.loads(out_json.read_text(encoding='utf-8'))
-            self.assertEqual(saved_rep['overall']['settled_batch_count'], 1)
-            self.assertEqual(saved_rep['overall']['top1_hits'], 1)
+            for main, arguments in ((review_main, []), (archive_review_main, ['review'])):
+                with self.subTest(entry=main.__module__):
+                    fetched_urls.clear()
+                    with patch('urllib.request.urlopen', side_effect=fake_urlopen), patch('builtins.print'):
+                        rc = main([
+                            *arguments, '--freeze-root', str(freeze_root), '--mode', 'top3',
+                            '--revision-policy', 'latest', '--fetch-espn', '--out', str(out_json),
+                        ])
+                    self.assertEqual(rc, 0)
+                    self.assertEqual({url.split('/soccer/')[1].split('/')[0] for url in fetched_urls}, {'esp.1', 'ita.1'})
+                    saved = json.loads(out_json.read_text(encoding='utf-8'))
+                    self.assertEqual(saved['overall']['settled_batch_count'], 1)
+                    self.assertEqual(saved['overall']['top1_hits'], 1)
+                    self.assertEqual(saved['revoked_match_ids'], ['espn:9202'])
+                    formal = saved['formal_kpis']['model']['overall']
+                    self.assertEqual((formal['top1_hits'], formal['top1_evaluated_count']), (2, 2))
+                    primary = saved['selected_three_summary']['metrics']['primary']
+                    self.assertEqual((primary['hits'], primary['evaluated_slots']), (2, 2))
 
     def test_espn_proxy_fixture_marks_formal_kpi_eligible_false_without_changing_kernel_numbers(self):
         real_fix = _make_live_fixture(
