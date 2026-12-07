@@ -30,7 +30,7 @@ except ModuleNotFoundError:
     from sharp_consensus_kernel import MAXIMUM_QUOTE_AGE
 
 
-_HOST = 'api.the-odds-api.com'
+ODDS_HOST = 'api.the-odds-api.com'
 _ENDPOINT = re.compile(r'/v4/sports/(?P<sport>soccer_[a-z0-9_]+)/(?:events/(?P<event>[A-Za-z0-9_-]+)/)?odds/?')
 _SHA256 = re.compile(r'[a-f0-9]{64}')
 _TEAM_TOTAL_KEYS = {'team_totals', 'alternate_team_totals'}
@@ -120,12 +120,12 @@ def _raw_response(proof, sha, loaded):
     return response
 
 
-def _native_url(url, expected_sport):
+def native_odds_request(url):
+    """Read the endpoint and requested markets from a native decimal odds URL."""
     public_url(url)
     parsed = urlsplit(url)
     endpoint = _ENDPOINT.fullmatch(parsed.path)
-    if (normalize_host(url) != _HOST or parsed.port not in (None, 443) or not endpoint
-            or endpoint['sport'] != expected_sport or parsed.fragment):
+    if normalize_host(url) != ODDS_HOST or parsed.port not in (None, 443) or not endpoint:
         raise ValueError('native soccer odds endpoint required')
     query = defaultdict(list)
     for key, value in parse_qsl(parsed.query, keep_blank_values=True):
@@ -135,7 +135,7 @@ def _native_url(url, expected_sport):
     if query.get('oddsformat', ['decimal']) != ['decimal'] or len(query.get('markets', ())) > 1:
         raise ValueError('ambiguous decimal odds request')
     markets = query.get('markets')
-    return endpoint['event'], _MARKET_KEYS & set(markets[0].split(',')) if markets else _MARKET_KEYS
+    return endpoint, set(filter(None, markets[0].split(','))) if markets else None
 
 
 def _sources(fixture, retained):
@@ -149,15 +149,23 @@ def _sources(fixture, retained):
     rows = [*snapshots] if isinstance(snapshots, list) else []
     rows.append(fixture.get('total_quote'))
     for row in rows:
-        if isinstance(row, dict) and normalize_host(row.get('source_url')) == _HOST:
+        if isinstance(row, dict) and normalize_host(row.get('source_url')) == ODDS_HOST:
             yield row, True
     for sha, proof in retained.items():
         # A retained per-event response can carry its own receipt without a normalized quote.
         if not isinstance(proof, dict):
             continue
         url = proof.get('url', proof.get('source_url'))
-        if normalize_host(url) == _HOST and (proof.get('provider_match_id') or '/events/' in url):
+        if normalize_host(url) == ODDS_HOST and (proof.get('provider_match_id') or '/events/' in url):
             yield (dict(proof, sha256=sha) if proof.get('sha256', sha) == sha else None), False
+
+
+def require_eligible_source_status(item):
+    """Apply the same status contract to a response, its receipt and its quoted markets."""
+    if (any(item.get(flag) not in (None, False) for flag in ('in_play', 'live', 'stale', 'suspended'))
+            or item.get('status') not in (None, 'OK', 'open') or item.get('http_status', 200) != 200
+            or item.get('tls_verification_disabled')):
+        raise ValueError('capture or market status is ineligible')
 
 
 def _check_source_claims(item, fixture, capture, sport):
@@ -168,13 +176,11 @@ def _check_source_claims(item, fixture, capture, sport):
     }
     if any(key in item and item[key] != value for key, value in claims.items()):
         raise ValueError('source identity or period conflict')
-    if (any(item.get(flag) not in (None, False) for flag in ('in_play', 'live', 'stale', 'suspended'))
-            or item.get('status') not in (None, 'OK', 'open') or item.get('http_status', 200) != 200
-            or item.get('tls_verification_disabled')):
-        raise ValueError('capture or market status is ineligible')
+    require_eligible_source_status(item)
 
 
-def _claims_source(proof, sha, url):
+def source_receipt_matches(proof, sha, url):
+    """Check declared source aliases and the clock basis without replacing any claim."""
     return (isinstance(proof, dict) and not has_proxy_time_metadata(proof)
             and all(proof.get(key, sha) == sha for key in ('sha256', 'source_sha256'))
             and all(proof.get(key, url) == url for key in ('url', 'source_url')))
@@ -189,7 +195,7 @@ def _capture_proof(fixture, item, reference, retained, capture, sport, cutoff, l
     timed_receipt = False
     response = None
     for proof, direct in donors:
-        if not _claims_source(proof, capture.sha256, capture.source_url):
+        if not source_receipt_matches(proof, capture.sha256, capture.source_url):
             raise ValueError('receipt does not identify the same source')
         original = proof.get('capture_receipt')
         if any(key in proof for key in (*CAPTURE_CLOCK_FIELDS, 'capture_receipt')):
@@ -205,7 +211,7 @@ def _capture_proof(fixture, item, reference, retained, capture, sport, cutoff, l
             timed_receipt |= stamp == capture.captured_at
         for copy in (proof, original):
             if copy is not None:
-                if not _claims_source(copy, capture.sha256, capture.source_url):
+                if not source_receipt_matches(copy, capture.sha256, capture.source_url):
                     raise ValueError('retained receipt source claims disagree')
                 _check_source_claims(copy, fixture, capture, sport)
                 parsed = _raw_response(copy, capture.sha256, loaded)
@@ -213,6 +219,20 @@ def _capture_proof(fixture, item, reference, retained, capture, sport, cutoff, l
                     response = parsed
     if not timed_receipt or response is None:
         raise ValueError('missing independent capture receipt or retained response')
+    return response
+
+
+def _board_response(proof, sha, url, loaded):
+    response = None
+    for item in (proof, proof.get('capture_receipt')):
+        if item is None:
+            continue
+        if not source_receipt_matches(item, sha, url):
+            raise ValueError('scoreboard receipt disagrees with retained source')
+        require_eligible_source_status(item)
+        parsed = _raw_response(item, sha, loaded)
+        if response is None:
+            response = parsed
     return response
 
 
@@ -237,7 +257,7 @@ def _identity_board(fixture, item, retained, cutoff):
     for sha, receipt, cache in sources:
         try:
             url = receipt['url']
-            if not isinstance(sha, str) or not _SHA256.fullmatch(sha) or not _claims_source(receipt, sha, url):
+            if not isinstance(sha, str) or not _SHA256.fullmatch(sha):
                 continue
             public_url(url)
             endpoint = urlsplit(url)
@@ -245,22 +265,14 @@ def _identity_board(fixture, item, retained, cutoff):
                     or endpoint.path.rstrip('/') != f'/apis/site/v2/sports/soccer/{competition}/scoreboard'):
                 continue
             captured = retained_capture_time(dict(receipt, sha256=sha), cutoff=cutoff)
-            parsed = _raw_response(receipt, sha, loaded)
+            parsed = _board_response(receipt, sha, url, loaded)
             if cache is not None:
-                if not _claims_source(cache, sha, url):
-                    continue
                 if any(key in cache for key in (*CAPTURE_CLOCK_FIELDS, 'capture_receipt')):
                     retained_capture_time(dict(cache, sha256=sha, url=url), cutoff=_LATEST,
                                           expected=captured if cache is item.get('identity_evidence') else None)
-                parsed_cache = _raw_response(cache, sha, loaded)
+                parsed_cache = _board_response(cache, sha, url, loaded)
                 parsed = parsed if parsed is not None else parsed_cache
-                if isinstance(cache.get('capture_receipt'), dict):
-                    _raw_response(cache['capture_receipt'], sha, loaded)
-            original = receipt.get('capture_receipt')
-            if isinstance(original, dict):
-                parsed_original = _raw_response(original, sha, loaded)
-                parsed = parsed if parsed is not None else parsed_original
-            if not receipt.get('tls_verification_disabled') and _resolve_espn_board_sides(parsed, fixture):
+            if _resolve_espn_board_sides(parsed, fixture):
                 return parsed
         except _INVALID_INPUT:
             continue
@@ -282,16 +294,20 @@ def _verified_capture(fixture, item, reference, retained, sport, cutoff, loaded,
     if not isinstance(item, dict):
         raise ValueError('native capture receipt required')
     url = item.get('source_url', item.get('url'))
-    endpoint_event, requested_markets = _native_url(url, sport)
+    endpoint, markets = native_odds_request(url)
+    if endpoint['sport'] != sport:
+        raise ValueError('native odds competition is inconsistent')
+    endpoint_event = endpoint['event']
+    requested_markets = _MARKET_KEYS & markets if markets is not None else _MARKET_KEYS
     event_id = item.get('provider_match_id', endpoint_event)
     sha = item.get('source_sha256', item.get('sha256'))
     known_id = fixture.get('provider_match_id') if fixture.get('provider') in (None, 'the-odds-api') else None
     if (not isinstance(event_id, str) or not re.fullmatch(r'[A-Za-z0-9_-]+', event_id)
             or endpoint_event not in (None, event_id) or known_id not in (None, event_id)
-            or not isinstance(sha, str) or not _SHA256.fullmatch(sha) or has_proxy_time_metadata(item)):
+            or not isinstance(sha, str) or not _SHA256.fullmatch(sha)):
         raise ValueError('capture source identity is inconsistent')
-    if item.get('url', url) != url or item.get('sha256', sha) != sha:
-        raise ValueError('capture source identity aliases disagree')
+    if not source_receipt_matches(item, sha, url):
+        raise ValueError('capture source binding or clock basis is inconsistent')
     captured_at = retained_capture_time(item, cutoff=cutoff).astimezone(timezone.utc)
     capture = _Capture(captured_at, url, sha, event_id)
     _check_source_claims(item, fixture, capture, sport)
@@ -303,7 +319,7 @@ def _verified_capture(fixture, item, reference, retained, sport, cutoff, loaded,
     if capture in captures:
         return capture, *captures[capture]
     board = _identity_board(fixture, item, retained, cutoff)
-    binding = verify_raw_event_binding(fixture, {'provider_match_id': event_id}, response, _HOST, identity_board=board)
+    binding = verify_raw_event_binding(fixture, {'provider_match_id': event_id}, response, ODDS_HOST, identity_board=board)
     if binding['status'] != 'CONFIRMED':
         raise ValueError('native event failed strong fixture binding')
     event = binding['raw_event']

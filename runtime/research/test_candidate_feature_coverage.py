@@ -41,6 +41,19 @@ def target(row):
                 home_name=row['home'], away_name=row['away'])
 
 
+def schedule_board(fixtures):
+    events = []
+    for row in fixtures:
+        events.append({'id': row['match_id'].split(':')[1], 'date': row['kickoff_at'],
+                       'status': {'type': {'state': 'pre', 'completed': False}},
+                       'season': {'slug': 'regular-season', 'type': 1},
+                       'competitions': [{'competitors': [
+                           {'homeAway': side, 'team': {'id': row[side + '_id'].split(':')[1],
+                                                       'displayName': row[side]}}
+                           for side in ('home', 'away')]}]})
+    return {'leagues': [{'slug': fixtures[0]['competition']}], 'events': events}
+
+
 def raw_event(row, *, prices):
     markets = []
     if prices:
@@ -191,15 +204,7 @@ class CandidateFeatureCoverageTests(unittest.TestCase):
         run = self.root / LEAGUE_RUNS / 'league-a'
         fixtures = [target(fixture(1)), target(fixture(2))]
 
-        def scheduled(row):
-            return {'id': row['match_id'].split(':')[1], 'date': KICKOFF,
-                    'status': {'type': {'state': 'pre', 'completed': False}},
-                    'season': {'slug': 'regular-season', 'type': 1},
-                    'competitions': [{'competitors': [
-                        {'homeAway': side, 'team': {'id': row[side + '_id'].split(':')[1], 'displayName': row[side]}}
-                        for side in ('home', 'away')]}]}
-
-        board = {'leagues': [{'slug': 'eng.1'}], 'events': [scheduled(row) for row in fixtures]}
+        board = schedule_board(fixtures)
         evidence = {'requested_at': REQUESTED, 'captured_at': CAPTURED}
         odds = raw_event(fixtures[0], prices=True)
         odds['bookmakers'][0]['markets'] = [row for row in odds['bookmakers'][0]['markets'] if row['key'] == 'spreads']
@@ -236,6 +241,157 @@ class CandidateFeatureCoverageTests(unittest.TestCase):
                         self.assertEqual(len(index.targets['league_odds']), 2)
                         self.assertEqual({a.status for attempts in index.attempts.values() for a in attempts.values()},
                                          {'INVALID_LEAGUE_REQUEST_CLOCK'})
+
+        for fields in ({'stale': True}, {'live': True}, {'in_play': True}, {'suspended': True},
+                       {'status': 'error'}, {'http_status': 503}, {'tls_verification_disabled': True}):
+            with self.subTest(identity_status=fields):
+                write_json(run / 'source-metadata.json', dict(original, identity=dict(original['identity'], **fields)))
+                self.assertNotIn('candidate_market_captures',
+                                 prepare_candidate_fixture(fixtures[0], self.root))
+        write_json(run / 'source-metadata.json', original)
+        channel = json.loads((run / 'market-channel.json').read_bytes())
+        for fields in ({'tls_verification_disabled': True}, {'quote_time_inferred_from_capture': True}):
+            with self.subTest(channel_status=fields):
+                write_json(run / 'market-channel.json', dict(channel, **fields))
+                index = load_native_market_index(self.root)
+                self.assertEqual(len(index.targets['league_odds']), 2)
+                self.assertNotIn('candidate_market_captures', supplement_fixture(fixtures[0], index))
+
+    def test_native_archive_and_serialized_receipts_follow_direct_capture_eligibility(self):
+        match = fixture(1)
+        native = target(match)
+        regular = {'match_id': match['match_id'], 'provider_match_id': native['provider_match_id'],
+                   'event_id': native['provider_match_id'], 'sport_key': native['sport_key'],
+                   'period': 'regulation_90', 'score_basis': 'regulation_90'}
+        flags = ('in_play', 'live', 'stale', 'suspended', 'tls_verification_disabled')
+        open_status = dict.fromkeys(flags, False) | {'status': 'open', 'http_status': 200}
+        negative_status = (
+            *((flag, {flag: True}) for flag in flags),
+            ('closed', {'status': 'closed'}), ('http_error', {'http_status': 503}),
+        )
+        negative_identity = (
+            ('match_id', {'match_id': 'espn:2'}), ('provider_match_id', {'provider_match_id': 'other'}),
+            ('event_id', {'event_id': 'other'}), ('sport_key', {'sport_key': 'soccer_efl_champ'}),
+            ('period', {'period': 'extra_time'}), ('score_basis', {'score_basis': 'extra_time'}),
+        )
+        common_clocks = (
+            ('request_started_at', {'request_started_at': '2026-12-07T18:40:00.000001Z'}),
+            ('requested_at', {'requested_at': '2026-12-07T18:41Z'}),
+            ('query_time', {'query_time': '2026-12-07T18:39Z'}),
+            ('proxy', {'audit': {'price_time_basis': 'capture_proxy'}}),
+        )
+        for scope, archive_root in (('event', TEAM_RUNS), ('league', LEAGUE_RUNS)):
+            root = self.root / scope
+            run = root / archive_root / 'test-run'
+            endpoint = 'https://api.the-odds-api.com/v4/sports/soccer_epl'
+            if scope == 'event':
+                endpoint += f"/events/{native['provider_match_id']}"
+                write_json(run / 'targets.json', [native])
+            else:
+                write_json(run / 'market-channel.json', {'status': 'VALIDATED', 'created_at': CUTOFF,
+                                                        'eligible_fixture_count': 1})
+            url = endpoint + '/odds?markets=team_totals,spreads'
+            event = raw_event(native, prices=True)
+            sha = write_json(run / 'odds.json', event if scope == 'event' else [event])
+            raw = (run / 'odds.json').read_text(encoding='utf-8')
+            identity = dict(url='https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                            sha256=write_json(run / 'identity.json', schedule_board([native])), file='identity.json',
+                            captured_at=CAPTURED, requested_at=REQUESTED)
+            outer = dict(regular, sha256=sha, url=url, requested_at=REQUESTED, captured_at=CAPTURED)
+            inner = {'sha256': sha, 'url': url, 'captured_at': CAPTURED,
+                     'request_started_at': REQUESTED}
+            wrong_source = (
+                ('sha_alias', {'source_sha256': 'f' * 64}),
+                ('url_alias', {'source_url': url.replace('.com/', '.com:8080/')}),
+                ('unbound_inline_payload', {'payload': '{}'}),
+            )
+            cases = [
+                ('legacy_valid', {}, True), ('explicit_open', open_status, True),
+                ('equal_time_and_source_aliases', {'query_time': '2026-12-08T02:40+08:00',
+                                                  'source_sha256': sha, 'source_url': url}, True),
+                ('bound_nested_receipt', {'capture_receipt': dict(inner, **open_status)}, True),
+                ('quoted_at_equals_capture', {'quoted_at': CAPTURED}, False),
+                ('origin_after_cutoff', {'origin_cutoff_at': CAPTURED, 'origin_created_at': CAPTURED,
+                                         'origin_channel_created_at': KICKOFF}, False),
+                ('captured_after_cutoff', {'captured_at': '2026-12-07T19:00:01Z'}, False),
+                ('no_timezone', {'captured_at': '2026-12-07T18:40:00'}, False),
+                ('invalid_endpoint', {'url': url.replace('.com/', '.com:8080/')}, False),
+                ('ambiguous_odds_format', {'url': url + '&oddsFormat=american'}, False),
+                *((name, fields, False) for name, fields in
+                  (*negative_status, *negative_identity, *common_clocks, *wrong_source)),
+                *((f'nested_{name}', {'capture_receipt': dict(inner, **fields)}, False)
+                  for name, fields in (*negative_status, *negative_identity, *common_clocks, *wrong_source)),
+            ]
+            for name, fields, expected in cases:
+                with self.subTest(scope=scope, case=name):
+                    receipt = dict(outer, **fields)
+                    # Both representations refer to the same original bytes. An additional
+                    # inline payload remains a separate claim about those bytes.
+                    direct = dict(receipt, file=str(run / 'odds.json'))
+                    archived = dict(receipt, file='odds.json')
+                    if scope == 'event':
+                        archived.setdefault('source_url', receipt['url'])
+                        archived.setdefault('source_sha256', receipt['sha256'])
+                        write_json(run / 'requests.json', [archived])
+                    else:
+                        write_json(run / 'source-metadata.json', {'odds': archived, 'identity': identity})
+                    direct_fixture = dict(match, candidate_market_captures=[direct])
+                    prepared = prepare_candidate_fixture(match, root)
+                    status = 'AVAILABLE' if expected else 'UNAVAILABLE'
+                    for route, candidate in (
+                        ('direct-file', direct_fixture), ('archive', prepared),
+                        ('serialized-archive', json.loads(json.dumps(prepared))),
+                    ):
+                        features = market_features(candidate)
+                        self.assertEqual([features[key]['status'] for key in ('team_totals', 'spreads')],
+                                         [status, status], route)
+                    if expected:
+                        proof, = prepared['candidate_market_captures']
+                        self.assertNotIn('file', proof)
+                        self.assertEqual(proof['payload'], raw)
+
+    def test_team_archive_can_reuse_a_valid_copy_of_the_same_original_after_invalid_claims(self):
+        match = fixture(1)
+        native = target(match)
+        run = self.root / TEAM_RUNS / 'same-bytes'
+        good = native_event_receipt(run, native)
+        bad = dict(good, period='extra_time')
+        write_json(run / 'targets.json', [native])
+        for receipts in ([bad, good], [good, bad], [bad]):
+            with self.subTest(receipts=len(receipts), first=receipts[0].get('period')):
+                write_json(run / 'requests.json', receipts)
+                prepared = prepare_candidate_fixture(match, self.root)
+                expected = 'AVAILABLE' if len(receipts) == 2 else 'UNAVAILABLE'
+                result = market_features(json.loads(json.dumps(prepared)))
+                self.assertEqual(result['team_totals']['status'], expected)
+                self.assertEqual(result['spreads']['status'], expected)
+
+    def test_one_invalid_market_in_a_shared_response_does_not_disqualify_the_other(self):
+        match = fixture(1)
+        native = target(match)
+        run = self.root / TEAM_RUNS / 'market-status'
+        receipt = native_event_receipt(run, native)
+        write_json(run / 'targets.json', [native])
+        for key, section in (('team_totals', 'team_totals'), ('spreads', 'spreads')):
+            with self.subTest(key=key):
+                event = raw_event(native, prices=True)
+                markets = event['bookmakers'][0]['markets']
+                for market in markets:
+                    if market['key'] == key:
+                        market['outcomes'][0]['suspended'] = True
+                sha = write_json(run / receipt['source_file'], event)
+                capture = dict(receipt, source_sha256=sha, source_url=receipt['source_url'].replace(
+                    'team_totals,alternate_team_totals,spreads', 'team_totals,spreads'))
+                write_json(run / 'requests.json', [capture])
+                direct = dict(match, candidate_market_captures=[
+                    dict(capture, file=str(run / receipt['source_file'])),
+                ])
+                archive = prepare_candidate_fixture(match, self.root)
+                for fixture_input in (direct, json.loads(json.dumps(archive))):
+                    features = market_features(fixture_input)
+                    statuses = {name: features[name]['status'] for name in ('team_totals', 'spreads')}
+                    self.assertEqual(statuses, {name: 'UNAVAILABLE' if name == section else 'AVAILABLE'
+                                                for name in ('team_totals', 'spreads')})
 
     def test_explicit_missing_file_and_zero_denominator_are_reported(self):
         empty = self.root / 'empty.json'

@@ -14,9 +14,11 @@ from unittest.mock import patch
 
 from runtime import predict_active, prediction_engine, prediction_service, publication, test_single_model_review
 from runtime.research import analysis_freeze, freeze_archive_review
-from runtime.research.candidate_archive_inputs import TEAM_RUNS
+from runtime.research.candidate_archive_inputs import LEAGUE_RUNS, TEAM_RUNS, prepare_candidate_fixture
 from runtime.research.candidate_arms import ARM_IDS
 from runtime.research.candidate_context import core_fixture
+from runtime.research.candidate_market_features import market_features
+from runtime.research.test_candidate_feature_coverage import schedule_board
 from runtime.research.test_freeze_archive_review import _ft
 from runtime.test_dual_review_ledgers import Yesterday
 
@@ -29,14 +31,15 @@ MODEL_FIELDS = (
 )
 
 
-def fixture_with_capture():
+def fixture_with_capture(match_id='900001'):
     fixture = test_single_model_review._make_live_fixture(
-        '900001', 'eng.1', 'Synthetic Home', 'Synthetic Away', line=2.75,
+        match_id, 'eng.1', 'Synthetic Home', 'Synthetic Away', line=2.75,
         books=[('Pinnacle', {'home': 1.75, 'draw': 3.8, 'away': 4.8}, {'over': 1.92, 'under': 1.96})],
     )
     primary_quote = fixture['total_quote']
     original = fixture['quote_source_evidence'][primary_quote['source_sha256']]['payload']
     event, = json.loads(original)
+    event['id'] = event['id'].replace(':', '-')
     market_time = primary_quote['quoted_at']
     tt_outcomes = [
         {'name': side, 'description': name, 'point': 1.5, 'price': price}
@@ -90,6 +93,9 @@ def write_clock_case(root, fixture, captures, route):
 
     source.write_bytes(analysis_freeze.encoded(fixture))
     data = root / 'data'
+    if route == 'league':
+        write_league_case(data, fixture, captures)
+        return [source, '--candidate-data-root', data]
     run = data / TEAM_RUNS / 'event-run'
     run.mkdir(parents=True)
     first = captures[0]
@@ -101,10 +107,45 @@ def write_clock_case(root, fixture, captures, route):
     requests = []
     for capture in captures:
         metadata = {key: value for key, value in capture.items() if key not in ('payload', 'sha256', 'url')}
-        requests.append(dict(metadata, match_id=fixture['match_id'], source_url=capture['url'],
-                             source_sha256=capture['sha256'], source_file='odds.json', status='OK', http_status=200))
+        requests.append(dict({'match_id': fixture['match_id'], 'status': 'OK', 'http_status': 200} | metadata,
+                             source_url=capture['url'], source_sha256=capture['sha256'], source_file='odds.json'))
     (run / 'requests.json').write_bytes(analysis_freeze.encoded(requests))
     return [source, '--candidate-data-root', data]
+
+
+def write_league_case(data, fixture, captures):
+    identity = analysis_freeze.encoded(schedule_board([
+        dict(fixture, home_id='espn:101', away_id='espn:102'),
+    ]))
+    for position, capture in enumerate(captures):
+        run = data / LEAGUE_RUNS / f'league-{position}'
+        run.mkdir(parents=True)
+        raw = f"[{capture['payload']}]".encode('utf-8')
+        (run / 'odds.json').write_bytes(raw)
+        (run / 'identity.json').write_bytes(identity)
+        metadata = {key: value for key, value in capture.items() if key != 'payload'}
+        start, _, query = capture['url'].partition('/events/')
+        odds = dict(metadata, file='odds.json', sha256=hashlib.sha256(raw).hexdigest(),
+                    url=start + '/' + query.partition('/')[2])
+        board = {'file': 'identity.json', 'sha256': hashlib.sha256(identity).hexdigest(),
+                 'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                 'captured_at': capture['captured_at'], 'requested_at': capture['requested_at']}
+        channel = {'status': 'VALIDATED', 'created_at': fixture['cutoff_at'], 'eligible_fixture_count': 1}
+        (run / 'source-metadata.json').write_bytes(analysis_freeze.encoded({'odds': odds, 'identity': board}))
+        (run / 'market-channel.json').write_bytes(analysis_freeze.encoded(channel))
+
+
+def status_cases(capture):
+    requested = datetime.fromisoformat(capture['captured_at']) - timedelta(seconds=30)
+    control = dict(capture, requested_at=requested.isoformat(), stale=False, live=False)
+    yield 'valid', [control], {'C_TT', 'C_AH'}
+    for flag in ('stale', 'live'):
+        yield flag, [dict(control, **{flag: True})], set()
+    endpoint = capture['url'].split('?')[0]
+    tt = dict(control, url=endpoint + '?markets=team_totals')
+    ah = dict(control, url=endpoint + '?markets=spreads')
+    yield 'mixed_stale_tt', [dict(tt, stale=True), ah], {'C_AH'}
+    yield 'mixed_live_ah', [tt, dict(ah, live=True)], {'C_TT'}
 
 
 def file_checksums(root):
@@ -114,17 +155,24 @@ def file_checksums(root):
 
 class CandidatePublicationTests(unittest.TestCase):
     def test_prediction_cli_checks_archive_and_direct_capture_clocks_before_first_freeze(self):
+        fixture, capture = fixture_with_capture()
         with tempfile.TemporaryDirectory() as directory:
-            self._check_prediction_clocks(Path(directory), *fixture_with_capture())
+            self._check_prediction_cases(Path(directory), fixture, tuple(clock_cases(capture)), ('direct', 'archive'))
 
-    def _check_prediction_clocks(self, root, fixture, capture):
+    def test_prediction_cli_rejects_stale_and_live_receipts_on_each_route_before_first_freeze(self):
+        fixture, capture = fixture_with_capture('espn:900001')
+        with tempfile.TemporaryDirectory() as directory:
+            self._check_prediction_cases(Path(directory), fixture, tuple(status_cases(capture)),
+                                         ('direct', 'archive', 'league'))
+
+    def _check_prediction_cases(self, root, fixture, cases, routes):
         baseline = prediction_service.run(fixture)
         self.assertIs(baseline['formal_kpi_eligible'], True)
         entry = Path(predict_active.__file__).resolve()
         market_arms = {'C_TT', 'C_AH'}
         control_matrices = {}
-        for route in ('direct', 'archive'):
-            for case, captures, available in clock_cases(capture):
+        for route in routes:
+            for case, captures, available in cases:
                 with self.subTest(route=route, case=case):
                     work = root / route / case
                     inputs = work / 'input'
@@ -152,6 +200,10 @@ class CandidatePublicationTests(unittest.TestCase):
                     self.assertEqual(envelope['input_sha256'], fixture_hash)
                     self.assertEqual(issued['execution_audit']['fixture_sha256'], fixture_hash)
                     self.assertEqual(envelope['matrix_hash'], baseline['matrix_hash'])
+                    replayed_features = market_features(record['fixture'])
+                    for name, market in (('C_TT', 'team_totals'), ('C_AH', 'spreads')):
+                        self.assertEqual(replayed_features[market]['status'],
+                                         'AVAILABLE' if name in available else 'UNAVAILABLE', market)
                     for field in MODEL_FIELDS:
                         self.assertEqual(issued[field], baseline[field], field)
 
@@ -235,40 +287,50 @@ class CandidatePublicationTests(unittest.TestCase):
     def test_both_public_reviews_pair_native_forecasts_and_exclude_the_missing_feature(self):
         with patch.object(test_single_model_review, 'datetime', Yesterday):
             fixture, capture = fixture_with_capture()
-        fixture['candidate_market_captures'] = [capture]
+        with tempfile.TemporaryDirectory() as directory:
+            work = Path(directory)
+            direct = dict(fixture, candidate_market_captures=[capture])
+            self._check_review_pairs(work / 'direct', direct, {'C_Elo'})
+            _, captures, _ = next(case for case in status_cases(capture) if case[0] == 'mixed_live_ah')
+            _, _, data = write_clock_case(work / 'archive' / 'input', fixture, captures, 'archive')
+            prepared = prepare_candidate_fixture(fixture, data)
+            self._check_review_pairs(work / 'archive', prepared, {'C_AH', 'C_Elo'})
+
+    def _check_review_pairs(self, work, fixture, fallbacks):
         source = {'commit': 'a' * 40, 'status': 'GIT_IDENTIFIED', 'worktree_dirty': False}
         with patch.object(prediction_service, 'source_identity', return_value=source):
             prediction = prediction_service.run(fixture)
         home, away = map(int, prediction['primary'].split('-'))
         root = Path(__file__).resolve().parents[1]
-        with tempfile.TemporaryDirectory() as directory:
-            work = Path(directory)
-            freeze_root = work / 'freezes'
-            with patch.object(analysis_freeze, 'datetime', Yesterday):
-                publication.publish(prediction, fixture, out=work / 'first.json', freeze_root=freeze_root)
-            results = work / 'results.json'
-            results.write_text(json.dumps([_ft(fixture['match_id'], home, away)]), encoding='utf-8')
-            for entry in ((root / 'scripts/archive_and_review.py', 'review'), (root / 'runtime/single_model_review.py',)):
-                with self.subTest(entry=entry):
-                    completed = subprocess.run(
-                        [sys.executable, *entry, '--mode', 'batch', '--freeze-root', freeze_root, '--results', results,
-                         '--out', work / 'review.json'],
-                        capture_output=True, text=True, timeout=60,
-                    )
-                    self.assertEqual(completed.returncode, 0, completed.stderr)
-                    report = json.loads((work / 'review.json').read_bytes())
-                    group = report['market_diagnostics']['candidate_arms']['cohorts']['full_batch']
-                    self.assertEqual((group['match_count'], group['forward_pairable_count']), (1, 1))
-                    for name, arm in group['arms'].items():
-                        native = name != 'C_Elo'
-                        self.assertEqual((arm['available_count'], arm['fallback_count']), (int(native), int(not native)), name)
-                        for metric in arm['metrics'].values():
-                            self.assertEqual(metric['paired_count'], int(native), name)
-                        if native:
-                            stats = arm['metrics']['top1']
-                            expected = int(prediction['candidate_arms']['arms'][name]['primary'] == prediction['primary'])
-                            self.assertEqual((stats['baseline_hits'], stats['candidate_hits'], stats['net_gain']),
-                                             (1, expected, expected - 1), name)
+        freeze_root = work / 'freezes'
+        work.mkdir(parents=True, exist_ok=True)
+        with patch.object(analysis_freeze, 'datetime', Yesterday):
+            publication.publish(prediction, fixture, out=work / 'first.json', freeze_root=freeze_root)
+        record, = analysis_freeze.load_verified(freeze_root)
+        self.assertEqual(record['payload']['candidate_arms'], prediction['candidate_arms'])
+        results = work / 'results.json'
+        results.write_text(json.dumps([_ft(fixture['match_id'], home, away)]), encoding='utf-8')
+        for entry in ((root / 'scripts/archive_and_review.py', 'review'), (root / 'runtime/single_model_review.py',)):
+            with self.subTest(fallbacks=fallbacks, entry=entry):
+                completed = subprocess.run(
+                    [sys.executable, *entry, '--mode', 'batch', '--freeze-root', freeze_root, '--results', results,
+                     '--out', work / 'review.json'],
+                    capture_output=True, text=True, timeout=60,
+                )
+                self.assertEqual(completed.returncode, 0, completed.stderr)
+                report = json.loads((work / 'review.json').read_bytes())
+                group = report['market_diagnostics']['candidate_arms']['cohorts']['full_batch']
+                self.assertEqual((group['match_count'], group['forward_pairable_count']), (1, 1))
+                for name, arm in group['arms'].items():
+                    native = name not in fallbacks
+                    self.assertEqual((arm['available_count'], arm['fallback_count']), (int(native), int(not native)), name)
+                    for metric in arm['metrics'].values():
+                        self.assertEqual(metric['paired_count'], int(native), name)
+                    if native:
+                        stats = arm['metrics']['top1']
+                        expected = int(prediction['candidate_arms']['arms'][name]['primary'] == prediction['primary'])
+                        self.assertEqual((stats['baseline_hits'], stats['candidate_hits'], stats['net_gain']),
+                                         (1, expected, expected - 1), name)
 
 
 if __name__ == '__main__':

@@ -220,6 +220,16 @@ class NativeMarketFeaturesTests(unittest.TestCase):
         proof['captured_at'] = '2026-12-07T12:00:01Z'
         self.assertEqual(market_features(f)['team_totals']['status'], 'UNAVAILABLE')
 
+        proof['captured_at'] = CAPTURED
+        original = {'url': url, 'sha256': proof['sha256'], 'captured_at': CAPTURED, 'status': 'OK'}
+        for fields, expected in (({}, 'AVAILABLE'), ({'suspended': True}, 'UNAVAILABLE'),
+                                 ({'http_status': 500}, 'UNAVAILABLE'),
+                                 ({'tls_verification_disabled': True}, 'UNAVAILABLE'),
+                                 ({'source_sha256': 'f' * 64}, 'UNAVAILABLE')):
+            with self.subTest(fields=fields):
+                proof['capture_receipt'] = dict(original, **fields)
+                self.assertEqual(market_features(f)['team_totals']['status'], expected)
+
     def test_requires_valid_own_pre_cutoff_clocks(self):
         event = _event(_book(_market()))
         for time in ('2026-12-07T12:00:00.001Z', '2026-12-07T11:50:00', None):
