@@ -48,7 +48,7 @@ git -C "$result/repos/data" rev-parse HEAD
 | `receipts/verification.json`、`receipts/logs/` | 四条门控的测试分母及全部步骤的退出码和原始日志 |
 | `receipts/cases/` | 合成功能样例、预期与观察值、首冻重试以及配对分母 |
 | `receipts/replay/` | 127 份验链冻结逐场比对，两版共 254 次推理，每份比对 20 项保护字段 |
-| `receipts/review/` | 可从原始 ESPN 响应核验的赛果、两个公开 CLI 的冻结复盘及分母对照 |
+| `receipts/review/` | 可从原始 ESPN 响应核验的赛果、14 份同批赛程清单、两个公开 CLI 的首版及最新版复盘和分母对照 |
 | `receipts/coverage.json`、`receipts/history.json`、`receipts/history-rows.jsonl` | 123 场首版的特征覆盖、4,004 场历史结果及每场实际纳入情况 |
 
 真实预测重放在同一主机比较两个固定实现。100 份可用预测共有 44,100 个矩阵格，另 27 份当时点重放会弃权。不同处理器可能产生不同的浮点字节，逐场基线和审核版的原值必须在相同运行环境下一致。历史与合成回执均单列，独立审核人的结论由其另行出具。

@@ -35,6 +35,23 @@ EXPECTED_RESULTS = 77
 EXPECTED_REVIEW_ROWS = 123
 
 
+def stage_slates(data, freezes):
+    """Preserve the sibling slate inputs discovered by the public KPI gate."""
+    directory = 'forecasts/slates'
+    blobs = git_blobs(data, COMMITS['data'], directory)
+    require(len(blobs) == 14, 'expected 14 sibling slate inputs in the pinned data tree')
+    destination = freezes.parent / 'slates'
+    destination.mkdir()
+    files = {}
+    for path, oid in sorted(blobs.items()):
+        name = Path(path).name
+        require(path == f'{directory}/{name}' and name.endswith('.json'), f'invalid slate path: {path}')
+        raw = read_blob(data, path, oid)
+        (destination / name).write_bytes(raw)
+        files[path] = {'git_blob': oid, 'sha256': sha256(raw)}
+    return files
+
+
 def jsonl(raw):
     for number, line in enumerate(raw.splitlines(keepends=True), start=1):
         if line.strip():
@@ -287,6 +304,9 @@ def compare_reports(reports, manifest, results, freezes):
             'cli_unsettled_reasons': dict(Counter(
                 reason for row in baseline['matches'] if not row['settled'] for reason in row['result_reasons']
             )),
+            'batch_manifest_vetoed_rows': sum(
+                'BATCH_FORMAL_KPI_VETOED' in row['formal_kpi_ineligible_reasons'] for row in baseline['matches']
+            ),
             'rows': len(baseline['matches']),
             'overall': baseline['overall'],
             'informal_research': baseline['informal_research'],
@@ -311,9 +331,12 @@ def main(argv=None):
         verify_inputs(repos)
         with tempfile.TemporaryDirectory(prefix='wcpp-pr152-review-') as tmp:
             scratch = Path(tmp)
-            freezes = scratch / 'issued-analyses'
+            freezes = scratch / ARCHIVE
             manifest, first = stage_archive(repos['data'], freezes)
-            summary['archive'] = {'tree_sha1': ARCHIVE_TREE, 'manifest_sha256': digest(manifest)}
+            summary['archive'] = {
+                'tree_sha1': ARCHIVE_TREE, 'manifest_sha256': digest(manifest),
+                'slates': stage_slates(repos['data'], freezes),
+            }
             result_index, files = prepare_results(repos['data'], first, out)
             summary.update(files, raw_verified_finals=len(result_index))
             result_file = files['results_for_review']
