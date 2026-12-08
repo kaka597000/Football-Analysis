@@ -1,2 +1,0 @@
-# No extra ML/torch integration dependencies are required for WCPP-SHARP-KERNEL-1.
-# Legacy PyTorch dependencies were archived at git tag archive/pre-single-model-cleanup.
