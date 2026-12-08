@@ -1630,5 +1630,129 @@
       "opponent_provider_name": "San Jose Earthquakes",
       "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
     }
+  },
+  {
+    "version": "club-identities-20261208-uefa.champions-401915290",
+    "reviewed_at": "2026-12-08T14:34:00+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_champs_league",
+    "cohort": "uefa.champions",
+    "phase": "league-phase",
+    "teams": [
+      {
+        "espn_id": "142",
+        "espn_name": "Feyenoord Rotterdam",
+        "provider_name": "Feyenoord"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915290",
+      "provider_event_id": "85c1782488b30523109ebc391efbd6b0",
+      "kickoff_at": "2026-12-09T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261208",
+      "identity_sha256": "4e992581f384d827527216ae4512a91d4126b0104bd3b81d86aa16bd3d7a5de5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals%2Cspreads&oddsFormat=decimal",
+      "raw_odds_sha256": "b6f8d9ed68f41a2c582f961262cdf7b0be20faaa045bffdd9e720f86d8cc989e",
+      "data_commit": "cfedb535d8c4f29b7782740b2856ee1518abf864",
+      "freeze_path": "forecasts/issued-analyses/ac3254df8bfea5bac7128e2022b715f67e6552d15ddaae6e5027f41b8afccfc9/000001.json",
+      "home_espn_id": "510",
+      "away_espn_id": "142",
+      "opponent_name": "Viking FK",
+      "opponent_provider_name": "Viking FK",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261208-uefa.champions-401915288",
+    "reviewed_at": "2026-12-08T14:34:00+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_champs_league",
+    "cohort": "uefa.champions",
+    "phase": "league-phase",
+    "teams": [
+      {
+        "espn_id": "2250",
+        "espn_name": "Sporting CP",
+        "provider_name": "Sporting Lisbon"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915288",
+      "provider_event_id": "c9c3058395e023c35505d79c505f7c23",
+      "kickoff_at": "2026-12-09T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261208",
+      "identity_sha256": "4e992581f384d827527216ae4512a91d4126b0104bd3b81d86aa16bd3d7a5de5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals%2Cspreads&oddsFormat=decimal",
+      "raw_odds_sha256": "b6f8d9ed68f41a2c582f961262cdf7b0be20faaa045bffdd9e720f86d8cc989e",
+      "data_commit": "cfedb535d8c4f29b7782740b2856ee1518abf864",
+      "freeze_path": "forecasts/issued-analyses/7a5cb82efcd3b005e5e9b254511f90a03c6244e60ad38e4fdd6f961a85fe4e3a/000001.json",
+      "home_espn_id": "104",
+      "away_espn_id": "2250",
+      "opponent_name": "AS Roma",
+      "opponent_provider_name": "AS Roma",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261208-uefa.champions-401915286",
+    "reviewed_at": "2026-12-08T14:34:00+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_champs_league",
+    "cohort": "uefa.champions",
+    "phase": "league-phase",
+    "teams": [
+      {
+        "espn_id": "160",
+        "espn_name": "Paris Saint-Germain",
+        "provider_name": "Paris Saint Germain"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915286",
+      "provider_event_id": "c37eddcccf96c6e365db48d92361243e",
+      "kickoff_at": "2026-12-09T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261208",
+      "identity_sha256": "4e992581f384d827527216ae4512a91d4126b0104bd3b81d86aa16bd3d7a5de5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals%2Cspreads&oddsFormat=decimal",
+      "raw_odds_sha256": "b6f8d9ed68f41a2c582f961262cdf7b0be20faaa045bffdd9e720f86d8cc989e",
+      "data_commit": "cfedb535d8c4f29b7782740b2856ee1518abf864",
+      "freeze_path": "forecasts/issued-analyses/06965ec5e88ef15e19a1df0456c9f3b7f43fb4d624b6dd63e3bbc23c88f8ec22/000001.json",
+      "home_espn_id": "362",
+      "away_espn_id": "160",
+      "opponent_name": "Aston Villa",
+      "opponent_provider_name": "Aston Villa",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261208-uefa.champions-401915284",
+    "reviewed_at": "2026-12-08T14:34:00+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_champs_league",
+    "cohort": "uefa.champions",
+    "phase": "league-phase",
+    "teams": [
+      {
+        "espn_id": "494",
+        "espn_name": "Slavia Prague",
+        "provider_name": "Slavia Praha"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915284",
+      "provider_event_id": "87632464088d5ba058a6778feb2dc1a7",
+      "kickoff_at": "2026-12-09T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261208",
+      "identity_sha256": "4e992581f384d827527216ae4512a91d4126b0104bd3b81d86aa16bd3d7a5de5",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals%2Cspreads&oddsFormat=decimal",
+      "raw_odds_sha256": "b6f8d9ed68f41a2c582f961262cdf7b0be20faaa045bffdd9e720f86d8cc989e",
+      "data_commit": "cfedb535d8c4f29b7782740b2856ee1518abf864",
+      "freeze_path": "forecasts/issued-analyses/8d3c581c3a8def1f8a98d097778c55965d1b36d56c0ed9803448966fbd05660c/000001.json",
+      "home_espn_id": "132",
+      "away_espn_id": "494",
+      "opponent_name": "Bayern Munich",
+      "opponent_provider_name": "Bayern Munich",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
   }
 ]
