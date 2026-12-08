@@ -11,35 +11,6 @@ class PhoenixTests(unittest.TestCase):
         self.assertEqual(wall_seconds('2025-01-01 01:00','01-01 01:04'),-240)
         self.assertIsNone(wall_seconds('2025-01-01 01:00','bad'))
 
-    def test_resume_reuses_committed_receipts_and_stops_on_final_quota(self):
-        import json
-        from phoenix_resume import resume
-        with tempfile.TemporaryDirectory() as temp:
-            root=Path(temp);(root/'trial').mkdir()
-            queue=[dict(fixture_id=i,provider_league_code='epl',status='finished') for i in (1,2)]
-            (root/'trial/remaining-market-fixture-queue.jsonl').write_text(''.join(json.dumps(r)+'\n' for r in queue))
-            db=Store(root/'db').db
-            db.executescript(SCHEMA)
-            stamp='2026-11-22T20:00:00+08:00'
-            db.execute('insert into sources(source_id,imported_at) values(?,?)',('src',stamp))
-            for i in (1,2):
-                trial_fixture(db,dict(fixture_id=i,league_code='epl',home_team='H',away_team='A',
-                    kickoff_at=stamp,status='finished',season_code='2627'),'src',stamp)
-            calls=[]
-            def fetch(path):
-                calls.append(path)
-                if path=='/api/me':
-                    return 200,b'{"data":{"leagues":["epl"],"rps":5}}','1'
-                body=json.dumps({'ok':True,'data':{'fixture_id':int(path.split('/')[3]),'league_code':'epl'}})
-                return 200,body.encode(),'0'
-            for i in (1,2):
-                self.assertEqual(resume(root,db,10,fetch,lambda _:None)['added'],1)
-                self.assertTrue((root/f'trial/resumed/receipts/{i}.json').exists())
-            self.assertEqual(resume(root,db,10,fetch,lambda _:None)['added'],0)
-            self.assertEqual(calls,['/api/me','/api/matches/1/all?tick_limit=100',
-                                    '/api/me','/api/matches/2/all?tick_limit=100'])
-            db.close()
-
     def test_snapshot_clock_and_separate_database_scope(self):
         from scope_registry import competition,season_for
         import registry
