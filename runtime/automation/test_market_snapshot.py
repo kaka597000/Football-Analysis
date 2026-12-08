@@ -314,7 +314,7 @@ class MarketSnapshotTests(unittest.TestCase):
                          'd1ed04b608f8942cd4f1f08900a3274806f57f527b43f0e5acb15a38637870ef')
         self.assertEqual({r['cohort'] for r in ADDITIONAL_ALIAS_REVIEWS}, {
             'bra.1', 'eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'ned.1', 'nor.1',
-            'jpn.1', 'usa.1', 'aus.1', 'ger.dfb_pokal', 'ita.coppa_italia',
+            'jpn.1', 'usa.1', 'aus.1', 'ger.dfb_pokal', 'ita.coppa_italia', 'uefa.champions',
         })
 
     def test_brazil_calendar_season_is_regular_but_cup_and_wrong_year_are_not(self):
@@ -351,7 +351,7 @@ class MarketSnapshotTests(unittest.TestCase):
         for review in ADDITIONAL_ALIAS_REVIEWS:
             rule = review['teams'][0]
             at = datetime.fromisoformat(review['reviewed_at'])
-            if review['cohort'] in {'aus.1', 'usa.1', 'ger.dfb_pokal', 'ita.coppa_italia'}:
+            if review['cohort'] in {'aus.1', 'usa.1', 'ger.dfb_pokal', 'ita.coppa_italia', 'uefa.champions'}:
                 # A quote-contract alias does not enable a new scheduled-collector route.
                 self.assertNotIn(review['cohort'], SCOPES)
                 with self.assertRaises(KeyError):
@@ -569,6 +569,75 @@ class MarketSnapshotTests(unittest.TestCase):
                 ))
                 self.assertFalse(res['market_model_ready'])
                 self.assertEqual(res['excluded']['proxy_or_inferred_quote_time'], 1)
+
+    def test_cross_competition_club_reuse_in_build_preserves_source_cohort_and_gates_on_effective_at(self):
+        if __package__:
+            from .market_snapshot import CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT
+        else:
+            from market_snapshot import CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT
+        effective = datetime.fromisoformat(CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)
+        # AFC Bournemouth (espn:349) is registered in eng.1; reuse in ita.1 (a club SCOPES target)
+        # must fail before EFFECTIVE_AT and pass at/after EFFECTIVE_AT while recording cohort='eng.1'.
+        for label, cutoff_dt, expected_ready in (
+            ('before_effective', effective - timedelta(seconds=1), False),
+            ('at_effective', effective + timedelta(seconds=30), True),
+        ):
+            with self.subTest(label=label):
+                def setup(o, b, _dt=cutoff_dt):
+                    b['leagues'][0]['slug'] = 'ita.1'
+                    ev = b['events'][0]
+                    ev['date'] = (_dt + timedelta(hours=3)).isoformat()
+                    ev['season']['slug'] = 'regular-season'
+                    ev['competitions'][0]['competitors'][0]['team'].update(
+                        id='349', displayName='AFC Bournemouth',
+                    )
+                    o[0].update(
+                        sport_key='soccer_italy_serie_a',
+                        commence_time=ev['date'],
+                        home_team='Bournemouth',
+                    )
+                    o[0]['bookmakers'][0]['markets'][0]['last_update'] = (_dt - timedelta(seconds=10)).isoformat()
+
+                res = self.run_case(
+                    setup,
+                    now=cutoff_dt,
+                    captured_at=(cutoff_dt - timedelta(seconds=5)).isoformat(),
+                    competition='ita.1',
+                )
+                self.assertEqual(res['market_model_ready'], expected_ready)
+                if expected_ready:
+                    row = res['snapshots'][0]['observations'][0]
+                    ev_alias = row['identity_alias_review']
+                    self.assertTrue(ev_alias['cross_competition_reused'])
+                    self.assertEqual(ev_alias['cross_competition_effective_at'], CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)
+                    self.assertEqual(ev_alias['used_reviews'][0]['cohort'], 'eng.1')
+                    self.assertEqual(ev_alias['matched_rules'][0]['cohort'], 'eng.1')
+                    self.assertEqual(ev_alias['matched_rules'][0]['version'], ev_alias['used_reviews'][0]['version'])
+                    self.assertEqual(ev_alias['matched_rules'][0]['reviewed_at'], ev_alias['used_reviews'][0]['reviewed_at'])
+
+    def test_cross_competition_conflicting_rules_rejected_in_market_snapshot(self):
+        if __package__:
+            from . import market_snapshot as ms
+        else:
+            import market_snapshot as ms
+        effective = datetime.fromisoformat(ms.CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)
+        after = (effective + timedelta(minutes=1)).isoformat()
+        fake_conflict = deepcopy(ms.ADDITIONAL_ALIAS_REVIEWS) + [{
+            'version': 'conflict-test-20261208-1',
+            'reviewed_at': '2026-12-05T17:58:24.721038+08:00',
+            'provider': 'the-odds-api',
+            'sport_key': 'soccer_france_coupe_de_france',
+            'cohort': 'fra.coupe_de_france',
+            'phase': 'cup',
+            'teams': [{'espn_id': '160', 'espn_name': 'Paris Saint-Germain', 'provider_name': 'PSG'}],
+        }]
+        with patch.object(ms, 'ADDITIONAL_ALIAS_REVIEWS', fake_conflict):
+            self.assertIsNone(ms.team_identity(
+                {'id': '160', 'displayName': 'Paris Saint-Germain'},
+                'Paris Saint Germain',
+                after,
+                'uefa.europa',
+            ))
 
 
 if __name__ == '__main__':

@@ -365,3 +365,209 @@ class MarketAliasExportTests(unittest.TestCase):
             row = export_candidates(root, evidence_root)['candidates'][-1]
             self.assertIn('DUPLICATE_CONFLICTING_RAW_EVENT_ID', row['raw_reasons'])
             self.assertIsNone(row['provider_home'])
+
+
+class ClubCrossCompetitionAliasTests(unittest.TestCase):
+    def test_ucl_20261208_aliases_are_verified_and_forward_only(self):
+        reviews = json.loads((ROOT / 'configs/market-team-alias-reviews.json').read_text(encoding='utf-8'))
+        ucl = [r for r in reviews if r['version'].startswith('club-identities-20261208-uefa.champions-')]
+        self.assertEqual(len(ucl), 4)
+        expected_pairs = {
+            ('142', 'Feyenoord Rotterdam', 'Feyenoord'),
+            ('2250', 'Sporting CP', 'Sporting Lisbon'),
+            ('160', 'Paris Saint-Germain', 'Paris Saint Germain'),
+            ('494', 'Slavia Prague', 'Slavia Praha'),
+        }
+        seen_pairs = set()
+        for rev in ucl:
+            self.assertEqual((rev['provider'], rev['cohort'], rev['sport_key']),
+                             ('the-odds-api', 'uefa.champions', 'soccer_uefa_champs_league'))
+            reviewed = contract.aware(rev['reviewed_at'])
+            for team in rev['teams']:
+                seen_pairs.add((team['espn_id'], team['espn_name'], team['provider_name']))
+                # Strictly before reviewed_at: rejected in both quote_contract and market_snapshot
+                before = reviewed - timedelta(microseconds=1)
+                game_before = at_cutoff('uefa.champions', team, before,
+                                        source_url='https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds')
+                pred_before = run(game_before)
+                self.assertEqual((pred_before['status'], pred_before['formal_kpi_eligible']), ('ABSTAIN', False))
+                self.assertIn('RAW_EVENT_TEAM_MISMATCH', pred_before['reasons'])
+                self.assertIsNone(team_identity({'id': team['espn_id'], 'displayName': team['espn_name']},
+                                                team['provider_name'], before.isoformat(), 'uefa.champions'))
+                # At or after reviewed_at: confirmed and formal KPI eligible
+                game_at = at_cutoff('uefa.champions', team, reviewed,
+                                    source_url='https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds')
+                binding = contract.check_quote_row_event_binding(game_at, game_at['total_quote'])
+                pred_at = run(game_at)
+                self.assertEqual(binding['status'], 'CONFIRMED', binding['reasons'])
+                self.assertEqual((pred_at['status'], pred_at['formal_kpi_eligible']), ('AVAILABLE', True))
+                self.assertEqual(team_identity({'id': team['espn_id'], 'displayName': team['espn_name']},
+                                               team['provider_name'], reviewed.isoformat(), 'uefa.champions'), team)
+        self.assertEqual(seen_pairs, expected_pairs)
+
+    def test_cross_competition_club_reuse_respects_effective_gate_and_preserves_source_audit(self):
+        effective = contract.aware(contract.CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)
+        before = effective - timedelta(microseconds=1)
+        # Domestic clubs registered in fra.1 / ned.1 / eng.1 reused in uefa.europa / uefa.champions
+        cases = [
+            ('160', 'Paris Saint-Germain', 'Paris Saint Germain', 'fra.1', 'uefa.europa', 'soccer_uefa_europa_league'),
+            ('142', 'Feyenoord Rotterdam', 'Feyenoord', 'ned.1', 'uefa.europa', 'soccer_uefa_europa_league'),
+            ('349', 'AFC Bournemouth', 'Bournemouth', 'eng.1', 'uefa.champions', 'soccer_uefa_champs_league'),
+            ('349', 'AFC Bournemouth', 'Bournemouth', 'eng.1', 'uefa.europa', 'soccer_uefa_europa_league'),
+        ]
+        for espn_id, espn_name, prov_name, src_cohort, target_comp, sport_key in cases:
+            team = {'espn_id': espn_id, 'espn_name': espn_name, 'provider_name': prov_name}
+            with self.subTest(espn_id=espn_id, target=target_comp):
+                # 1. Strictly before EFFECTIVE_AT: zero historical regression (rejected in both!)
+                game_before = at_cutoff(target_comp, team, before,
+                                        source_url=f'https://api.the-odds-api.com/v4/sports/{sport_key}/odds')
+                pred_before = run(game_before)
+                self.assertEqual((pred_before['status'], pred_before['formal_kpi_eligible']), ('ABSTAIN', False))
+                self.assertIn('RAW_EVENT_TEAM_MISMATCH', pred_before['reasons'])
+                self.assertFalse(contract.team_identity_matches(
+                    {'id': espn_id, 'name': espn_name}, prov_name,
+                    competition=target_comp, provider='the-odds-api', cutoff=before,
+                ))
+                self.assertIsNone(team_identity(
+                    {'id': espn_id, 'displayName': espn_name}, prov_name, before.isoformat(), target_comp,
+                ))
+
+                # 2. At or after EFFECTIVE_AT: confirmed in both quote_contract & market_snapshot,
+                #    preserving the true original rule's version, cohort, and reviewed_at.
+                game_after = at_cutoff(target_comp, team, effective,
+                                       source_url=f'https://api.the-odds-api.com/v4/sports/{sport_key}/odds')
+                binding = contract.check_quote_row_event_binding(game_after, game_after['total_quote'])
+                qa = contract.quote_audit(game_after)
+                pred_after = run(game_after)
+                self.assertEqual(binding['status'], 'CONFIRMED', binding['reasons'])
+                self.assertEqual((pred_after['status'], pred_after['formal_kpi_eligible']), ('AVAILABLE', True))
+                self.assertTrue(qa['eligible'])
+                audit_entries = binding['matched_alias_reviews']
+                self.assertEqual(len(audit_entries), 1)
+                self.assertEqual(audit_entries[0]['cohort'], src_cohort)
+                self.assertNotEqual(audit_entries[0]['cohort'], target_comp)
+                self.assertTrue(audit_entries[0]['cross_competition_reused'])
+                self.assertTrue(audit_entries[0]['version'].startswith('club-identities-'))
+                self.assertEqual(qa['alias_reviews'], audit_entries)
+                collected = team_identity(
+                    {'id': espn_id, 'displayName': espn_name}, prov_name, effective.isoformat(), target_comp,
+                )
+                self.assertEqual(collected, team)
+
+    def test_cross_competition_rejects_missing_id_wrong_id_national_teams_provider_and_conflicts(self):
+        effective = contract.aware(contract.CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)
+        after = effective + timedelta(minutes=5)
+
+        # Missing espn_id: strictly rejected cross-competition
+        self.assertFalse(contract.team_identity_matches(
+            {'id': None, 'name': 'AFC Bournemouth'}, 'Bournemouth',
+            competition='uefa.champions', provider='the-odds-api', cutoff=after,
+        ))
+        self.assertIsNone(team_identity(
+            {'id': '', 'displayName': 'AFC Bournemouth'}, 'Bournemouth', after.isoformat(), 'uefa.champions',
+        ))
+
+        # Wrong espn_id or wrong espn_name: strictly rejected in both
+        for bad_id, bad_name in (('999999', 'AFC Bournemouth'), ('349', 'Wrong Club Name')):
+            self.assertFalse(contract.team_identity_matches(
+                {'id': bad_id, 'name': bad_name}, 'Bournemouth',
+                competition='uefa.champions', provider='the-odds-api', cutoff=after,
+            ))
+            self.assertIsNone(team_identity(
+                {'id': bad_id, 'displayName': bad_name}, 'Bournemouth', after.isoformat(), 'uefa.champions',
+            ))
+
+        # National team competitions: excluded as target AND as source rule
+        for nat_comp in ('uefa.nations', 'fifa.world', 'uefa.euro', 'conmebol.america', 'afc.asian', 'caf.nations'):
+            self.assertFalse(contract.is_club_competition(nat_comp))
+            self.assertFalse(contract.team_identity_matches(
+                {'id': '349', 'name': 'AFC Bournemouth'}, 'Bournemouth',
+                competition=nat_comp, provider='the-odds-api', cutoff=after,
+            ))
+            self.assertIsNone(team_identity(
+                {'id': '349', 'displayName': 'AFC Bournemouth'}, 'Bournemouth', after.isoformat(), nat_comp,
+            ))
+        # National-team rule (Turkey espn:465 from uefa.nations) can never leak into a club competition
+        self.assertFalse(contract.team_identity_matches(
+            {'id': '465', 'name': 'Türkiye'}, 'Turkey',
+            competition='uefa.champions', provider='the-odds-api', cutoff=after,
+        ))
+        self.assertIsNone(team_identity(
+            {'id': '465', 'displayName': 'Türkiye'}, 'Turkey', after.isoformat(), 'uefa.champions',
+        ))
+
+        # Cross-provider isolation: infersports and None cannot reuse the-odds-api club aliases
+        for bad_provider in ('infersports', None):
+            self.assertFalse(contract.team_identity_matches(
+                {'id': '349', 'name': 'AFC Bournemouth'}, 'Bournemouth',
+                competition='uefa.champions', provider=bad_provider, cutoff=after,
+            ))
+
+        # Conflict 1: same espn_id mapped to two conflicting provider_names under the-odds-api -> reject (not first-wins)
+        conflicting_id_rules = (
+            contract._normalize_trusted_alias_rule({
+                'version': 'v-conflict-1', 'provider': 'the-odds-api', 'cohort': 'fra.1',
+                'reviewed_at': '2026-12-05T10:00:00+00:00',
+                'espn_id': '160', 'espn_name': 'Paris Saint-Germain', 'provider_name': 'Paris Saint Germain',
+            }),
+            contract._normalize_trusted_alias_rule({
+                'version': 'v-conflict-2', 'provider': 'the-odds-api', 'cohort': 'fra.coupe_de_france',
+                'reviewed_at': '2026-12-06T10:00:00+00:00',
+                'espn_id': '160', 'espn_name': 'Paris Saint-Germain', 'provider_name': 'PSG',
+            }),
+        )
+        self.assertIsNone(contract.resolve_reviewed_team_alias(
+            {'id': '160', 'name': 'Paris Saint-Germain'}, 'Paris Saint Germain',
+            competition='uefa.europa', provider='the-odds-api', cutoff=after, rules=conflicting_id_rules,
+        ))
+        # Conflict 2: two distinct espn_ids mapped to the same provider_name -> reject ambiguous reuse
+        ambiguous_name_rules = (
+            contract._normalize_trusted_alias_rule({
+                'version': 'v-ambig-1', 'provider': 'the-odds-api', 'cohort': 'por.1',
+                'reviewed_at': '2026-12-05T10:00:00+00:00',
+                'espn_id': '2250', 'espn_name': 'Sporting CP', 'provider_name': 'Sporting',
+            }),
+            contract._normalize_trusted_alias_rule({
+                'version': 'v-ambig-2', 'provider': 'the-odds-api', 'cohort': 'esp.2',
+                'reviewed_at': '2026-12-05T10:00:00+00:00',
+                'espn_id': '3788', 'espn_name': 'Sporting Gijon', 'provider_name': 'Sporting',
+            }),
+        )
+        self.assertIsNone(contract.resolve_reviewed_team_alias(
+            {'id': '2250', 'name': 'Sporting CP'}, 'Sporting',
+            competition='uefa.europa', provider='the-odds-api', cutoff=after, rules=ambiguous_name_rules,
+        ))
+        # Conflict 3: same-match collision on two cross-competition rules pointing to the same raw name
+        r1 = {'espn_id': '101', 'provider_name': 'Shared Name', 'cross_competition_reused': True}
+        r2 = {'espn_id': '202', 'provider_name': 'Shared Name', 'cross_competition_reused': True}
+        self.assertTrue(contract.cross_competition_alias_sides_conflict(r1, r2, 'Shared Name', 'Shared Name'))
+
+    def test_snapshot_and_quote_contract_parity_across_all_cross_competition_boundaries(self):
+        effective = contract.aware(contract.CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)
+        before = effective - timedelta(seconds=1)
+        after = effective + timedelta(seconds=1)
+        matrix = [
+            ('uefa.europa', {'id': '160', 'name': 'Paris Saint-Germain'}, 'Paris Saint Germain', after, True),
+            ('uefa.europa', {'id': '160', 'name': 'Paris Saint-Germain'}, 'Paris Saint Germain', before, False),
+            ('uefa.champions', {'id': '349', 'name': 'AFC Bournemouth'}, 'Bournemouth', after, True),
+            ('uefa.champions', {'id': '349', 'name': 'AFC Bournemouth'}, 'Bournemouth', before, False),
+            ('uefa.champions', {'id': None, 'name': 'AFC Bournemouth'}, 'Bournemouth', after, False),
+            ('uefa.champions', {'id': '999', 'name': 'AFC Bournemouth'}, 'Bournemouth', after, False),
+            ('uefa.champions', {'id': '349', 'name': 'Wrong Team'}, 'Bournemouth', after, False),
+            ('uefa.nations', {'id': '349', 'name': 'AFC Bournemouth'}, 'Bournemouth', after, False),
+            ('fifa.world', {'id': '349', 'name': 'AFC Bournemouth'}, 'Bournemouth', after, False),
+            ('uefa.champions', {'id': '465', 'name': 'Türkiye'}, 'Turkey', after, False),
+            ('uefa.champions', {'id': '349', 'name': 'AFC Bournemouth'}, 'Bournemouth FC', after, False),
+        ]
+        for comp, target, raw_name, cutoff, expected in matrix:
+            with self.subTest(comp=comp, target=target, raw_name=raw_name, cutoff=cutoff.isoformat()):
+                qc_ok = contract.team_identity_matches(
+                    target, raw_name, competition=comp, provider='the-odds-api', cutoff=cutoff,
+                )
+                ms_ok = team_identity(
+                    {'id': target['id'] or '', 'displayName': target['name']},
+                    raw_name, cutoff.isoformat(), comp,
+                ) is not None
+                self.assertEqual(qc_ok, expected)
+                self.assertEqual(ms_ok, expected)
+                self.assertEqual(qc_ok, ms_ok)

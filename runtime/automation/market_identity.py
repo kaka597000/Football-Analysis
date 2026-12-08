@@ -1,8 +1,20 @@
 """ESPN fixture sides and time-qualified team aliases shared by the market feeds."""
 try:
-    from runtime.quote_contract import aware
+    from runtime.quote_contract import (
+        CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT,
+        aware,
+        cross_competition_alias_sides_conflict,
+        is_club_competition,
+        resolve_reviewed_team_alias,
+    )
 except ModuleNotFoundError:
-    from quote_contract import aware
+    from quote_contract import (
+        CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT,
+        aware,
+        cross_competition_alias_sides_conflict,
+        is_club_competition,
+        resolve_reviewed_team_alias,
+    )
 
 
 def scheduled_competition(event):
@@ -42,3 +54,42 @@ def team_match(team, provider_name, cutoff, entries):
         if provider_name == rule['provider_name'] and aware(reviewed_at) <= aware(cutoff):
             match = dict(rule)
     return {} if provider_name == name else match
+
+
+def team_match_with_club_reuse(
+    team,
+    provider_name,
+    cutoff,
+    same_cohort_entries,
+    *,
+    competition,
+    provider='the-odds-api',
+    club_rules=None,
+):
+    """Match exact name or same-cohort alias first, then controlled cross-competition club alias.
+
+    Returns ``(rule_or_empty_or_none, matched_meta_or_none)`` where ``matched_meta`` is populated
+    with the source rule's true ``version``, ``cohort``, ``reviewed_at``, and
+    ``cross_competition_reused=True`` whenever cross-competition club reuse resolved the team.
+    """
+    direct = team_match(team, provider_name, cutoff, same_cohort_entries)
+    if direct is not None:
+        return direct, None
+    if not is_club_competition(competition):
+        return None, None
+    resolved = resolve_reviewed_team_alias(
+        {'id': team.get('id'), 'name': team.get('displayName')},
+        provider_name,
+        competition=competition,
+        provider=provider,
+        cutoff=cutoff,
+        rules=club_rules,
+    )
+    if resolved is None or not resolved.get('cross_competition_reused'):
+        return None, None
+    rule = {
+        'espn_id': resolved['espn_id'],
+        'espn_name': resolved['espn_name'],
+        'provider_name': resolved['provider_name'],
+    }
+    return rule, resolved

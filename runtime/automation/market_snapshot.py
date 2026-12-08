@@ -16,11 +16,18 @@ from urllib.request import Request, build_opener
 
 try:
     from runtime.automation.collection_status import classify_failure
-    from runtime.automation.market_identity import scheduled_competition, team_match
+    from runtime.automation.market_identity import (
+        CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT,
+        cross_competition_alias_sides_conflict,
+        scheduled_competition,
+        team_match,
+        team_match_with_club_reuse,
+    )
     from runtime.data_sources.clients import NoRedirect
     from runtime.quote_contract import (
         ESPN_PROXY_HOSTS,
         PROXY_QUOTE_TIME_MARKERS,
+        _normalize_trusted_alias_rule,
         aware,
         capture_receipt_fields,
         has_proxy_time_metadata,
@@ -32,11 +39,18 @@ try:
     )
 except ModuleNotFoundError:
     from automation.collection_status import classify_failure
-    from automation.market_identity import scheduled_competition, team_match
+    from automation.market_identity import (
+        CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT,
+        cross_competition_alias_sides_conflict,
+        scheduled_competition,
+        team_match,
+        team_match_with_club_reuse,
+    )
     from data_sources.clients import NoRedirect
     from quote_contract import (
         ESPN_PROXY_HOSTS,
         PROXY_QUOTE_TIME_MARKERS,
+        _normalize_trusted_alias_rule,
         aware,
         capture_receipt_fields,
         has_proxy_time_metadata,
@@ -166,11 +180,48 @@ def review_sha(review):
                                     separators=(',', ':')).encode()).hexdigest()
 
 
-def team_identity(team, provider_name, cutoff, competition='uefa.nations'):
-    """Return match evidence, or None. A reviewed name never admits another ID."""
+def _normalized_club_alias_rules():
+    """Normalize ADDITIONAL_ALIAS_REVIEWS into trusted alias rules for cross-competition lookup."""
+    rules = []
+    for review in ADDITIONAL_ALIAS_REVIEWS:
+        if not isinstance(review, dict):
+            continue
+        for team in review.get('teams') or ():
+            norm = _normalize_trusted_alias_rule({
+                'version': review.get('version'),
+                'provider': review.get('provider') or 'the-odds-api',
+                'cohort': review.get('cohort'),
+                'reviewed_at': review.get('reviewed_at'),
+                'espn_id': team.get('espn_id'),
+                'espn_name': team.get('espn_name'),
+                'provider_name': team.get('provider_name'),
+            })
+            if norm is not None:
+                rules.append(norm)
+    return tuple(rules)
+
+
+def team_identity_with_meta(team, provider_name, cutoff, competition='uefa.nations'):
+    """Return ``(rule_or_empty_or_none, cross_meta_or_none)`` using the shared alias rules."""
     entries = ((rule, review['reviewed_at']) for review in alias_registry(competition)['reviews']
                for rule in review['teams'])
-    return team_match(team, provider_name, cutoff, entries)
+    if competition == 'uefa.nations':
+        return team_match(team, provider_name, cutoff, entries), None
+    return team_match_with_club_reuse(
+        team,
+        provider_name,
+        cutoff,
+        entries,
+        competition=competition,
+        provider='the-odds-api',
+        club_rules=_normalized_club_alias_rules(),
+    )
+
+
+def team_identity(team, provider_name, cutoff, competition='uefa.nations'):
+    """Return match evidence, or None. A reviewed name never admits another ID."""
+    match, _ = team_identity_with_meta(team, provider_name, cutoff, competition)
+    return match
 
 
 def write(path, value):
@@ -321,26 +372,79 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
                         or provider_ids[source['id']] != 1 or source.get('sport_key') != sport_key
                         or aware(source['commence_time']) != aware(event['date'])):
                     continue
-                identities = {side: team_identity(sides[side], source.get(side + '_team'), cutoff, competition)
-                              for side in ('home', 'away')}
+                identities = {}
+                cross_metas = {}
+                for side in ('home', 'away'):
+                    val, meta = team_identity_with_meta(sides[side], source.get(side + '_team'), cutoff, competition)
+                    identities[side] = val
+                    if meta is not None:
+                        cross_metas[side] = meta
             except (AttributeError, KeyError, TypeError, ValueError):
                 continue
-            if all(value is not None for value in identities.values()):
-                matched.append((source, {side: value for side, value in identities.items() if value}))
+            if (all(value is not None for value in identities.values())
+                    and not cross_competition_alias_sides_conflict(
+                        cross_metas.get('home'), cross_metas.get('away'),
+                        source.get('home_team'), source.get('away_team'),
+                    )):
+                matched.append((source, {side: value for side, value in identities.items() if value}, cross_metas))
         if len(matched) != 1:
             excluded['missing_or_ambiguous_identity'] += 1
             continue
-        source, aliases = matched[0]
+        source, aliases, cross_metas = matched[0]
         registry = alias_registry(competition)
+        same_cohort_aliases = {side: rule for side, rule in aliases.items() if side not in cross_metas}
         used_reviews = [r for r in registry['reviews'] if aware(r['reviewed_at']) <= aware(cutoff)
-                        and any(rule in r['teams'] for rule in aliases.values())]
+                        and any(rule in r['teams'] for rule in same_cohort_aliases.values())]
+        if cross_metas:
+            seen_rev_keys = {(r.get('version'), r.get('cohort'), r.get('reviewed_at')) for r in used_reviews}
+            for meta in cross_metas.values():
+                for rev in ADDITIONAL_ALIAS_REVIEWS:
+                    rkey = (rev.get('version'), rev.get('cohort'), rev.get('reviewed_at'))
+                    if (rkey == (meta['version'], meta['cohort'], meta['reviewed_at'])
+                            and rkey not in seen_rev_keys):
+                        seen_rev_keys.add(rkey)
+                        used_reviews.append(rev)
         alias_evidence = ({'review_version': registry['version'],
                            'review_sha256': review_sha(registry),
-                           'reviewed_at': max((r['reviewed_at'] for r in used_reviews),key=aware),
-                           'used_reviews':used_reviews, 'teams': aliases,
+                           'reviewed_at': max((r['reviewed_at'] for r in used_reviews), key=aware),
+                           'used_reviews': used_reviews, 'teams': aliases,
                            'provider_source_names': {side: source[side + '_team'] for side in ('home', 'away')},
                            'identity_source_names': {side: sides[side]['displayName'] for side in ('home', 'away')}}
                           if aliases else None)
+        if alias_evidence is not None and cross_metas:
+            matched_rules = []
+            for side, rule in aliases.items():
+                if side in cross_metas:
+                    meta = cross_metas[side]
+                    matched_rules.append({
+                        'side': side,
+                        'version': meta['version'],
+                        'cohort': meta['cohort'],
+                        'reviewed_at': meta['reviewed_at'],
+                        'espn_id': meta['espn_id'],
+                        'espn_name': meta['espn_name'],
+                        'provider_name': meta['provider_name'],
+                        'cross_competition_reused': True,
+                    })
+                else:
+                    src_rev = next(
+                        (r for r in registry['reviews'] if aware(r['reviewed_at']) <= aware(cutoff) and rule in r['teams']),
+                        None,
+                    )
+                    if src_rev is not None:
+                        matched_rules.append({
+                            'side': side,
+                            'version': src_rev['version'],
+                            'cohort': src_rev['cohort'],
+                            'reviewed_at': src_rev['reviewed_at'],
+                            'espn_id': rule['espn_id'],
+                            'espn_name': rule['espn_name'],
+                            'provider_name': rule['provider_name'],
+                            'cross_competition_reused': False,
+                        })
+            alias_evidence['cross_competition_reused'] = True
+            alias_evidence['cross_competition_effective_at'] = CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT
+            alias_evidence['matched_rules'] = matched_rules
         cohort = competition
         if competition == 'uefa.nations':
             group = event['competitions'][0].get('group', {}).get('name', '')

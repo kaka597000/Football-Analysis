@@ -148,7 +148,52 @@ _NON_REGULAR_STAGE_TOKENS = frozenset({
     'coupe', 'coppa', 'supercup', 'supercoppa', 'friendly', 'promotion',
     'final', 'finals', 'semifinal', 'quarterfinal', 'qualifying',
 })
+# Forward-only gate for controlled cross-competition club alias reuse (exact espn_id + same provider).
+# Never backdate: cutoffs earlier than this timestamp keep strict same-cohort alias matching.
+CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT = '2026-12-08T14:34:00+08:00'
+CLUB_CROSS_COMPETITION_ALLOWED_PROVIDERS = frozenset({'the-odds-api'})
+NATIONAL_TEAM_COMPETITIONS = frozenset({
+    'uefa.nations',
+    'fifa.world',
+    'fifa.worldq',
+    'fifa.wwc',
+    'fifa.friendly',
+    'fifa.confederations',
+    'fifa.olympics',
+    'uefa.euro',
+    'uefa.euroq',
+    'conmebol.america',
+    'afc.asian',
+    'afc.asianq',
+    'caf.nations',
+    'caf.nationsq',
+    'concacaf.gold',
+    'concacaf.nations',
+    'ofc.nations',
+})
+_NATIONAL_TEAM_COMPETITION_PREFIXES = (
+    'uefa.nations',
+    'fifa.',
+    'uefa.euro.',
+    'uefa.euroq',
+    'conmebol.america',
+    'afc.asian',
+    'caf.nations',
+    'concacaf.gold',
+    'concacaf.nations',
+    'ofc.nations',
+)
 _CONFIG_ALIAS_CACHE = None
+
+
+def is_club_competition(competition):
+    """Return True only for non-empty club competition codes, excluding national-team competitions."""
+    if not isinstance(competition, str) or not competition.strip():
+        return False
+    base = competition.strip().split(':', 1)[0].casefold()
+    if not base or base in NATIONAL_TEAM_COMPETITIONS:
+        return False
+    return not any(base.startswith(prefix) for prefix in _NATIONAL_TEAM_COMPETITION_PREFIXES)
 
 
 def _normalize_trusted_alias_rule(rule, *, default_provider=None, default_cohort=None):
@@ -384,34 +429,52 @@ def resolve_fixture_team_identities(fixture, *, identity_board=None, provider=No
     return resolved
 
 
-def team_identity_matches(target_team, raw_name, *, competition=None, provider=None, cutoff=None):
-    """Verify exact or trusted repository reviewed-alias team match (never fuzzy/untrusted inline).
+def resolve_reviewed_team_alias(
+    target_team,
+    raw_name,
+    *,
+    competition=None,
+    provider=None,
+    cutoff=None,
+    rules=None,
+):
+    """Resolve a trusted repository reviewed-alias match (same-cohort first, then controlled club reuse).
 
-    Reviewed aliases MUST come from the trusted repository registry (_load_config_aliases),
-    carry valid review metadata (version, cohort, provider, espn_id, timezone-aware reviewed_at),
-    match the fixture competition and provider, and have reviewed_at <= cutoff.
+    Returns a copy of the matched trusted rule with ``cross_competition_reused`` bool
+    (preserving the rule's original ``version``, ``cohort``, and ``reviewed_at``), or None.
+
+    Controlled cross-competition club reuse is fail-closed and requires ALL of:
+      1. ``cutoff >= max(rule.reviewed_at, CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)``;
+      2. Same provider in ``CLUB_CROSS_COMPETITION_ALLOWED_PROVIDERS`` (``the-odds-api`` only);
+      3. Both source ``rule.cohort`` and target ``competition`` are club competitions;
+      4. Target team carries a non-empty exact ``espn_id`` matching ``rule.espn_id``;
+      5. If target team carries a display name, it equals ``rule.espn_name`` (case/strip-insensitive),
+         and ``raw_name`` equals ``rule.provider_name`` or ``rule.espn_name`` (case/strip-insensitive);
+      6. Zero conflicting mappings for that ``espn_id`` or ambiguous ``raw_name`` under the provider.
     """
     if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(target_team, dict):
-        return False
-    raw_norm = raw_name.strip().casefold()
-    t_name = target_team.get('name')
-    t_id = target_team.get('id')
-    if isinstance(t_name, str) and t_name.strip() and not _is_espn_id_token(t_name):
-        if t_name.strip().casefold() == raw_norm:
-            return True
-    # Reviewed aliases require a verified competition scope AND a verified cutoff timestamp.
-    comp_norm = competition.strip().casefold() if isinstance(competition, str) and competition.strip() else None
+        return None
+    comp_norm = competition.strip().split(':', 1)[0].casefold() if isinstance(competition, str) and competition.strip() else None
     if not comp_norm or cutoff is None:
-        return False
+        return None
     try:
         cutoff_dt = aware(cutoff) if isinstance(cutoff, str) else cutoff
     except (TypeError, ValueError):
-        return False
+        return None
     if cutoff_dt is None or getattr(cutoff_dt, 'tzinfo', None) is None:
-        return False
-    prov_norm_req = provider.strip().casefold() if isinstance(provider, str) and provider.strip() else None
+        return None
 
-    for rule in _load_config_aliases():
+    raw_norm = raw_name.strip().casefold()
+    raw_t_name = target_team.get('name')
+    if not (isinstance(raw_t_name, str) and raw_t_name.strip()):
+        raw_t_name = target_team.get('displayName')
+    t_name = raw_t_name.strip() if isinstance(raw_t_name, str) and raw_t_name.strip() and not _is_espn_id_token(raw_t_name) else None
+    t_id = _strip_espn_prefix(str(target_team.get('id'))) if target_team.get('id') is not None else None
+    prov_norm_req = provider.strip().casefold() if isinstance(provider, str) and provider.strip() else None
+    rule_pool = _load_config_aliases() if rules is None else rules
+
+    # Pass 1: Strict same-cohort match (unchanged historical semantics).
+    for rule in rule_pool:
         if not isinstance(rule, dict) or rule.get('trusted') is not True:
             continue
         r_espn_name = rule.get('espn_name')
@@ -435,17 +498,140 @@ def team_identity_matches(target_team, raw_name, *, competition=None, provider=N
         espn_norm = r_espn_name.strip().casefold()
         prov_norm = r_prov_name.strip().casefold()
         if t_id:
-            if r_id != str(t_id).strip():
+            if r_id != t_id:
                 continue
-            if isinstance(t_name, str) and t_name.strip() and t_name.strip().casefold() not in (espn_norm, prov_norm):
+            if t_name and t_name.casefold() not in (espn_norm, prov_norm):
                 continue
             if raw_norm in (prov_norm, espn_norm):
-                return True
-        elif isinstance(t_name, str) and t_name.strip():
-            t_norm = t_name.strip().casefold()
+                return dict(rule, cross_competition_reused=False)
+        elif t_name:
+            t_norm = t_name.casefold()
             if (t_norm == espn_norm and raw_norm == prov_norm) or (t_norm == prov_norm and raw_norm == espn_norm):
-                return True
+                return dict(rule, cross_competition_reused=False)
+
+    # Pass 2: Controlled cross-competition club reuse (fail-closed on all 7 constraints).
+    effective_at = aware(CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)
+    if cutoff_dt < effective_at:
+        return None
+    if prov_norm_req not in CLUB_CROSS_COMPETITION_ALLOWED_PROVIDERS:
+        return None
+    if not is_club_competition(comp_norm):
+        return None
+    if not t_id:
+        return None
+
+    effective_club_rules = []
+    for rule in rule_pool:
+        if not isinstance(rule, dict) or rule.get('trusted') is not True:
+            continue
+        r_espn_name = rule.get('espn_name')
+        r_prov_name = rule.get('provider_name')
+        r_cohort = rule.get('cohort')
+        r_at = rule.get('reviewed_at')
+        r_id = str(rule.get('espn_id', '')).strip()
+        r_providers = rule.get('provider') or ()
+        if not (isinstance(r_espn_name, str) and isinstance(r_prov_name, str)
+                and isinstance(r_cohort, str) and r_cohort.strip() and r_id and r_at):
+            continue
+        if prov_norm_req not in r_providers:
+            continue
+        if not is_club_competition(r_cohort):
+            continue
+        try:
+            r_at_dt = aware(r_at)
+        except (TypeError, ValueError):
+            continue
+        if r_at_dt > cutoff_dt:
+            continue
+        effective_club_rules.append((r_at_dt, rule))
+
+    id_rules = [(dt, r) for dt, r in effective_club_rules if str(r['espn_id']).strip() == t_id]
+    if not id_rules:
+        return None
+
+    # Reject any conflicting provider_name or espn_name for the same espn_id under this provider.
+    distinct_prov_names = {r['provider_name'].strip().casefold() for _, r in id_rules}
+    distinct_espn_names = {r['espn_name'].strip().casefold() for _, r in id_rules}
+    if len(distinct_prov_names) > 1 or len(distinct_espn_names) > 1:
+        return None
+
+    # Reject if another distinct club espn_id under the same provider also claims raw_name.
+    claiming_ids = {
+        str(r['espn_id']).strip()
+        for _, r in effective_club_rules
+        if raw_norm in (r['provider_name'].strip().casefold(), r['espn_name'].strip().casefold())
+    }
+    if len(claiming_ids) > 1:
+        return None
+
+    matched = []
+    for r_at_dt, r in id_rules:
+        espn_norm = r['espn_name'].strip().casefold()
+        prov_norm = r['provider_name'].strip().casefold()
+        if t_name is not None and t_name.casefold() != espn_norm:
+            continue
+        if raw_norm not in (prov_norm, espn_norm):
+            continue
+        matched.append((r_at_dt, r['cohort'].strip().casefold(), r['version'].strip(), r))
+    if not matched:
+        return None
+
+    matched.sort(key=lambda item: (item[0], item[1], item[2]))
+    chosen = matched[0][3]
+    return dict(chosen, cross_competition_reused=True)
+
+
+def cross_competition_alias_sides_conflict(home_rule, away_rule, raw_home, raw_away):
+    """Reject a match when cross-competition alias reuse produces colliding team names on both sides."""
+    h_cross = isinstance(home_rule, dict) and bool(home_rule.get('cross_competition_reused'))
+    a_cross = isinstance(away_rule, dict) and bool(away_rule.get('cross_competition_reused'))
+    if not (h_cross or a_cross):
+        return False
+    if isinstance(raw_home, str) and isinstance(raw_away, str):
+        if raw_home.strip().casefold() == raw_away.strip().casefold():
+            return True
+    if h_cross and a_cross:
+        h_prov = str(home_rule.get('provider_name') or '').strip().casefold()
+        a_prov = str(away_rule.get('provider_name') or '').strip().casefold()
+        if h_prov and h_prov == a_prov:
+            return True
+        if str(home_rule.get('espn_id') or '').strip() == str(away_rule.get('espn_id') or '').strip():
+            return True
     return False
+
+
+def _alias_audit_entry(side, rule):
+    """Build a compact audit record preserving the matched rule's true version, cohort, and reviewed_at."""
+    return {
+        'side': side,
+        'version': rule['version'],
+        'cohort': rule['cohort'],
+        'reviewed_at': rule['reviewed_at'],
+        'espn_id': rule['espn_id'],
+        'espn_name': rule['espn_name'],
+        'provider_name': rule['provider_name'],
+        'cross_competition_reused': bool(rule.get('cross_competition_reused')),
+    }
+
+
+def team_identity_matches(target_team, raw_name, *, competition=None, provider=None, cutoff=None):
+    """Verify exact or trusted repository reviewed-alias team match (never fuzzy/untrusted inline).
+
+    Reviewed aliases MUST come from the trusted repository registry (_load_config_aliases),
+    carry valid review metadata (version, cohort, provider, espn_id, timezone-aware reviewed_at),
+    match the fixture competition and provider (or pass controlled club cross-competition reuse),
+    and have reviewed_at <= cutoff.
+    """
+    if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(target_team, dict):
+        return False
+    raw_norm = raw_name.strip().casefold()
+    t_name = target_team.get('name')
+    if isinstance(t_name, str) and t_name.strip() and not _is_espn_id_token(t_name):
+        if t_name.strip().casefold() == raw_norm:
+            return True
+    return resolve_reviewed_team_alias(
+        target_team, raw_name, competition=competition, provider=provider, cutoff=cutoff,
+    ) is not None
 
 
 def _stage_conflict(fixture_stage, raw_stage):
@@ -1035,6 +1221,7 @@ def verify_raw_event_binding(
 
     raw_home = _extract_team_name(raw_event.get('home_team'))
     raw_away = _extract_team_name(raw_event.get('away_team'))
+    matched_alias_reviews = []
     has_target_names = bool(
         (target_teams['home'].get('name') or target_teams['home'].get('id'))
         and (target_teams['away'].get('name') or target_teams['away'].get('id'))
@@ -1043,13 +1230,26 @@ def verify_raw_event_binding(
         if not has_target_names:
             incomplete.append('MISSING_TARGET_TEAM_IDENTITY')
         else:
-            h_ok = team_identity_matches(
-                target_teams['home'], raw_home, competition=comp_code, provider=provider_name, cutoff=cutoff,
-            )
-            a_ok = team_identity_matches(
-                target_teams['away'], raw_away, competition=comp_code, provider=provider_name, cutoff=cutoff,
-            )
-            if not (h_ok and a_ok):
+            def _check_side(target_side, raw_side):
+                t_name = target_side.get('name')
+                if isinstance(t_name, str) and t_name.strip() and not _is_espn_id_token(t_name):
+                    if t_name.strip().casefold() == raw_side.strip().casefold():
+                        return True, None
+                rule = resolve_reviewed_team_alias(
+                    target_side, raw_side, competition=comp_code, provider=provider_name, cutoff=cutoff,
+                )
+                return (rule is not None), rule
+
+            h_ok, h_rule = _check_side(target_teams['home'], raw_home)
+            a_ok, a_rule = _check_side(target_teams['away'], raw_away)
+            if h_ok and a_ok and cross_competition_alias_sides_conflict(h_rule, a_rule, raw_home, raw_away):
+                h_ok, a_ok, h_rule, a_rule = False, False, None, None
+            if h_ok and a_ok:
+                if h_rule is not None:
+                    matched_alias_reviews.append(_alias_audit_entry('home', h_rule))
+                if a_rule is not None:
+                    matched_alias_reviews.append(_alias_audit_entry('away', a_rule))
+            else:
                 h_swap = team_identity_matches(
                     target_teams['home'], raw_away, competition=comp_code, provider=provider_name, cutoff=cutoff,
                 )
@@ -1137,6 +1337,7 @@ def verify_raw_event_binding(
         'mismatch_reasons': mismatch_dedup,
         'incomplete_reasons': incomplete_dedup,
         'raw_event': raw_event if not mismatch_dedup else None,
+        'matched_alias_reviews': matched_alias_reviews if not mismatch_dedup else [],
     }
 
 
@@ -1214,6 +1415,8 @@ def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True)
     reasons = []
     hard_mismatches = []
     certified_hosts = set()
+    matched_alias_reviews = []
+    seen_alias_keys = set()
     if not isinstance(fixture, dict):
         return {
             'authentic': False,
@@ -1314,6 +1517,11 @@ def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True)
                         reasons.extend(binding['reasons'])
                     if binding['mismatch_reasons']:
                         hard_mismatches.extend(binding['mismatch_reasons'])
+                    for entry in binding.get('matched_alias_reviews') or ():
+                        akey = (entry['side'], entry['version'], entry['cohort'], entry['reviewed_at'], entry['espn_id'])
+                        if akey not in seen_alias_keys:
+                            seen_alias_keys.add(akey)
+                            matched_alias_reviews.append(entry)
                     confirmed_event = binding.get('raw_event')
                     if confirmed_event is None or not _source_confirms_quote(
                         responses[key], host, item, q_dt, confirmed_event=confirmed_event,
@@ -1324,12 +1532,15 @@ def quote_time_authenticity(fixture, quote=None, *, require_quote_evidence=True)
 
     dedup = list(dict.fromkeys(reasons))
     dedup_hard = list(dict.fromkeys(hard_mismatches))
-    return {
+    result = {
         'authentic': not dedup,
         'reasons': dedup,
         'hard_mismatch_reasons': dedup_hard,
         'certified_hosts': sorted(certified_hosts),
     }
+    if matched_alias_reviews:
+        result['alias_reviews'] = matched_alias_reviews
+    return result
 
 
 def quote_audit(fixture, max_age_seconds=3600):
@@ -1362,8 +1573,12 @@ def quote_audit(fixture, max_age_seconds=3600):
             reasons.extend(binding['mismatch_reasons'])
     except (KeyError, TypeError, ValueError, AttributeError):
         reasons.append('MISSING_OR_INVALID_REAL_QUOTE_TIME')
+        binding = None
     dedup = list(dict.fromkeys(reasons))
-    return {'eligible': not dedup, 'reasons': dedup, 'quote': q}
+    out = {'eligible': not dedup, 'reasons': dedup, 'quote': q}
+    if isinstance(binding, dict) and binding.get('matched_alias_reviews'):
+        out['alias_reviews'] = binding['matched_alias_reviews']
+    return out
 
 
 def validate(row, evidence_root, *, now=None):

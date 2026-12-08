@@ -25,6 +25,20 @@ python -B scripts/export_market_alias_candidates.py --freeze-root ../kaka597000-
 
 2026 年 12 月 5 日北京时间 17:58 完成这一批审核，覆盖 10 项国内联赛及德国杯、意大利杯。科隆的提供方原文为 `1. FC Köln`。正式报价对 `St. Louis CITY SC` / `St. Louis City SC`、`Mito Hollyhock` / `Mito HollyHock` 已能忽略大小写做精确比较；这两条也为逐字比较的采集入口留有凭据。韩 K1 的盘口源可查，11 场已查原始事件缺少能核对的 ESPN 国内赛程和球队 ID，本批未登记韩 K1 别名。
 
+2026 年 12 月 8 日北京时间 14:34 基于数据仓 `cfedb535d8c4f29b7782740b2856ee1518abf864` 补充登记欧冠（`uefa.champions` / `soccer_uefa_champs_league`）4 支俱乐部已核验别名：`Feyenoord Rotterdam`（`espn:142`）↔ `Feyenoord`、`Sporting CP`（`espn:2250`）↔ `Sporting Lisbon`、`Paris Saint-Germain`（`espn:160`）↔ `Paris Saint Germain`、`Slavia Prague`（`espn:494`）↔ `Slavia Praha`。
+
+## 俱乐部精确 `espn_id` 跨赛事复用规则及生效时间
+
+为避免已在国内联赛核验登记的俱乐部在欧冠、欧联、欧协联或国内杯赛重复触发 `RAW_EVENT_TEAM_MISMATCH`，采集（`market_snapshot`）、桥接（`market_bridge`）、报价认证（`quote_contract`）、冻结（`predict_active`）与复盘（`single_model_review` / `archive_and_review`）共用一套受控跨赛事俱乐部别名复用规则（fail-closed，任一条件不满足即拒绝）：
+
+1. **独立生效时间门控（零历史回溯）**：常量 `CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT = 2026-12-08T14:34:00+08:00`。仅当赛前 `cutoff >= max(rule.reviewed_at, CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)` 时允许跨赛事复用；早于该时刻的所有历史冻结与回放保持严格同 `cohort` 语义。
+2. **同提供方隔离**：仅允许同一提供方 `the-odds-api` 内部复用，严禁跨提供方（如 `the-odds-api` 与 `infersports` 互用）。
+3. **仅限俱乐部赛事**：来源规则的 `cohort` 与目标 `competition` 均须为俱乐部赛事，显式排除所有国家队赛事（`uefa.nations`、`fifa.world`、`uefa.euro`、`conmebol.america`、`afc.asian`、`caf.nations` 等）；`uefa.nations` 保持 PR39 锁定的 `ALIAS_REGISTRY` 与 `ALIAS_REVIEW_SHA256` 原样不变。
+4. **强制精确 `espn_id` 绑定**：目标球队必须具备非空且经核验的 `espn_id` 且与 `rule.espn_id` 精确一致；缺少 `espn_id` 时禁止凭队名跨赛事匹配。
+5. **队名一致性**：目标球队若带有 `espn_name`，须与 `rule.espn_name` 一致（忽略大小写与首尾空白），且原始报价队名须与 `rule.provider_name`（或 `rule.espn_name`）一致；禁止交换主客、禁止模糊匹配。
+6. **冲突与歧义拒绝**：同一提供方下同一 `espn_id` 若存在多条有效规则映射到不同 `provider_name`（或 `espn_name`），或多个不同 `espn_id` 指向同一原始队名，或同场两条跨赛事规则指向同一原始队名，均直接拒绝复用而非“先到先得”。
+7. **原始审计元数据留存**：命中跨赛事复用时，在 `verify_raw_event_binding`、`quote_audit`、`quote_time_authenticity` 与 `market_snapshot` 的 `identity_alias_review` 中如实保留原规则的 `version`、原 `cohort` 与 `reviewed_at`（不伪造当前赛事为 `cohort`）。
+
 ## 赛事目录
 
 北京时间 2026 年 12 月 5 日 17:47，The Odds API 的完整目录（含非活跃项目）返回 188 项，其中足球 68 项。响应 SHA-256 为 `195bf3037c8b3f46c6bba869cb5e40f463b0b218e4c55b2dd7b5917bb4ddeada`。[官方接口说明](https://the-odds-api.com/liveapi/guides/v4/#get-sports)
