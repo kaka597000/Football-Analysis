@@ -452,6 +452,85 @@ class CollectEarlyMarketTests(unittest.TestCase):
             self.assertEqual(called, ['eng.1', 'esp.1'])
             self.assertEqual(report['skipped_after_service_stop'], [])
 
+    def test_espn_prescan_401_403_429_stops_remaining_prescan_and_skips_odds_api(self):
+        in_window = (self.now + timedelta(hours=18)).isoformat().replace('+00:00', 'Z')
+        for code in (401, 403, 429):
+            with self.subTest(http_status=code), tempfile.TemporaryDirectory() as tmp:
+                runs_dir = Path(tmp) / 'market' / 'runs'
+                prescan_calls = []
+
+                def fake_board(comp, day):
+                    prescan_calls.append((comp, day))
+                    if comp == 'eng.1' and day == '20261209':
+                        return _make_board('eng.1', in_window, event_id='8001')
+                    if comp == 'eng.1' and day == '20261210':
+                        raise HTTPError(
+                            'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                            code, 'Limit', {}, None,
+                        )
+                    return _empty_board(comp)
+
+                collector = MagicMock()
+                report = run_batch(
+                    runs_dir,
+                    competitions=['eng.1', 'esp.1', 'ger.1'],
+                    min_hours=16,
+                    max_hours=22,
+                    now=self.now,
+                    board_fetcher=fake_board,
+                    collector=collector,
+                    environ={'WCPP_ODDS_API_KEY': 'SYNTHETIC_TEST_KEY'},
+                )
+                self.assertEqual(report['status'], 'STOPPED_UPSTREAM_LIMIT')
+                self.assertEqual(report['stopped_reason'], f'ESPN_HTTP_{code}')
+                self.assertEqual(prescan_calls, [('eng.1', '20261209'), ('eng.1', '20261210')])
+                self.assertEqual(report['espn_requests'], 2)
+                self.assertEqual(report['odds_api_calls'], 0)
+                collector.assert_not_called()
+
+        # Non-stop ESPN HTTP 500 must NOT abort subsequent prescan or Odds API collection
+        with tempfile.TemporaryDirectory() as tmp:
+            runs_dir = Path(tmp) / 'market' / 'runs'
+
+            def fake_board_500(comp, day):
+                if comp == 'eng.1' and day == '20261209':
+                    raise HTTPError(
+                        'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                        500, 'Server Error', {}, None,
+                    )
+                if comp == 'esp.1' and day == '20261209':
+                    return _make_board('esp.1', in_window, event_id='8002')
+                return _empty_board(comp)
+
+            called_comps = []
+
+            def fake_collect(out_dir, *, competition, **kwargs):
+                called_comps.append(competition)
+                return _write_validated_channel(
+                    out_dir,
+                    [{
+                        'created_at': self.now.isoformat(),
+                        'target': {'match_id': 'espn:8002', 'cutoff_at': self.now.isoformat()},
+                        'observations': [{'field': 'market_quote'}],
+                    }],
+                    created_at=self.now.isoformat(),
+                )
+
+            report = run_batch(
+                runs_dir,
+                competitions=['eng.1', 'esp.1'],
+                min_hours=16,
+                max_hours=22,
+                now=self.now,
+                board_fetcher=fake_board_500,
+                collector=fake_collect,
+                environ={'WCPP_ODDS_API_KEY': 'SYNTHETIC_TEST_KEY'},
+            )
+            self.assertEqual(report['status'], 'COMPLETED')
+            self.assertIsNone(report['stopped_reason'])
+            self.assertEqual(report['odds_api_calls'], 1)
+            self.assertEqual(called_comps, ['esp.1'])
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -242,12 +242,18 @@ def run_batch(
                 board = fetcher(competition, utc_day)
                 eligible, _ = scheduled_targets(board, competition, now_utc)
             except Exception as exc:
+                failure = classify_failure(exc)
                 summary['errors'].append({
                     'stage': 'espn_prescan',
                     'competition': competition,
                     'utc_day': utc_day,
-                    'failure': classify_failure(exc),
+                    'failure': failure,
                 })
+                http_status = failure.get('http_status') if isinstance(failure, dict) else None
+                if http_status in SERVICE_STOP_HTTP_STATUSES:
+                    summary['status'] = 'STOPPED_UPSTREAM_LIMIT'
+                    summary['stopped_reason'] = f'ESPN_HTTP_{http_status}'
+                    return summary
                 continue
 
             in_window = [
