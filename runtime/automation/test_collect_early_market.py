@@ -44,6 +44,17 @@ def _make_board_events(competition, event_specs):
     }
 
 
+def _h2h_obs(home=2.1, draw=3.4, away=3.5):
+    return {
+        'field': 'market_quote',
+        'value': {
+            'bookmaker': 'pinnacle',
+            'market': 'h2h',
+            'odds': {'home': home, 'draw': draw, 'away': away},
+        },
+    }
+
+
 def _write_validated_channel(run_dir, snapshots, *, created_at):
     Path(run_dir).mkdir(parents=True, exist_ok=False)
     channel = {
@@ -118,7 +129,7 @@ class CollectEarlyMarketTests(unittest.TestCase):
                     [{
                         'created_at': self.now.isoformat(),
                         'target': {'match_id': 'espn:401915367', 'cutoff_at': self.now.isoformat()},
-                        'observations': [{'field': 'market_quote'}],
+                        'observations': [_h2h_obs()],
                     }],
                     created_at=self.now.isoformat(),
                 )
@@ -237,7 +248,7 @@ class CollectEarlyMarketTests(unittest.TestCase):
                 [{
                     'created_at': fri_early_capture_iso,
                     'target': {'match_id': 'espn:5001', 'cutoff_at': fri_early_capture_iso},
-                    'observations': [{'field': 'market_quote'}],
+                    'observations': [_h2h_obs()],
                 }],
             ),
             (
@@ -246,13 +257,13 @@ class CollectEarlyMarketTests(unittest.TestCase):
                     {
                         'created_at': fri_early_capture_iso,
                         'target': {'match_id': 'espn:5001', 'cutoff_at': fri_early_capture_iso},
-                        'observations': [{'field': 'market_quote'}],
+                        'observations': [_h2h_obs()],
                     },
                     {
                         # 20:00Z - 16:00Z prev day = 28h > max_hours (22h)
                         'created_at': fri_early_capture_iso,
                         'target': {'match_id': 'espn:5002', 'cutoff_at': fri_early_capture_iso},
-                        'observations': [{'field': 'market_quote'}],
+                        'observations': [_h2h_obs()],
                     },
                 ],
             ),
@@ -290,7 +301,7 @@ class CollectEarlyMarketTests(unittest.TestCase):
                         [{
                             'created_at': sat_morning_utc.isoformat(),
                             'target': {'match_id': 'espn:5002', 'cutoff_at': sat_morning_utc.isoformat()},
-                            'observations': [{'field': 'market_quote'}],
+                            'observations': [_h2h_obs()],
                         }],
                         created_at=sat_morning_utc.isoformat(),
                     )
@@ -322,12 +333,12 @@ class CollectEarlyMarketTests(unittest.TestCase):
                     {
                         'created_at': fresh_cutoff,
                         'target': {'match_id': 'espn:6001', 'cutoff_at': fresh_cutoff},
-                        'observations': [{'field': 'market_quote'}],
+                        'observations': [_h2h_obs()],
                     },
                     {
                         'created_at': fresh_cutoff,
                         'target': {'match_id': 'espn:6002', 'cutoff_at': fresh_cutoff},
-                        'observations': [{'field': 'market_quote'}],
+                        'observations': [_h2h_obs()],
                     },
                 ],
                 created_at=fresh_cutoff,
@@ -431,7 +442,7 @@ class CollectEarlyMarketTests(unittest.TestCase):
                     [{
                         'created_at': self.now.isoformat(),
                         'target': {'match_id': 'espn:7002', 'cutoff_at': self.now.isoformat()},
-                        'observations': [{'field': 'market_quote'}],
+                        'observations': [_h2h_obs()],
                     }],
                     created_at=self.now.isoformat(),
                 )
@@ -511,7 +522,7 @@ class CollectEarlyMarketTests(unittest.TestCase):
                     [{
                         'created_at': self.now.isoformat(),
                         'target': {'match_id': 'espn:8002', 'cutoff_at': self.now.isoformat()},
-                        'observations': [{'field': 'market_quote'}],
+                        'observations': [_h2h_obs()],
                     }],
                     created_at=self.now.isoformat(),
                 )
@@ -530,6 +541,84 @@ class CollectEarlyMarketTests(unittest.TestCase):
             self.assertIsNone(report['stopped_reason'])
             self.assertEqual(report['odds_api_calls'], 1)
             self.assertEqual(called_comps, ['esp.1'])
+
+    def test_totals_only_or_invalid_1x2_early_channel_does_not_skip_collection(self):
+        sat_morning_utc = datetime(2026, 12, 12, 0, 30, 0, tzinfo=timezone.utc)
+        fresh_cutoff = '2026-12-11T22:15:00+00:00'
+        cases = [
+            (
+                'totals_only_observations',
+                [{
+                    'field': 'market_quote',
+                    'value': {
+                        'bookmaker': 'pinnacle',
+                        'market': 'totals',
+                        'line': 2.5,
+                        'odds': {'over': 1.92, 'under': 1.96},
+                    },
+                }],
+            ),
+            (
+                'incomplete_1x2_missing_draw',
+                [{
+                    'field': 'market_quote',
+                    'value': {'market': '1x2', 'decimal_odds': {'home': 2.1, 'away': 3.5}},
+                }],
+            ),
+            (
+                'non_positive_edge_1x2_price_eq_1',
+                [{
+                    'field': 'market_quote',
+                    'value': {'market': 'h2h', 'odds': {'home': 1.0, 'draw': 3.4, 'away': 3.5}},
+                }],
+            ),
+        ]
+        for label, obs in cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                runs_dir = Path(tmp) / 'market' / 'runs'
+                _write_validated_channel(
+                    runs_dir / '20261212-eng.1-early-2215Z',
+                    [{
+                        'created_at': fresh_cutoff,
+                        'target': {'match_id': 'espn:9101', 'cutoff_at': fresh_cutoff},
+                        'observations': obs,
+                    }],
+                    created_at=fresh_cutoff,
+                )
+
+                def fake_board(comp, day):
+                    if comp == 'eng.1' and day == '20261212':
+                        return _make_board('eng.1', '2026-12-12T18:00:00Z', event_id='9101')
+                    return _empty_board(comp)
+
+                called_dirs = []
+
+                def fake_collect(out_dir, **kwargs):
+                    called_dirs.append(Path(out_dir).name)
+                    return _write_validated_channel(
+                        out_dir,
+                        [{
+                            'created_at': sat_morning_utc.isoformat(),
+                            'target': {'match_id': 'espn:9101', 'cutoff_at': sat_morning_utc.isoformat()},
+                            'observations': [_h2h_obs()],
+                        }],
+                        created_at=sat_morning_utc.isoformat(),
+                    )
+
+                report = run_batch(
+                    runs_dir,
+                    competitions=['eng.1'],
+                    min_hours=16,
+                    max_hours=22,
+                    now=sat_morning_utc,
+                    board_fetcher=fake_board,
+                    collector=fake_collect,
+                    environ={'WCPP_ODDS_API_KEY': 'SYNTHETIC_TEST_KEY'},
+                )
+                self.assertEqual(report['status'], 'COMPLETED')
+                self.assertEqual(report['odds_api_calls'], 1)
+                self.assertEqual(report['skipped_already_validated'], [])
+                self.assertEqual(called_dirs, ['20261212-eng.1-early-0030Z'])
 
 
 if __name__ == '__main__':

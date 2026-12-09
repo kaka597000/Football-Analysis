@@ -10,6 +10,7 @@ only invokes ``market_snapshot.collect()`` (consuming Odds API credits) when:
 import argparse
 from datetime import datetime, timedelta, timezone
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -122,8 +123,31 @@ def fetch_espn_board(competition, utc_day, *, timeout=15):
     return data
 
 
+def _has_valid_1x2_observation(observations):
+    """Require at least one valid 1X2 (h2h/1x2) market_quote with complete >1.0 home/draw/away odds."""
+    if not isinstance(observations, list):
+        return False
+    for obs in observations:
+        if not isinstance(obs, dict) or obs.get('field') != 'market_quote':
+            continue
+        value = obs.get('value') if isinstance(obs.get('value'), dict) else obs
+        raw_market = value.get('market')
+        if not isinstance(raw_market, str) or raw_market.strip().casefold() not in ('h2h', '1x2'):
+            continue
+        if value.get('line') is not None:
+            continue
+        odds = value.get('odds') if isinstance(value.get('odds'), dict) else value.get('decimal_odds')
+        if (
+            isinstance(odds, dict)
+            and set(odds) == {'home', 'draw', 'away'}
+            and all(type(v) in (int, float) and math.isfinite(v) and v > 1.0 for v in odds.values())
+        ):
+            return True
+    return False
+
+
 def _validated_early_coverage(market_runs_dir, utc_day, competition, target_events, max_hours):
-    """Return covering VALIDATED early dir names only when EVERY target match_id is covered within max_hours."""
+    """Return covering VALIDATED early dir names only when EVERY target match_id has valid 1X2 coverage within max_hours."""
     root = Path(market_runs_dir)
     if not root.exists() or not target_events:
         return None
@@ -152,7 +176,7 @@ def _validated_early_coverage(market_runs_dir, utc_day, competition, target_even
             continue
         channel_created = channel.get('created_at')
         for snap in channel.get('snapshots') or ():
-            if not isinstance(snap, dict) or not snap.get('observations'):
+            if not isinstance(snap, dict) or not _has_valid_1x2_observation(snap.get('observations')):
                 continue
             target = snap.get('target')
             if not isinstance(target, dict):
