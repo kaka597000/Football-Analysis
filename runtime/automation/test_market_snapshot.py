@@ -351,7 +351,7 @@ class MarketSnapshotTests(unittest.TestCase):
         for review in ADDITIONAL_ALIAS_REVIEWS:
             rule = review['teams'][0]
             at = datetime.fromisoformat(review['reviewed_at'])
-            if review['cohort'] in {'aus.1', 'usa.1', 'ger.dfb_pokal', 'ita.coppa_italia', 'uefa.champions'}:
+            if review['cohort'] in {'aus.1', 'usa.1', 'ger.dfb_pokal', 'ita.coppa_italia'}:
                 # A quote-contract alias does not enable a new scheduled-collector route.
                 self.assertNotIn(review['cohort'], SCOPES)
                 with self.assertRaises(KeyError):
@@ -638,6 +638,109 @@ class MarketSnapshotTests(unittest.TestCase):
                 after,
                 'uefa.europa',
             ))
+
+    def test_uefa_club_scopes_validate_league_phase_knockout_and_reject_qualifying_or_aet(self):
+        if __package__:
+            from .market_snapshot import CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT, SCOPES
+        else:
+            from market_snapshot import CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT, SCOPES
+        self.assertEqual(SCOPES['uefa.champions'][0], 'soccer_uefa_champs_league')
+        self.assertEqual(SCOPES['uefa.europa'][0], 'soccer_uefa_europa_league')
+        self.assertEqual(SCOPES['uefa.europa.conf'][0], 'soccer_uefa_europa_conference_league')
+
+        after = datetime.fromisoformat(CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT) + timedelta(minutes=5)
+        for comp, sport_key, type_id in (
+            ('uefa.champions', 'soccer_uefa_champs_league', 14534),
+            ('uefa.europa', 'soccer_uefa_europa_league', 14540),
+            ('uefa.europa.conf', 'soccer_uefa_europa_conference_league', 14546),
+        ):
+            with self.subTest(competition=comp, mode='league_phase_and_club_reuse'):
+                def setup_lp(o, b, _comp=comp, _sport=sport_key, _tid=type_id):
+                    b['leagues'] = [{
+                        'slug': _comp,
+                        'season': {
+                            'year': 2026,
+                            'type': {'id': '1', 'type': _tid, 'name': 'League Phase', 'abbreviation': 'League Phase'},
+                        },
+                    }]
+                    ev = b['events'][0]
+                    ev['date'] = (after + timedelta(hours=3)).isoformat()
+                    ev['season'] = {'year': 2026, 'type': _tid, 'slug': 'league-phase'}
+                    # Internazionale (espn:110) registered in ita.1 -> Inter Milan must cross-reuse in UEFA clubs
+                    ev['competitions'][0]['competitors'][0]['team'].update(id='110', displayName='Internazionale')
+                    o[0].update(sport_key=_sport, commence_time=ev['date'], home_team='Inter Milan')
+                    o[0]['bookmakers'][0]['markets'][0]['last_update'] = (after - timedelta(seconds=10)).isoformat()
+
+                res = self.run_case(
+                    setup_lp,
+                    now=after,
+                    captured_at=(after - timedelta(seconds=5)).isoformat(),
+                    competition=comp,
+                )
+                self.assertTrue(res['market_model_ready'])
+                self.assertEqual(res['covered_fixture_count'], 1)
+                self.assertEqual(res['snapshots'][0]['target']['stage'], 'league_phase')
+                self.assertEqual(res['snapshots'][0]['target']['cohort'], comp)
+                ev_alias = res['snapshots'][0]['observations'][0]['identity_alias_review']
+                self.assertTrue(ev_alias['cross_competition_reused'])
+                self.assertEqual(ev_alias['matched_rules'][0]['cohort'], 'ita.1')
+
+        # Knockout regulation_90 accepted as stage='knockout'
+        for slug in ('knockout-phase-playoffs', 'round-of-16', 'quarterfinals'):
+            with self.subTest(knockout_slug=slug):
+                def setup_ko(o, b, _slug=slug):
+                    b['leagues'] = [{
+                        'slug': 'uefa.champions',
+                        'season': {'year': 2026, 'type': {'id': '2', 'type': 14535, 'name': 'Knockout Phase'}},
+                    }]
+                    ev = b['events'][0]
+                    ev['date'] = (after + timedelta(hours=3)).isoformat()
+                    ev['season'] = {'year': 2026, 'type': 14535, 'slug': _slug}
+                    o[0].update(sport_key='soccer_uefa_champs_league', commence_time=ev['date'])
+                    o[0]['bookmakers'][0]['markets'][0]['last_update'] = (after - timedelta(seconds=10)).isoformat()
+
+                res = self.run_case(
+                    setup_ko,
+                    now=after,
+                    captured_at=(after - timedelta(seconds=5)).isoformat(),
+                    competition='uefa.champions',
+                )
+                self.assertTrue(res['market_model_ready'])
+                self.assertEqual(res['snapshots'][0]['target']['stage'], 'knockout')
+
+        # Disallowed phases or non-regulation-90 (AET/penalties/qualifying/super-cup/type mismatch) rejected fail-closed
+        rejected_cases = [
+            ('qualifying_slug', lambda ev, lg: ev['season'].update(slug='qualifying')),
+            ('preliminary_slug', lambda ev, lg: ev['season'].update(slug='preliminary-round')),
+            ('super_cup_slug', lambda ev, lg: ev['season'].update(slug='super-cup')),
+            ('aet_score_basis', lambda ev, lg: ev.update(score_basis='after_extra_time')),
+            ('penalties_status', lambda ev, lg: ev['status']['type'].update(detail='Penalties')),
+            ('extra_time_note', lambda ev, lg: ev['competitions'][0].update(notes=[{'headline': 'After Extra Time'}])),
+            ('phase_type_mismatch', lambda ev, lg: ev['season'].update(type=99999)),
+            ('league_qualifying_type', lambda ev, lg: lg['season']['type'].update(name='First Qualifying Round')),
+        ]
+        for label, mutate_ev in rejected_cases:
+            with self.subTest(rejected=label):
+                def setup_bad(o, b, _fn=mutate_ev):
+                    b['leagues'] = [{
+                        'slug': 'uefa.champions',
+                        'season': {'year': 2026, 'type': {'id': '1', 'type': 14534, 'name': 'League Phase'}},
+                    }]
+                    ev = b['events'][0]
+                    ev['date'] = (after + timedelta(hours=3)).isoformat()
+                    ev['season'] = {'year': 2026, 'type': 14534, 'slug': 'league-phase'}
+                    _fn(ev, b['leagues'][0])
+                    o[0].update(sport_key='soccer_uefa_champs_league', commence_time=ev['date'])
+                    o[0]['bookmakers'][0]['markets'][0]['last_update'] = (after - timedelta(seconds=10)).isoformat()
+
+                res = self.run_case(
+                    setup_bad,
+                    now=after,
+                    captured_at=(after - timedelta(seconds=5)).isoformat(),
+                    competition='uefa.champions',
+                )
+                self.assertFalse(res['market_model_ready'])
+                self.assertEqual(res['eligible_fixture_count'], 0)
 
 
 if __name__ == '__main__':

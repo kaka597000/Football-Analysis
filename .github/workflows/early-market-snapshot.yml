@@ -1,0 +1,89 @@
+# Scheduled zero-waste early-market snapshot collector (16-22h pre-kickoff).
+# Persists validated early snapshots into kaka597000-Football-Analysis-Data/market/runs/
+# so prematch freezes within 12h of kickoff can attach alert_history_1x2 via attach_market_bundle().
+name: WCPP early market snapshot
+on:
+  workflow_dispatch:
+    inputs:
+      competitions:
+        description: Optional comma-separated competition codes (blank = default active SCOPES)
+        type: string
+        default: ''
+      min_hours:
+        description: Minimum hours before kickoff for early-line window
+        type: string
+        default: '16'
+      max_hours:
+        description: Maximum hours before kickoff for early-line window
+        type: string
+        default: '22'
+  schedule:
+    # 08:30 BJT daily -> covers next-day 01:45 / 04:00 BJT UCL & European evening fixtures
+    - cron: '30 0 * * *'
+    # 00:00 BJT Sat/Sun (16:00 UTC Fri/Sat) -> covers weekend 19:30 / 22:00 BJT Big-5 early fixtures
+    - cron: '0 16 * * 5,6'
+permissions:
+  contents: read
+concurrency:
+  group: wcpp-private-research-state
+  cancel-in-progress: false
+jobs:
+  collect-early-market:
+    if: github.event_name == 'workflow_dispatch' || vars.WCPP_EARLY_MARKET_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OPENBLAS_NUM_THREADS: '1'
+      OMP_NUM_THREADS: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: code
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Checkout Football-Analysis-Data
+        uses: actions/checkout@v4
+        with:
+          repository: kaka597000/kaka597000-Football-Analysis-Data
+          ref: main
+          ssh-key: ${{ secrets.WCPP_DATA_DEPLOY_KEY }}
+          path: data-repo
+          persist-credentials: true
+      - name: Install runtime dependencies
+        run: python -m pip install -r code/requirements.txt
+      - name: Collect zero-waste early market snapshots
+        working-directory: code
+        env:
+          WCPP_ODDS_API_KEY: ${{ secrets.WCPP_ODDS_API_KEY }}
+          INPUT_COMPETITIONS: ${{ inputs.competitions }}
+          INPUT_MIN_HOURS: ${{ inputs.min_hours }}
+          INPUT_MAX_HOURS: ${{ inputs.max_hours }}
+        run: |
+          MIN_H="${INPUT_MIN_HOURS:-16}"
+          MAX_H="${INPUT_MAX_HOURS:-22}"
+          if [ -n "${INPUT_COMPETITIONS}" ]; then
+            python -m runtime.automation.collect_early_market \
+              --market-runs-dir ../data-repo/market/runs \
+              --competitions "${INPUT_COMPETITIONS}" \
+              --min-hours "${MIN_H}" \
+              --max-hours "${MAX_H}"
+          else
+            python -m runtime.automation.collect_early_market \
+              --market-runs-dir ../data-repo/market/runs \
+              --min-hours "${MIN_H}" \
+              --max-hours "${MAX_H}"
+          fi
+      - name: Commit and push new early market runs
+        working-directory: data-repo
+        run: |
+          git config user.name 'WCPP automation'
+          git config user.email 'wcpp-automation@users.noreply.github.com'
+          if [ -d market/runs ]; then
+            git add market/runs/
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m 'Archive scheduled early market snapshots'
+            git push origin HEAD:main
+          fi

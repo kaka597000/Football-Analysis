@@ -8,6 +8,7 @@
 
 | 类别 | 任务用途 | 调用入口 | 固定源码版本（`Football-Analysis`） | 产物位置（`Football-Analysis-Data`） |
 | --- | --- | --- | --- | --- |
+| 当前内核主线 | 赛前 18–20 小时初盘零浪费定时留底（默认关闭，需仓库变量 `WCPP_EARLY_MARKET_ENABLED == 'true'` 或手动 `workflow_dispatch`） | `.github/workflows/early-market-snapshot.yml` → `python -m runtime.automation.collect_early_market --market-runs-dir ../data-repo/market/runs` | 主仓 `main` 当前提交 | `market/runs/<YYYYMMDD>-<competition>-early-<HHMMZ>/` |
 | 当前内核主线 | 主仓手动备用公开采集（默认关闭，需仓库变量 `WCPP_UNATTENDED_ENABLED == 'true'`） | `.github/workflows/unattended.yml` → `python -m runtime.automation.run collect --state-dir ../private-state` | 主仓 `main` 当前提交 | `raw/`、`runs/*-collect.json`、`normalized-results.jsonl` |
 | 当前内核主线 | 单模型赛前预测与追加冻结 | `python runtime/predict_active.py` / `runtime/prediction_service.py`（配合 `runtime/automation/market_snapshot.py`、`market_bridge.py`） | 主仓 `main` 当前提交 | `forecasts/issued-analyses/`、`forecasts/slates/` |
 | 当前内核主线 | 追加归档与 90 分钟赛后分桶复盘 | `python runtime/single_model_review.py` / `python scripts/archive_and_review.py` | 主仓 `main` 当前提交 | `forecasts/issued-analyses/`、`forecasts/slates/`、`forecasts/reviews/` |
@@ -16,6 +17,20 @@
 | 历史锁定研究（不改动） | 数据仓前向研究叠加（Transformer / 市场信号等） | 数据仓 `.github/workflows/unattended.yml` 各叠加步骤 | 各自锁定提交（如 `0751528579d97587fb649ebea6ad51d148de804b`、`7c4b833c94426347941667cff540e6d78405485e`） | `workspace-updates/20261118-*` |
 
 > **治理边界**：主仓 `.github/workflows/unattended.yml` 与 `.github/workflow-templates/unattended-private.yml` 仅暴露 `main` 上合法的 `collect` 模式；历史双模型/旧训练代码与参数仍保留在各自历史提交及 Git 标签 `archive/pre-single-model-cleanup` 中。
+
+## 赛前初盘定时留底与冻结挂载规范（2026-12-09 生效）
+
+1. **赛前 18–20 小时初盘自动留底（不冻结预测）**：
+   - 由主仓 `.github/workflows/early-market-snapshot.yml` 定时执行 `python -m runtime.automation.collect_early_market --market-runs-dir ../data-repo/market/runs --min-hours 16 --max-hours 22`，覆盖五大联赛、欧战三大俱乐部赛事（`uefa.champions`、`uefa.europa`、`uefa.europa.conf`）及 `market_snapshot.SCOPES` 其余活跃赛事。
+   - **双档调度**（需设置仓库变量 `vars.WCPP_EARLY_MARKET_ENABLED == 'true'` 启用定时，支持随时 `workflow_dispatch` 手动验证）：
+     - `30 0 * * *`（每日 `08:30 BJT`）：覆盖次日凌晨 `01:45 / 04:00 BJT` 欧冠与欧洲晚场初盘；
+     - `0 16 * * 5,6`（周五/周六 `16:00 UTC`，即周六/周日 `00:00 BJT`）：覆盖周末晚间 `19:30 / 22:00 BJT` 五大联赛早场初盘。
+   - **零额度浪费与幂等去重**：先仅拉取免费 ESPN scoreboard 筛查落入 `[now + 16h, now + 22h]` 窗口的合规未开赛场次；无命中赛事直接跳过（0 Odds API 消耗）；若数据仓 `market/runs/` 已存在同赛事+同 UTC 日期且 `status == "VALIDATED"` 的 `-early` 目录亦自动跳过。仅对新目录执行 `git add market/runs/` 并复用 `wcpp-private-research-state` 并发组推送至数据仓 `main`。
+2. **赛前 12 小时内分析与冻结（人工/代理触发）**：
+   - 先执行 `git pull --ff-only origin main` 同步代码仓 `Football-Analysis` 与数据仓 `kaka597000-Football-Analysis-Data`；
+   - 采集当刻最新盘口落盘至 `<DATA_REPO>/market/runs/<YYYYMMDD>-<competition>-live`；
+   - 调用 `attach_market_bundle(fixture, market_dir="<DATA_REPO>/market/runs", ...)`（传入同时包含 `-early` 与 `-live` 的上层目录）：命中 24 小时窗内合规初盘时，自动填充 `source_evidence.alert_history_1x2` 并计算 `favorite_drift_change` 参与冷门预警；未留底初盘时自动安全降级为 `null`，不阻断冻结；
+   - 保持 `candidate_market_captures`（`spreads` + `team_totals`）与六臂影子实验并行兼容，最后调用 `runtime/predict_active.py` 执行正式冻结。
 
 ## 2026-11-10 状态复核
 
