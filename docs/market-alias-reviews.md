@@ -27,6 +27,8 @@ python -B scripts/export_market_alias_candidates.py --freeze-root ../kaka597000-
 
 2026 年 12 月 8 日北京时间 14:34 基于数据仓 `cfedb535d8c4f29b7782740b2856ee1518abf864` 补充登记欧冠（`uefa.champions` / `soccer_uefa_champs_league`）4 支俱乐部已核验别名：`Feyenoord Rotterdam`（`espn:142`）↔ `Feyenoord`、`Sporting CP`（`espn:2250`）↔ `Sporting Lisbon`、`Paris Saint-Germain`（`espn:160`）↔ `Paris Saint Germain`、`Slavia Prague`（`espn:494`）↔ `Slavia Praha`。
 
+2026 年 12 月 9 日北京时间 15:54 基于数据仓 `ebd266a7085b5a817720ff039b2c1e5953000ad9`（`2026-12-09-ucl` 赛单）补充登记欧冠（`uefa.champions` / `soccer_uefa_champs_league`）3 支俱乐部已核验别名（注册表由 59 条增至 62 条）：`Slovan Bratislava`（`espn:521`）↔ `ŠK Slovan Bratislava`、`LASK Linz`（`espn:4411`）↔ `LASK`、`FC Porto`（`espn:437`）↔ `Porto`。
+
 ## 俱乐部精确 `espn_id` 跨赛事复用规则及生效时间
 
 为避免已在国内联赛核验登记的俱乐部在欧冠、欧联、欧协联或国内杯赛重复触发 `RAW_EVENT_TEAM_MISMATCH`，采集（`market_snapshot`）、桥接（`market_bridge`）、报价认证（`quote_contract`）、冻结（`predict_active`）与复盘（`single_model_review` / `archive_and_review`）共用一套受控跨赛事俱乐部别名复用规则（fail-closed，任一条件不满足即拒绝）：

@@ -68,6 +68,12 @@ BIG5_REGULAR_THRESHOLDS = UpsetThresholds(
     drift_watch=-0.02, drift_high=-0.04, favorite_min=0.52, favorite_max=0.66,
     total_mean_max=2.65, upset_probability_min=0.34,
 )
+UCL_TIER1_THRESHOLDS = UpsetThresholds(
+    profile='ucl_tier1_v2', divergence_watch=-0.012, divergence_high=-0.025,
+    drift_watch=-0.02, drift_high=-0.04, favorite_min=0.52, favorite_max=0.66,
+    total_mean_max=2.65, upset_probability_min=0.34,
+)
+UCL_V2_UPSET_EFFECTIVE_AT = '2026-12-09T15:54:00+08:00'
 LEGACY_THRESHOLDS = UpsetThresholds(
     profile='legacy_v1', divergence_watch=-0.03, divergence_high=-0.05,
     drift_watch=-0.03, drift_high=-0.05, favorite_min=0.55, favorite_max=0.68,
@@ -75,14 +81,28 @@ LEGACY_THRESHOLDS = UpsetThresholds(
 )
 
 
-def upset_thresholds(fixture):
-    """Use the calibrated profile only for identified Big Five regular-season fixtures."""
-    if not permitted(fixture) or competition_code(fixture) not in BIG5_CODES:
+def upset_thresholds(fixture, prediction=None):
+    """Use calibrated v2 profiles for Big Five regular-season and forward UCL Tier-1 fixtures."""
+    if not permitted(fixture):
         return LEGACY_THRESHOLDS
-    stages = [fixture[key] for key in ('stage', 'phase') if fixture.get(key) is not None]
-    regular = {'regular', 'regular_season', 'regular-season', 'regular season'}
-    if stages and all(isinstance(stage, str) and stage.strip().casefold() in regular for stage in stages):
-        return BIG5_REGULAR_THRESHOLDS
+    code = competition_code(fixture)
+    if code in BIG5_CODES:
+        stages = [fixture[key] for key in ('stage', 'phase') if fixture.get(key) is not None]
+        regular = {'regular', 'regular_season', 'regular-season', 'regular season'}
+        if stages and all(isinstance(stage, str) and stage.strip().casefold() in regular for stage in stages):
+            return BIG5_REGULAR_THRESHOLDS
+        return LEGACY_THRESHOLDS
+    if code == 'uefa.champions':
+        if not isinstance(prediction, dict) or prediction.get('market_quality_tier') != 'tier1_sharp_consensus':
+            return LEGACY_THRESHOLDS
+        cutoff_raw = fixture.get('cutoff_at') if isinstance(fixture, dict) else None
+        if not isinstance(cutoff_raw, str) or not cutoff_raw.strip():
+            return LEGACY_THRESHOLDS
+        try:
+            if aware(cutoff_raw) >= aware(UCL_V2_UPSET_EFFECTIVE_AT):
+                return UCL_TIER1_THRESHOLDS
+        except (TypeError, ValueError):
+            return LEGACY_THRESHOLDS
     return LEGACY_THRESHOLDS
 
 
@@ -315,7 +335,7 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, fixture, market_mov
 
 
 def _build_upset_alert(prediction, matrix, wdl_probs, total_mean, fixture):
-    thresholds = upset_thresholds(fixture)
+    thresholds = upset_thresholds(fixture, prediction)
     h_p, d_p, a_p = wdl_probs['home'], wdl_probs['draw'], wdl_probs['away']
     max_side_p = max(h_p, a_p)
     if d_p >= max_side_p or max_side_p < 0.50 or abs(h_p - a_p) <= 1e-12:
