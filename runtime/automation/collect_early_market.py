@@ -121,14 +121,22 @@ def fetch_espn_board(competition, utc_day, *, timeout=15):
     return data
 
 
-def _existing_validated_early_dir(market_runs_dir, utc_day, competition):
-    """Return an existing VALIDATED early-market directory for (utc_day, competition), or None."""
+def _validated_early_coverage(market_runs_dir, utc_day, competition, target_events, max_hours):
+    """Return covering VALIDATED early dir names only when EVERY target match_id is covered within max_hours."""
     root = Path(market_runs_dir)
-    if not root.exists():
+    if not root.exists() or not target_events:
         return None
+    targets = {}
+    for event in target_events:
+        eid = str(event.get('id', '')).strip()
+        if not eid:
+            return None
+        targets['espn:' + eid] = aware(event['date'])
+    max_delta = timedelta(hours=max_hours)
     pattern = re.compile(
         rf'^{re.escape(utc_day)}-{re.escape(competition)}-early(?:-[0-9]{{4}}Z(?:-[0-9]+)?)?$'
     )
+    covered = {}
     for child in sorted(root.iterdir()):
         if not child.is_dir() or not pattern.fullmatch(child.name):
             continue
@@ -139,8 +147,30 @@ def _existing_validated_early_dir(market_runs_dir, utc_day, competition):
             channel = json.loads(channel_path.read_text(encoding='utf-8'))
         except (OSError, ValueError):
             continue
-        if isinstance(channel, dict) and channel.get('status') == 'VALIDATED':
-            return child
+        if not isinstance(channel, dict) or channel.get('status') != 'VALIDATED':
+            continue
+        channel_created = channel.get('created_at')
+        for snap in channel.get('snapshots') or ():
+            if not isinstance(snap, dict) or not snap.get('observations'):
+                continue
+            target = snap.get('target')
+            if not isinstance(target, dict):
+                continue
+            match_id = target.get('match_id')
+            if match_id not in targets or match_id in covered:
+                continue
+            origin_raw = target.get('cutoff_at') or snap.get('created_at') or channel_created
+            if not origin_raw:
+                continue
+            try:
+                origin_dt = aware(origin_raw)
+            except (TypeError, ValueError):
+                continue
+            lead = targets[match_id] - origin_dt
+            if timedelta(0) < lead <= max_delta:
+                covered[match_id] = child.name
+    if len(covered) == len(targets):
+        return sorted(set(covered.values()))
     return None
 
 
@@ -228,12 +258,14 @@ def run_batch(
                 })
                 continue
 
-            existing = _existing_validated_early_dir(runs_root, utc_day, competition)
-            if existing is not None:
+            covering_dirs = _validated_early_coverage(runs_root, utc_day, competition, in_window, max_hours)
+            if covering_dirs is not None:
                 summary['skipped_already_validated'].append({
                     'competition': competition,
                     'utc_day': utc_day,
-                    'existing_dir': existing.name,
+                    'existing_dir': covering_dirs[0],
+                    'covering_dirs': covering_dirs,
+                    'covered_match_ids': sorted('espn:' + str(e['id']) for e in in_window),
                     'window_match_count': len(in_window),
                 })
                 continue

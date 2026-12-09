@@ -13,6 +13,10 @@ else:
 
 
 def _make_board(competition, kickoff_iso, *, event_id='9001'):
+    return _make_board_events(competition, [(event_id, kickoff_iso)])
+
+
+def _make_board_events(competition, event_specs):
     if competition in ('uefa.champions', 'uefa.europa', 'uefa.europa.conf'):
         league_season = {'year': 2026, 'type': {'id': '1', 'type': 14534, 'name': 'League Phase'}}
         event_season = {'year': 2026, 'type': 14534, 'slug': 'league-phase'}
@@ -21,19 +25,37 @@ def _make_board(competition, kickoff_iso, *, event_id='9001'):
         event_season = {'year': 2026, 'type': 1, 'slug': 'regular-season'}
     return {
         'leagues': [{'slug': competition, 'season': league_season}],
-        'events': [{
-            'id': event_id,
-            'date': kickoff_iso,
-            'season': event_season,
-            'status': {'type': {'state': 'pre', 'completed': False}},
-            'competitions': [{
-                'competitors': [
-                    {'homeAway': 'home', 'team': {'id': '10', 'displayName': 'Home FC'}},
-                    {'homeAway': 'away', 'team': {'id': '20', 'displayName': 'Away FC'}},
-                ],
-            }],
-        }],
+        'events': [
+            {
+                'id': str(eid),
+                'date': kickoff_iso,
+                'season': event_season,
+                'status': {'type': {'state': 'pre', 'completed': False}},
+                'competitions': [{
+                    'competitors': [
+                        {'homeAway': 'home', 'team': {'id': '10', 'displayName': 'Home FC'}},
+                        {'homeAway': 'away', 'team': {'id': '20', 'displayName': 'Away FC'}},
+                    ],
+                }],
+            }
+            for eid, kickoff_iso in event_specs
+        ],
     }
+
+
+def _write_validated_channel(run_dir, snapshots, *, created_at):
+    Path(run_dir).mkdir(parents=True, exist_ok=False)
+    channel = {
+        'schema': 'WCPP-MARKET-CHANNEL-1',
+        'status': 'VALIDATED',
+        'created_at': created_at,
+        'market_model_ready': True,
+        'verified_quote_count': sum(len(s.get('observations') or ()) for s in snapshots),
+        'covered_fixture_count': len(snapshots),
+        'snapshots': snapshots,
+    }
+    (Path(run_dir) / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
+    return channel
 
 
 def _empty_board(competition):
@@ -90,10 +112,15 @@ class CollectEarlyMarketTests(unittest.TestCase):
 
             def fake_collect(out_dir, *, competition, date, market_max_age_seconds, regions):
                 captured_calls.append((Path(out_dir), competition, date))
-                Path(out_dir).mkdir(parents=True, exist_ok=False)
-                channel = {'status': 'VALIDATED', 'market_model_ready': True, 'verified_quote_count': 42, 'covered_fixture_count': 1}
-                (Path(out_dir) / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
-                return channel
+                return _write_validated_channel(
+                    out_dir,
+                    [{
+                        'created_at': self.now.isoformat(),
+                        'target': {'match_id': 'espn:401915367', 'cutoff_at': self.now.isoformat()},
+                        'observations': [{'field': 'market_quote'}],
+                    }],
+                    created_at=self.now.isoformat(),
+                )
 
             report = run_batch(
                 runs_dir,
@@ -194,6 +221,143 @@ class CollectEarlyMarketTests(unittest.TestCase):
             self.assertEqual(len(report['pending_targets']), 1)
             collector.assert_not_called()
             self.assertFalse(runs_dir.exists())
+
+    def test_saturday_early_capture_does_not_skip_late_kickoff_uncovered_or_exceeding_max_hours(self):
+        # Saturday 08:30 BJT = 2026-12-12T00:30:00Z; late kickoff is 20:00Z (04:00 BJT Sun, 19.5h ahead).
+        # Friday 00:00 BJT Sat = 2026-12-11T16:00:00Z captured early kickoffs (28h before the 20:00Z late kickoff).
+        sat_morning_utc = datetime(2026, 12, 12, 0, 30, 0, tzinfo=timezone.utc)
+        fri_early_capture_iso = '2026-12-11T16:00:00+00:00'
+        sat_early_kickoff = '2026-12-12T12:30:00Z'
+        sat_late_kickoff = '2026-12-12T20:00:00Z'
+
+        for label, prior_snaps in (
+            (
+                'late_match_id_missing_from_early_capture',
+                [{
+                    'created_at': fri_early_capture_iso,
+                    'target': {'match_id': 'espn:5001', 'cutoff_at': fri_early_capture_iso},
+                    'observations': [{'field': 'market_quote'}],
+                }],
+            ),
+            (
+                'late_match_id_present_but_older_than_max_hours',
+                [
+                    {
+                        'created_at': fri_early_capture_iso,
+                        'target': {'match_id': 'espn:5001', 'cutoff_at': fri_early_capture_iso},
+                        'observations': [{'field': 'market_quote'}],
+                    },
+                    {
+                        # 20:00Z - 16:00Z prev day = 28h > max_hours (22h)
+                        'created_at': fri_early_capture_iso,
+                        'target': {'match_id': 'espn:5002', 'cutoff_at': fri_early_capture_iso},
+                        'observations': [{'field': 'market_quote'}],
+                    },
+                ],
+            ),
+            (
+                'late_match_id_within_max_hours_but_zero_observations',
+                [{
+                    'created_at': '2026-12-12T00:00:00+00:00',
+                    'target': {'match_id': 'espn:5002', 'cutoff_at': '2026-12-12T00:00:00+00:00'},
+                    'observations': [],
+                }],
+            ),
+        ):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                runs_dir = Path(tmp) / 'market' / 'runs'
+                _write_validated_channel(
+                    runs_dir / '20261212-eng.1-early-1600Z',
+                    prior_snaps,
+                    created_at=fri_early_capture_iso,
+                )
+
+                def fake_board(comp, day):
+                    if comp == 'eng.1' and day == '20261212':
+                        return _make_board_events(
+                            'eng.1',
+                            [('5001', sat_early_kickoff), ('5002', sat_late_kickoff)],
+                        )
+                    return _empty_board(comp)
+
+                called_dirs = []
+
+                def fake_collect(out_dir, **kwargs):
+                    called_dirs.append(Path(out_dir).name)
+                    return _write_validated_channel(
+                        out_dir,
+                        [{
+                            'created_at': sat_morning_utc.isoformat(),
+                            'target': {'match_id': 'espn:5002', 'cutoff_at': sat_morning_utc.isoformat()},
+                            'observations': [{'field': 'market_quote'}],
+                        }],
+                        created_at=sat_morning_utc.isoformat(),
+                    )
+
+                report = run_batch(
+                    runs_dir,
+                    competitions=['eng.1'],
+                    min_hours=16,
+                    max_hours=22,
+                    now=sat_morning_utc,
+                    board_fetcher=fake_board,
+                    collector=fake_collect,
+                    environ={'WCPP_ODDS_API_KEY': 'SYNTHETIC_TEST_KEY'},
+                )
+                self.assertEqual(report['odds_api_calls'], 1)
+                self.assertEqual(report['skipped_already_validated'], [])
+                self.assertEqual(called_dirs, ['20261212-eng.1-early-0030Z'])
+
+    def test_all_window_targets_covered_within_max_hours_skips_idempotently(self):
+        sat_morning_utc = datetime(2026, 12, 12, 0, 30, 0, tzinfo=timezone.utc)
+        # Two late matches (18:00Z and 20:00Z) both inside [16h, 22h] window.
+        # Captured at 2026-12-11T22:15:00Z -> leads are 19.75h and 21.75h (both <= 22h).
+        fresh_cutoff = '2026-12-11T22:15:00+00:00'
+        with tempfile.TemporaryDirectory() as tmp:
+            runs_dir = Path(tmp) / 'market' / 'runs'
+            _write_validated_channel(
+                runs_dir / '20261212-eng.1-early-2215Z',
+                [
+                    {
+                        'created_at': fresh_cutoff,
+                        'target': {'match_id': 'espn:6001', 'cutoff_at': fresh_cutoff},
+                        'observations': [{'field': 'market_quote'}],
+                    },
+                    {
+                        'created_at': fresh_cutoff,
+                        'target': {'match_id': 'espn:6002', 'cutoff_at': fresh_cutoff},
+                        'observations': [{'field': 'market_quote'}],
+                    },
+                ],
+                created_at=fresh_cutoff,
+            )
+
+            def fake_board(comp, day):
+                if comp == 'eng.1' and day == '20261212':
+                    return _make_board_events(
+                        'eng.1',
+                        [('6001', '2026-12-12T18:00:00Z'), ('6002', '2026-12-12T20:00:00Z')],
+                    )
+                return _empty_board(comp)
+
+            collector = MagicMock()
+            report = run_batch(
+                runs_dir,
+                competitions=['eng.1'],
+                min_hours=16,
+                max_hours=22,
+                now=sat_morning_utc,
+                board_fetcher=fake_board,
+                collector=collector,
+                environ={'WCPP_ODDS_API_KEY': 'SYNTHETIC_TEST_KEY'},
+            )
+            self.assertEqual(report['status'], 'COMPLETED')
+            self.assertEqual(report['odds_api_calls'], 0)
+            self.assertEqual(len(report['skipped_already_validated']), 1)
+            skipped = report['skipped_already_validated'][0]
+            self.assertEqual(skipped['covering_dirs'], ['20261212-eng.1-early-2215Z'])
+            self.assertEqual(skipped['covered_match_ids'], ['espn:6001', 'espn:6002'])
+            collector.assert_not_called()
 
 
 if __name__ == '__main__':
