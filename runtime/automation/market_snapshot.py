@@ -77,6 +77,9 @@ SHARP_BOOKMAKER_KEYS = (
 )
 SCOPES = {
     'uefa.nations': ('soccer_uefa_nations_league', 'league-phase', 'league-phase'),
+    'uefa.champions': ('soccer_uefa_champs_league', 'league-phase', 'league_phase'),
+    'uefa.europa': ('soccer_uefa_europa_league', 'league-phase', 'league_phase'),
+    'uefa.europa.conf': ('soccer_uefa_europa_conference_league', 'league-phase', 'league_phase'),
     'eng.1': ('soccer_epl', 'regular-season', 'regular'),
     'esp.1': ('soccer_spain_la_liga', 'regular-season', 'regular'),
     'ger.1': ('soccer_germany_bundesliga', 'regular-season', 'regular'),
@@ -89,6 +92,33 @@ SCOPES = {
     'jpn.1': ('soccer_japan_j_league', 'regular-season', 'regular'),
     'bra.1': ('soccer_brazil_campeonato', 'brasileiro-serie-a', 'regular'),
 }
+UEFA_CLUB_COMPETITIONS = frozenset({'uefa.champions', 'uefa.europa', 'uefa.europa.conf'})
+UEFA_CLUB_DISALLOWED_PATTERN = re.compile(
+    r'(?<![a-z0-9])(?:'
+    r'qualif(?:ying|iers?|ication)|'
+    r'preliminar(?:y|ies)|'
+    r'friendl(?:y|ies)|'
+    r'super[-_\s]*cup(?:pa)?|'
+    r'relegat(?:ion|ed|ing)?|'
+    r'promot(?:ion|ed|ing)?|'
+    r'after[-_\s]*extra[-_\s]*time|'
+    r'extra[-_\s]*time|'
+    r'penalt(?:y|ies)|'
+    r'shoot[-_\s]*out|'
+    r'aet|pso'
+    r')(?![a-z0-9])',
+    re.IGNORECASE,
+)
+UEFA_CLUB_LEAGUE_PHASE_SLUG_PATTERN = re.compile(r'^(?:\d{4}(?:-\d{2})?-)?league[-_]phase$')
+UEFA_CLUB_KNOCKOUT_SLUG_PATTERN = re.compile(
+    r'^(?:\d{4}(?:-\d{2})?-)?(?:'
+    r'knockout(?:[-_](?:phase|round))?(?:[-_]playoffs)?|'
+    r'round[-_]of[-_]16|'
+    r'quarter[-_]?finals|'
+    r'semi[-_]?finals|'
+    r'final'
+    r')$'
+)
 NON_REGULAR_SLUG_TOKENS = frozenset({
     'playoff', 'playoffs', 'relegation', 'knockout', 'cup', 'copa', 'pokal',
     'coupe', 'coppa', 'supercup', 'supercoppa', 'taca', 'spareggio', 'barrage',
@@ -278,8 +308,107 @@ def _phase_type(value):
     return code, code == 1, _has_non_regular_marker(value) or code in (2, 3, 4)
 
 
+def _has_uefa_disallowed_marker(text):
+    norm = _season_text(text)
+    return bool(norm and UEFA_CLUB_DISALLOWED_PATTERN.search(norm))
+
+
+def _uefa_type_codes_and_veto(value):
+    """Extract numeric phase codes and check disallowed markers on a UEFA season.type entry."""
+    if isinstance(value, dict):
+        veto = any(_has_uefa_disallowed_marker(value.get(k)) for k in _PHASE_TEXT_FIELDS)
+        codes = {c for c in (_phase_code(value.get('type')), _phase_code(value.get('id'))) if c is not None}
+        return codes, veto
+    code = _phase_code(value)
+    return ({code} if code is not None else set()), _has_uefa_disallowed_marker(value)
+
+
+def _uefa_club_event_stage(board, event, competition):
+    """Verify UEFA club competition league_phase / knockout regulation-90 events; fail closed."""
+    if competition not in UEFA_CLUB_COMPETITIONS or not isinstance(event, dict):
+        return None
+    for container in (event, *(c for c in (event.get('competitions') or ()) if isinstance(c, dict))):
+        basis = container.get('score_basis')
+        if basis is not None and (not isinstance(basis, str) or basis.strip().casefold() != 'regulation_90'):
+            return None
+        for key in ('name', 'shortName', 'description', 'detail', 'shortDetail'):
+            if _has_uefa_disallowed_marker(container.get(key)):
+                return None
+        comp_type = container.get('type')
+        if isinstance(comp_type, dict):
+            if any(_has_uefa_disallowed_marker(comp_type.get(k)) for k in (*_PHASE_TEXT_FIELDS, 'text')):
+                return None
+        status_type = (container.get('status') or {}).get('type') if isinstance(container.get('status'), dict) else None
+        if isinstance(status_type, dict):
+            if any(_has_uefa_disallowed_marker(status_type.get(k)) for k in ('name', 'description', 'detail', 'shortDetail')):
+                return None
+        for note in container.get('notes') or ():
+            if isinstance(note, dict) and _has_uefa_disallowed_marker(note.get('headline')):
+                return None
+
+    season = event.get('season')
+    if not isinstance(season, dict) or any(_has_uefa_disallowed_marker(season.get(k)) for k in _PHASE_TEXT_FIELDS):
+        return None
+    norm_slug = _season_text(season.get('slug'))
+    if not norm_slug or _has_uefa_disallowed_marker(norm_slug):
+        return None
+    if UEFA_CLUB_LEAGUE_PHASE_SLUG_PATTERN.fullmatch(norm_slug):
+        candidate_stage = 'league_phase'
+    elif UEFA_CLUB_KNOCKOUT_SLUG_PATTERN.fullmatch(norm_slug):
+        candidate_stage = 'knockout'
+    else:
+        return None
+
+    ev_codes, ev_veto = _uefa_type_codes_and_veto(season.get('type'))
+    if ev_veto or not ev_codes:
+        return None
+
+    declared_codes = set()
+    matched_league_phase = False
+    for league in board.get('leagues', []):
+        if not isinstance(league, dict) or league.get('slug') != competition:
+            continue
+        lg_season = league.get('season')
+        if not isinstance(lg_season, dict):
+            continue
+        if any(_has_uefa_disallowed_marker(lg_season.get(k)) for k in _PHASE_TEXT_FIELDS):
+            return None
+        lg_type = lg_season.get('type')
+        if lg_type is not None:
+            codes, veto = _uefa_type_codes_and_veto(lg_type)
+            if veto and (codes & ev_codes or not codes):
+                return None
+            if not veto:
+                declared_codes.update(codes)
+                if codes & ev_codes:
+                    matched_league_phase = True
+        for phase in lg_season.get('types') or ():
+            codes, veto = _uefa_type_codes_and_veto(phase)
+            if codes & ev_codes:
+                if veto:
+                    return None
+                matched_league_phase = True
+            if not veto:
+                declared_codes.update(codes)
+
+    if declared_codes and not matched_league_phase:
+        return None
+    return candidate_stage
+
+
+def _resolve_event_stage(board, event, competition):
+    """Return canonical stage if the scoreboard event is eligible, else None."""
+    if competition in UEFA_CLUB_COMPETITIONS:
+        return _uefa_club_event_stage(board, event, competition)
+    if _is_regular_season_event(board, event, competition):
+        return SCOPES[competition][2]
+    return None
+
+
 def _is_regular_season_event(board, event, competition):
     """Require an explicit regular type or an event type mapped to a regular league type."""
+    if competition in UEFA_CLUB_COMPETITIONS:
+        return _uefa_club_event_stage(board, event, competition) is not None
     _, source_phase, _ = SCOPES[competition]
     season = event.get('season') or {}
     if not isinstance(season, dict) or any(_has_non_regular_marker(season.get(k)) for k in _PHASE_TEXT_FIELDS):
@@ -453,7 +582,8 @@ def build(root, odds_meta, identity_meta, *, cutoff, now=None,
                 excluded['missing_verified_nations_grade'] += 1
                 continue
             cohort += ':' + grade[1].upper() + ':league-phase'
-        target = {'cohort': cohort, 'competition': competition, 'stage': stage,
+        event_stage = _resolve_event_stage(board, event, competition) or stage
+        target = {'cohort': cohort, 'competition': competition, 'stage': event_stage,
                   'match_id': 'espn:' + event['id'],
                   'home_id': 'espn:' + sides['home']['id'], 'away_id': 'espn:' + sides['away']['id'],
                   'kickoff_at': event['date'], 'cutoff_at': cutoff}
