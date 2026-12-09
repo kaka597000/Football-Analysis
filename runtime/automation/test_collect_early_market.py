@@ -5,6 +5,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import MagicMock
+from urllib.error import HTTPError
 
 if __package__:
     from .collect_early_market import run_batch
@@ -358,6 +359,98 @@ class CollectEarlyMarketTests(unittest.TestCase):
             self.assertEqual(skipped['covering_dirs'], ['20261212-eng.1-early-2215Z'])
             self.assertEqual(skipped['covered_match_ids'], ['espn:6001', 'espn:6002'])
             collector.assert_not_called()
+
+    def test_odds_api_401_403_429_stops_remaining_competitions_in_batch(self):
+        in_window = (self.now + timedelta(hours=18)).isoformat().replace('+00:00', 'Z')
+
+        def fake_board(comp, day):
+            if day == '20261209' and comp in ('eng.1', 'esp.1'):
+                return _make_board(comp, in_window, event_id='7001' if comp == 'eng.1' else '7002')
+            return _empty_board(comp)
+
+        stop_cases = [
+            ('returned_429', 429, False),
+            ('returned_401', 401, False),
+            ('returned_403', 403, False),
+            ('raised_http_429', 429, True),
+            ('raised_http_401', 401, True),
+            ('raised_http_403', 403, True),
+        ]
+        for label, code, should_raise in stop_cases:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                runs_dir = Path(tmp) / 'market' / 'runs'
+                called = []
+
+                def fake_collect(out_dir, *, competition, date, **kwargs):
+                    called.append((competition, date))
+                    if should_raise:
+                        raise HTTPError(
+                            'https://api.the-odds-api.com/v4/sports/soccer_epl/odds/',
+                            code, 'Limit', {}, None,
+                        )
+                    return {
+                        'status': 'COLLECTION_FAILED',
+                        'market_model_ready': False,
+                        'verified_quote_count': 0,
+                        'failure': {'category': 'RATE_LIMIT', 'http_status': code, 'retryable': False},
+                    }
+
+                report = run_batch(
+                    runs_dir,
+                    competitions=['eng.1', 'esp.1'],
+                    min_hours=16,
+                    max_hours=22,
+                    now=self.now,
+                    board_fetcher=fake_board,
+                    collector=fake_collect,
+                    environ={'WCPP_ODDS_API_KEY': 'SYNTHETIC_TEST_KEY'},
+                )
+                self.assertEqual(report['status'], 'STOPPED_UPSTREAM_LIMIT')
+                self.assertEqual(report['stopped_reason'], f'ODDS_API_HTTP_{code}')
+                self.assertEqual(report['odds_api_calls'], 1)
+                self.assertEqual(called, [('eng.1', '20261209')])
+                self.assertEqual(len(report['skipped_after_service_stop']), 1)
+                self.assertEqual(report['skipped_after_service_stop'][0]['competition'], 'esp.1')
+
+        # Non-stop transient error (e.g. HTTP 500) must NOT trip the 401/403/429 circuit breaker
+        with tempfile.TemporaryDirectory() as tmp:
+            runs_dir = Path(tmp) / 'market' / 'runs'
+            called = []
+
+            def fake_collect_500(out_dir, *, competition, date, **kwargs):
+                called.append(competition)
+                if competition == 'eng.1':
+                    return {
+                        'status': 'COLLECTION_FAILED',
+                        'market_model_ready': False,
+                        'verified_quote_count': 0,
+                        'failure': {'category': 'HTTP_SERVER', 'http_status': 500, 'retryable': True},
+                    }
+                return _write_validated_channel(
+                    out_dir,
+                    [{
+                        'created_at': self.now.isoformat(),
+                        'target': {'match_id': 'espn:7002', 'cutoff_at': self.now.isoformat()},
+                        'observations': [{'field': 'market_quote'}],
+                    }],
+                    created_at=self.now.isoformat(),
+                )
+
+            report = run_batch(
+                runs_dir,
+                competitions=['eng.1', 'esp.1'],
+                min_hours=16,
+                max_hours=22,
+                now=self.now,
+                board_fetcher=fake_board,
+                collector=fake_collect_500,
+                environ={'WCPP_ODDS_API_KEY': 'SYNTHETIC_TEST_KEY'},
+            )
+            self.assertEqual(report['status'], 'COMPLETED')
+            self.assertIsNone(report['stopped_reason'])
+            self.assertEqual(report['odds_api_calls'], 2)
+            self.assertEqual(called, ['eng.1', 'esp.1'])
+            self.assertEqual(report['skipped_after_service_stop'], [])
 
 
 if __name__ == '__main__':

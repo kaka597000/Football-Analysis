@@ -20,8 +20,10 @@ on:
   schedule:
     # 08:30 BJT daily -> covers next-day 01:45 / 04:00 BJT UCL & European evening fixtures
     - cron: '30 0 * * *'
-    # 00:00 BJT Sat/Sun (16:00 UTC Fri/Sat) -> covers weekend 19:30 / 22:00 BJT Big-5 early fixtures
+    # 00:00 BJT Sat/Sun (16:00 UTC Fri/Sat) -> covers weekend 16:00-22:00 BJT Big-5 early fixtures
     - cron: '0 16 * * 5,6'
+    # 04:30 BJT Sat/Sun (20:30 UTC Fri/Sat) -> covers weekend 20:30-02:30 BJT mid-evening fixtures
+    - cron: '30 20 * * 5,6'
 permissions:
   contents: read
 concurrency:

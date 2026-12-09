@@ -45,6 +45,7 @@ except ModuleNotFoundError:
 VERSION = 'WCPP-EARLY-MARKET-COLLECTOR-1'
 DEFAULT_MIN_HOURS = 16.0
 DEFAULT_MAX_HOURS = 22.0
+SERVICE_STOP_HTTP_STATUSES = frozenset({401, 403, 429})
 DEFAULT_COMPETITIONS = (
     'eng.1',
     'esp.1',
@@ -225,9 +226,11 @@ def run_batch(
         'window_utc': {'start': window_start.isoformat(), 'end': window_end.isoformat()},
         'espn_requests': 0,
         'odds_api_calls': 0,
+        'stopped_reason': None,
         'collected': [],
         'skipped_no_window_matches': [],
         'skipped_already_validated': [],
+        'skipped_after_service_stop': [],
         'errors': [],
     }
 
@@ -285,7 +288,7 @@ def run_batch(
         return summary
 
     runs_root.mkdir(parents=True, exist_ok=True)
-    for competition, utc_day, in_window in pending_targets:
+    for idx, (competition, utc_day, in_window) in enumerate(pending_targets):
         out_dir = _next_early_output_dir(runs_root, utc_day, competition, now_utc)
         summary['odds_api_calls'] += 1
         try:
@@ -297,23 +300,49 @@ def run_batch(
                 regions=regions,
             )
         except Exception as exc:
+            failure = classify_failure(exc)
             summary['errors'].append({
                 'stage': 'market_snapshot_collect',
                 'competition': competition,
                 'utc_day': utc_day,
                 'out_dir': str(out_dir),
-                'failure': classify_failure(exc),
+                'failure': failure,
             })
+            http_status = failure.get('http_status') if isinstance(failure, dict) else None
+            if http_status in SERVICE_STOP_HTTP_STATUSES:
+                summary['status'] = 'STOPPED_UPSTREAM_LIMIT'
+                summary['stopped_reason'] = f'ODDS_API_HTTP_{http_status}'
+                summary['skipped_after_service_stop'] = [
+                    {'competition': c, 'utc_day': d, 'window_match_count': len(ev)}
+                    for c, d, ev in pending_targets[idx + 1:]
+                ]
+                break
             continue
-        summary['collected'].append({
+
+        result_status = result.get('status') if isinstance(result, dict) else 'UNKNOWN'
+        result_failure = result.get('failure') if isinstance(result, dict) else None
+        entry = {
             'competition': competition,
             'utc_day': utc_day,
             'out_dir': out_dir.name,
             'window_match_count': len(in_window),
-            'status': result.get('status') if isinstance(result, dict) else 'UNKNOWN',
+            'status': result_status,
             'verified_quote_count': result.get('verified_quote_count', 0) if isinstance(result, dict) else 0,
             'covered_fixture_count': result.get('covered_fixture_count', 0) if isinstance(result, dict) else 0,
-        })
+        }
+        if isinstance(result_failure, dict):
+            entry['failure'] = result_failure
+        summary['collected'].append(entry)
+
+        http_status = result_failure.get('http_status') if isinstance(result_failure, dict) else None
+        if result_status == 'COLLECTION_FAILED' and http_status in SERVICE_STOP_HTTP_STATUSES:
+            summary['status'] = 'STOPPED_UPSTREAM_LIMIT'
+            summary['stopped_reason'] = f'ODDS_API_HTTP_{http_status}'
+            summary['skipped_after_service_stop'] = [
+                {'competition': c, 'utc_day': d, 'window_match_count': len(ev)}
+                for c, d, ev in pending_targets[idx + 1:]
+            ]
+            break
 
     return summary
 
