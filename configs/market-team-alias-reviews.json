@@ -1754,5 +1754,98 @@
       "opponent_provider_name": "Bayern Munich",
       "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
     }
+  },
+  {
+    "version": "club-identities-20261209-uefa.champions-401915282",
+    "reviewed_at": "2026-12-09T15:54:00+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_champs_league",
+    "cohort": "uefa.champions",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "521",
+        "espn_name": "Slovan Bratislava",
+        "provider_name": "ŠK Slovan Bratislava"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915282",
+      "provider_event_id": "02ef18ded1d7ed2c53c83802f1b260a4",
+      "kickoff_at": "2026-12-10T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261209",
+      "identity_sha256": "4f54b6aa1f6e9f4ba4e8a09372e50871f5f249ea80be0278bf2cd601e438bdae",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals%2Cspreads&oddsFormat=decimal",
+      "raw_odds_sha256": "3aa2391d60efa2abc83d25e5adebd2aa798c8514e4d7d7ab337913066b6dafc8",
+      "data_commit": "ebd266a7085b5a817720ff039b2c1e5953000ad9",
+      "freeze_path": "forecasts/issued-analyses/5d479e334e5bca29ef42af14e0c921edfcfcf5e3281e6dec505c0a849b73aa57/000001.json",
+      "home_espn_id": "521",
+      "away_espn_id": "493",
+      "opponent_name": "Shakhtar Donetsk",
+      "opponent_provider_name": "Shakhtar Donetsk",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261209-uefa.champions-401915281",
+    "reviewed_at": "2026-12-09T15:54:00+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_champs_league",
+    "cohort": "uefa.champions",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "4411",
+        "espn_name": "LASK Linz",
+        "provider_name": "LASK"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915281",
+      "provider_event_id": "1acb765b628f5ee04071df556d5fe842",
+      "kickoff_at": "2026-12-10T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261209",
+      "identity_sha256": "4f54b6aa1f6e9f4ba4e8a09372e50871f5f249ea80be0278bf2cd601e438bdae",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals%2Cspreads&oddsFormat=decimal",
+      "raw_odds_sha256": "3aa2391d60efa2abc83d25e5adebd2aa798c8514e4d7d7ab337913066b6dafc8",
+      "data_commit": "ebd266a7085b5a817720ff039b2c1e5953000ad9",
+      "freeze_path": "forecasts/issued-analyses/e64c16517a437e3466eeca9f1359394e71c0d43ccb8105965313216f18faead1/000001.json",
+      "home_espn_id": "4411",
+      "away_espn_id": "436",
+      "opponent_name": "Fenerbahce",
+      "opponent_provider_name": "Fenerbahce",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261209-uefa.champions-401915369",
+    "reviewed_at": "2026-12-09T15:54:00+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_champs_league",
+    "cohort": "uefa.champions",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "437",
+        "espn_name": "FC Porto",
+        "provider_name": "Porto"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915369",
+      "provider_event_id": "d4ac366d8f949adc772695474ea5487e",
+      "kickoff_at": "2026-12-10T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.champions/scoreboard?dates=20261209",
+      "identity_sha256": "4f54b6aa1f6e9f4ba4e8a09372e50871f5f249ea80be0278bf2cd601e438bdae",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_champs_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals%2Cspreads&oddsFormat=decimal",
+      "raw_odds_sha256": "3aa2391d60efa2abc83d25e5adebd2aa798c8514e4d7d7ab337913066b6dafc8",
+      "data_commit": "ebd266a7085b5a817720ff039b2c1e5953000ad9",
+      "freeze_path": "forecasts/issued-analyses/d5ee8de44f7485ef90e9918a317b1b4bfbbe0b7473c986c8e1e90817b2fe4e1f/000001.json",
+      "home_espn_id": "364",
+      "away_espn_id": "437",
+      "opponent_name": "Liverpool",
+      "opponent_provider_name": "Liverpool",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
   }
 ]
