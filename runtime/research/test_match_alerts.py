@@ -20,7 +20,14 @@ from prediction_service import run as run_prediction
 from quote_contract import COMPETITION_TO_ODDS_SPORT_KEY, quote_time_authenticity
 from research.analysis_freeze import verify as verify_freeze
 from research.market_movement import analyze as analyze_movement
-from research.match_alerts import VERSION, analyze, classify_upset_signals, upset_thresholds
+from research.match_alerts import (
+    UCL_TIER1_THRESHOLDS,
+    UCL_V2_UPSET_EFFECTIVE_AT,
+    VERSION,
+    analyze,
+    classify_upset_signals,
+    upset_thresholds,
+)
 
 
 def _poisson_matrix(lh, la, size=10):
@@ -188,6 +195,83 @@ class UpsetCalibrationTests(unittest.TestCase):
                 self.assertEqual(analyze(prediction, fixture={'cohort': 'ita.coppa_italia',
                                                              'stage': 'knockout'})['upset_alert']['level'], 'none')
                 self.assertEqual(prediction, original)
+
+    def test_ucl_tier1_thresholds_forward_gate_and_fail_closed_fallbacks(self):
+        tier1 = {'market_quality_tier': 'tier1_sharp_consensus'}
+        effective_dt = datetime.fromisoformat(UCL_V2_UPSET_EFFECTIVE_AT)
+        at_effective = effective_dt.isoformat()
+        after_effective = (effective_dt + timedelta(hours=3)).isoformat()
+        before_effective = (effective_dt - timedelta(seconds=1)).isoformat()
+
+        for stage in ('league_phase', 'knockout'):
+            for cutoff in (at_effective, after_effective):
+                fixture = {
+                    'competition': 'uefa.champions',
+                    'cohort': 'uefa.champions',
+                    'stage': stage,
+                    'score_basis': 'regulation_90',
+                    'cutoff_at': cutoff,
+                }
+                with self.subTest(stage=stage, cutoff=cutoff):
+                    resolved = upset_thresholds(fixture, tier1)
+                    self.assertEqual(resolved, UCL_TIER1_THRESHOLDS)
+                    self.assertEqual(resolved.profile, 'ucl_tier1_v2')
+
+        fallback_cases = [
+            ('before_effective', {'competition': 'uefa.champions', 'stage': 'league_phase', 'cutoff_at': before_effective}, tier1),
+            ('missing_cutoff', {'competition': 'uefa.champions', 'stage': 'league_phase'}, tier1),
+            ('blank_cutoff', {'competition': 'uefa.champions', 'stage': 'league_phase', 'cutoff_at': '   '}, tier1),
+            ('naive_cutoff', {'competition': 'uefa.champions', 'stage': 'league_phase', 'cutoff_at': '2026-12-10T01:00:00'}, tier1),
+            ('invalid_cutoff', {'competition': 'uefa.champions', 'stage': 'league_phase', 'cutoff_at': 'not-a-date'}, tier1),
+            ('prediction_none', {'competition': 'uefa.champions', 'stage': 'league_phase', 'cutoff_at': after_effective}, None),
+            ('tier2_market', {'competition': 'uefa.champions', 'stage': 'league_phase', 'cutoff_at': after_effective}, {'market_quality_tier': 'tier2_sharp_partial'}),
+            ('missing_tier', {'competition': 'uefa.champions', 'stage': 'league_phase', 'cutoff_at': after_effective}, {}),
+            ('after_extra_time', {'competition': 'uefa.champions', 'stage': 'knockout', 'score_basis': 'after_extra_time', 'cutoff_at': after_effective}, tier1),
+            ('other_uefa_comp', {'competition': 'uefa.europa', 'stage': 'league_phase', 'cutoff_at': after_effective}, tier1),
+            ('conflicting_cohort', {'competition': 'uefa.champions', 'cohort': 'eng.1', 'stage': 'league_phase', 'cutoff_at': after_effective}, tier1),
+        ]
+        for label, fixture, pred in fallback_cases:
+            with self.subTest(case=label):
+                self.assertEqual(upset_thresholds(fixture, pred).profile, 'legacy_v1')
+
+    def test_ucl_tier1_analyze_triggers_watch_on_roma_like_divergence_only_after_effective_at(self):
+        effective_dt = datetime.fromisoformat(UCL_V2_UPSET_EFFECTIVE_AT)
+        # Sharp home ~ 0.635 vs soft home ~ 0.648 => divergence ~ -0.013 (between -0.012 and -0.025 -> watch in v2, none in legacy_v1)
+        prediction = _base_prediction(1.95, 0.90)
+        prediction['market_quality_tier'] = 'tier1_sharp_consensus'
+        prediction['wdl_probabilities'] = {'home': 0.635, 'draw': 0.200, 'away': 0.165}
+        prediction['effective_h2h_quotes'] = {
+            'pinnacle': {'decimal_odds': {'home': 1.54, 'draw': 4.60, 'away': 5.80}},
+            'draftkings': {'decimal_odds': {'home': 1.49, 'draw': 4.75, 'away': 6.10}},
+        }
+        original = copy.deepcopy(prediction)
+
+        forward_fixture = {
+            'competition': 'uefa.champions',
+            'stage': 'league_phase',
+            'score_basis': 'regulation_90',
+            'cutoff_at': (effective_dt + timedelta(minutes=10)).isoformat(),
+        }
+        forward_alert = analyze(prediction, fixture=forward_fixture)['upset_alert']
+        self.assertEqual(forward_alert['threshold_profile'], 'ucl_tier1_v2')
+        self.assertEqual(forward_alert['level'], 'watch')
+        self.assertEqual(forward_alert['triggered_signals'], ['SHARP_SOFT_DIVERGENCE'])
+        self.assertLessEqual(forward_alert['signals_detail']['sharp_soft_divergence'], -0.012)
+        self.assertGreater(forward_alert['signals_detail']['sharp_soft_divergence'], -0.025)
+
+        historical_fixture = dict(forward_fixture, cutoff_at=(effective_dt - timedelta(minutes=10)).isoformat())
+        historical_alert = analyze(prediction, fixture=historical_fixture)['upset_alert']
+        self.assertEqual(historical_alert['threshold_profile'], 'legacy_v1')
+        self.assertEqual(historical_alert['level'], 'none')
+        self.assertEqual(historical_alert['triggered_signals'], [])
+
+        tier2_pred = copy.deepcopy(prediction)
+        tier2_pred['market_quality_tier'] = 'tier2'
+        tier2_alert = analyze(tier2_pred, fixture=forward_fixture)['upset_alert']
+        self.assertEqual(tier2_alert['threshold_profile'], 'legacy_v1')
+        self.assertEqual(tier2_alert['level'], 'none')
+
+        self.assertEqual(prediction, original)
 
 
 class MatchAlertsTests(unittest.TestCase):
