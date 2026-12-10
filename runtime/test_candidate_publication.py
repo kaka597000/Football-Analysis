@@ -303,7 +303,10 @@ class CandidatePublicationTests(unittest.TestCase):
                 self.assertEqual(result['input'], fixture)
                 self.assertEqual(result['model']['input'], fixture)
                 arms = result['candidate_arms']
+                self.assertEqual(tuple(arms['arms']), ARM_IDS)
                 self.assertEqual(set(arms['arms']), set(ARM_IDS))
+                self.assertEqual(arms['arms']['E_draw_aware_wdl']['status'], 'AVAILABLE')
+                self.assertIsInstance(arms['arms']['E_draw_aware_wdl']['draw_override_applied'], bool)
                 self.assertEqual(arms['input_sha256'], analysis_freeze.digest(upgraded))
                 self.assertNotEqual(arms['input_sha256'], baseline['candidate_arms']['input_sha256'])
                 self.assertEqual(arms['matrix_hash'], baseline['matrix_hash'])

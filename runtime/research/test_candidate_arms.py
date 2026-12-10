@@ -1,4 +1,4 @@
-"""Check the six candidate arms through the normal in-memory Sharp entrypoint."""
+"""Check the seven candidate arms through the normal in-memory Sharp entrypoint."""
 from copy import deepcopy
 import json
 import math
@@ -70,9 +70,12 @@ class CandidateArmsTests(unittest.TestCase):
         self.assertTrue(envelope['forward_pairable'])
         self.assertEqual(json.loads(json.dumps(envelope, allow_nan=False)), envelope)
 
-        baseline, kernel, concentrated = (arms[key] for key in (
-            candidate_arms.BASELINE_ARM, 'B_c2b_primary', 'D_top3_concentrated',
+        baseline, kernel, concentrated, draw_aware = (arms[key] for key in (
+            candidate_arms.BASELINE_ARM, 'B_c2b_primary', 'D_top3_concentrated', 'E_draw_aware_wdl',
         ))
+        self.assertEqual(candidate_arms.ARM_IDS[-2:], ('D_top3_concentrated', 'E_draw_aware_wdl'))
+        self.assertEqual(candidate_arms.DRAW_AWARE_MAX_SIDE_GAP, 0.12)
+        self.assertEqual(candidate_arms.DRAW_AWARE_MIN_PROB, 0.26)
         self.assertEqual(baseline['primary'], original['primary'])
         self.assertEqual(baseline['top3'], original['decoupled_top3'])
         self.assertEqual(baseline['matrix_sha256'], original['consensus_matrix_sha256'])
@@ -83,11 +86,12 @@ class CandidateArmsTests(unittest.TestCase):
         self.assertEqual(kernel['direction_matrix_sha256'], original['matrix_hash'])
         self.assertEqual(concentrated['top3'], original['consensus_top3'])
         self.assertEqual(concentrated, {**baseline, 'top3': original['consensus_top3']})
+        self.assertEqual(draw_aware, {**baseline, 'draw_override_applied': False})
         matrix = np.array(original['matrix'])
         self.assertGreater(sum(matrix[parse_score(score)] for score in concentrated['top3']),
                            sum(matrix[parse_score(score)] for score in baseline['top3']))
         self.assertEqual(original['full_win_total']['legacy_net_direction'], 'over')
-        for arm in (baseline, kernel, concentrated):
+        for arm in (baseline, kernel, concentrated, draw_aware):
             self.assertEqual(arm['wdl'], original['wdl'])
             self.assertEqual(arm['line'], 2.75)
             self.assertEqual(arm['total_direction'], 'under')
@@ -185,6 +189,7 @@ class CandidateArmsTests(unittest.TestCase):
         self.assertEqual(arms['C_AH']['status'], 'AVAILABLE')
         self.assertEqual(arms['B_c2b_primary']['status'], 'AVAILABLE')
         self.assertEqual(arms['D_top3_concentrated']['status'], 'AVAILABLE')
+        self.assertEqual(arms['E_draw_aware_wdl']['status'], 'AVAILABLE')
         with (patch.object(candidate_arms, 'market_features', side_effect=RuntimeError),
               patch.object(candidate_arms, 'prematch_elo', return_value=self.elo)):
             retry_arms = candidate_arms.build_candidate_arms(output, self.fixture)['arms']
@@ -243,15 +248,79 @@ class CandidateArmsTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'FIXTURE_INPUT_HASH_MISMATCH'):
             candidate_arms.validate_candidate_baseline(output, edited, envelope)
 
+    def test_draw_aware_wdl_boundaries_and_read_only_isolation(self):
+        cases = (
+            ('exact_boundary_home', 0.43, 0.26, 0.31, 'home', 'draw', True),
+            ('exact_boundary_away', 0.31, 0.26, 0.43, 'away', 'draw', True),
+            ('gap_above_threshold_home', 0.43005, 0.26, 0.30995, 'home', 'home', False),
+            ('gap_above_threshold_away', 0.30995, 0.26, 0.43005, 'away', 'away', False),
+            ('draw_below_threshold_home', 0.3801, 0.2599, 0.36, 'home', 'home', False),
+            ('draw_below_threshold_away', 0.36, 0.2599, 0.3801, 'away', 'away', False),
+        )
+        base_fixture = _fixture(line=2.5)
+        base_output = self._run(fixture=base_fixture)
+        for label, p_home, p_draw, p_away, base_wdl, expected_wdl, expected_applied in cases:
+            with self.subTest(case=label):
+                output = deepcopy(base_output)
+                matrix = np.zeros((21, 21))
+                matrix[1, 0] = p_home
+                matrix[1, 1] = p_draw
+                matrix[0, 1] = p_away
+                raw_matrix = matrix.tolist()
+                checksum = digest(raw_matrix)
+                picks = score_picks(matrix, line=2.5)
+                self.assertEqual(picks['wdl'], base_wdl)
+                top3 = top_three_scores(matrix)
+                total = dict(output['full_win_total'], strict_full_win_direction=picks['total']['direction'],
+                             settlements=picks['total']['settlements'])
+                values = {key: picks[key] for key in ('primary', 'primary_probability', 'wdl', 'wdl_probabilities')}
+                values.update(matrix=raw_matrix, matrix_hash=checksum, consensus_matrix_sha256=checksum,
+                              full_win_total=total, top3=top3, decoupled_top3=top3)
+                output.update(values)
+                output['model'].update(values)
+                before_output = deepcopy(output)
+                envelope = candidate_arms.build_candidate_arms(output, base_fixture)
+                self.assertEqual(output, before_output)
+                baseline = envelope['arms'][candidate_arms.BASELINE_ARM]
+                arm = envelope['arms']['E_draw_aware_wdl']
+                self.assertEqual(arm['status'], 'AVAILABLE')
+                self.assertEqual(arm['wdl'], expected_wdl)
+                self.assertIs(arm['draw_override_applied'], expected_applied)
+                self.assertEqual(baseline['wdl'], base_wdl)
+                self.assertEqual(output['wdl'], base_wdl)
+                self.assertEqual(output['model']['wdl'], base_wdl)
+                for field in ('primary', 'top3', 'line', 'total_direction', 'total_settlements',
+                              'wdl_probabilities', 'matrix_sha256', 'direction_matrix_sha256', 'matrix_basis'):
+                    self.assertEqual(arm[field], baseline[field], field)
+
+        balanced = _fixture(
+            line=2.5, primary_h2h={'home': 2.55, 'draw': 3.30, 'away': 2.85},
+            over_odds=1.95, under_odds=1.91, extra_books=[],
+        )
+        direct = predict(balanced)
+        run_output = self._run(fixture=balanced)
+        self.assertEqual({k: v for k, v in run_output['model'].items() if k != 'generated_at'},
+                         {k: v for k, v in direct.items() if k != 'generated_at'})
+        draw_arm = run_output['candidate_arms']['arms']['E_draw_aware_wdl']
+        self.assertEqual(run_output['wdl'], 'home')
+        self.assertEqual(draw_arm['wdl'], 'draw')
+        self.assertIs(draw_arm['draw_override_applied'], True)
+        self.assertEqual(draw_arm['primary'], run_output['primary'])
+        self.assertEqual(draw_arm['top3'], run_output['top3'])
+        self.assertEqual(draw_arm['wdl_probabilities'], run_output['wdl_probabilities'])
+
     def test_abstaining_model_and_corrupted_bindings_never_gain_shadow_picks(self):
         fixture = dict(self.fixture, total_quote=None)
         abstained = self._run(fixture=fixture)['candidate_arms']
         self.assertEqual(abstained['status'], 'UNAVAILABLE')
         self.assertEqual(abstained['reason'], 'MODEL_ABSTAIN')
+        self.assertIn('E_draw_aware_wdl', abstained['arms'])
+        self.assertNotIn('draw_override_applied', abstained['arms']['E_draw_aware_wdl'])
         for arm in abstained['arms'].values():
             self.assertEqual(arm['status'], 'UNAVAILABLE')
             self.assertIsNone(arm['primary'])
             self.assertIsNone(arm['top3'])
+            self.assertIsNone(arm['wdl'])
             self.assertIsNone(arm['total_direction'])
             self.assertIsNone(arm['matrix_sha256'])
 

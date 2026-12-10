@@ -4,7 +4,7 @@
 
 [当前状态](CURRENT_STATE.md) · [系统架构](ARCHITECTURE.md) · [模块与代码用途](models/README.md) · [核心算法说明](docs/sharp-consensus-score-kernel-20261128.md) · [模块清单](configs/module-portfolio.json) · [执行规范](AGENTS.md)
 
-[球队别名审核与盘口赛事键](docs/market-alias-reviews.md) · [双轨正式 KPI 与精选账本](docs/phase1-review-ledgers.md) · [冷门预警与三选旁路](docs/phase1-upset-alert-shadow.md) · [六臂多特征实验](docs/multi-arm-feature-shadow-20261207.md)
+[球队别名审核与盘口赛事键](docs/market-alias-reviews.md) · [双轨正式 KPI 与精选账本](docs/phase1-review-ledgers.md) · [冷门预警与三选旁路](docs/phase1-upset-alert-shadow.md) · [多臂候选影子实验](docs/multi-arm-feature-shadow-20261207.md)
 
 ---
 
@@ -35,7 +35,7 @@
 | `market_quality_tier` | **`tier1_sharp_consensus`**：命中至少 2 家尖端机构（`pinnacle` / `betfair exchange` / `betfair` / `bet365`）且主盘 1X2 过圆 `<= 1.05`<br>**`tier2_standard`**：通过基础双市场报价校验但不满足 Tier 1 条件 | 将高流动性尖端共识盘与单机构/高抽水盘口分桶复盘 |
 | `h2h_overround` | 主盘 1X2 过圆 $\sum 1 / o_i$ | 盘口抽水率审计 |
 | `sharp_book_count` | 命中去重尖端机构数量 | 市场共识深度审计 |
-| `match_alerts` | `WCPP-MATCH-ALERTS-2`（`prediction_modified: false`）。`high_scoring_alert` 按总球（`total_goal_dimension`）、打穿（`blowout_dimension`）及赔率走势（`odds_movement_dimension`）三维识别风险，两项同属总球维度的 `HIGH_TOTAL_MASS` 与 `HIGH_LINE_OVER_FAVORED` 并存时保持 `watch`，在强总球或至少两个维度触发时升为 `high`。<br>`upset_alert` 输出热门未胜概率（`upset_probability`）和冷门比分（`top_upset_scores`）。五大联赛常规赛采用 `big5_regular_v2`（阈值见下），同机构热门漂移须通过两次独立赛前采集回执、原件 SHA-256 和报价时点核验。 | `alert_aware_top3` 将对照写入 `match_alerts.shadow_top3_arms`，六臂实验写入同场冻结的 `payload.candidate_arms`。两者均为只读旁路，首选、三选、胜平负和大小球以现役输出签发。晋级以真实前向同场净增 `gained - lost` 评估。 |
+| `match_alerts` | `WCPP-MATCH-ALERTS-2`（`prediction_modified: false`）。`high_scoring_alert` 按总球（`total_goal_dimension`）、打穿（`blowout_dimension`）及赔率走势（`odds_movement_dimension`）三维识别风险，两项同属总球维度的 `HIGH_TOTAL_MASS` 与 `HIGH_LINE_OVER_FAVORED` 并存时保持 `watch`，在强总球或至少两个维度触发时升为 `high`。<br>`upset_alert` 输出热门未胜概率（`upset_probability`）和冷门比分（`top_upset_scores`）。五大联赛常规赛采用 `big5_regular_v2`（阈值见下），同机构热门漂移须通过两次独立赛前采集回执、原件 SHA-256 和报价时点核验。 | `alert_aware_top3` 将对照写入 `match_alerts.shadow_top3_arms`，候选臂实验写入同场冻结的 `payload.candidate_arms`（含 `A_baseline`、`B_c2b_primary`、`C_TT`、`C_AH`、`C_Elo`、`D_top3_concentrated`、`E_draw_aware_wdl`：均势 `|P_home - P_away| <= 0.12` 且 `P_draw >= 0.26` 时仅将影子 `wdl` 判为 `draw`）。均为严格只读旁路，首选、三选、胜平负和大小球以现役输出签发，晋级以真实前向同场净增 `gained - lost` 评估。 |
 
 `big5_regular_v2` 按去水热门胜率差分级。尖端机构减软机构的差值 ≤ −1.2 / −2.5 个百分点，或同机构热门胜率漂移 ≤ −2 / −4 个百分点时，分别触发 `watch` / `high`。低总球信号要求热门胜率为 52%–66%、预期总球不超过 2.65、热门未胜概率至少 34%。该信号触发 `watch`，任意两类信号同时达到 `watch` 时升为 `high`。其他赛事、阶段不明或身份冲突时沿用 `legacy_v1`。[阈值与多时点凭证](docs/phase1-upset-alert-shadow.md)
 

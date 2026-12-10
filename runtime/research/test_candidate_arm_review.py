@@ -14,7 +14,7 @@ import numpy as np
 from runtime import prediction_service
 from runtime.sharp_consensus_kernel import SHAPE, score_picks, top_three_scores
 from runtime.research import analysis_freeze, freeze_archive_review
-from runtime.research.candidate_arms import BASELINE_ARM, VERSION
+from runtime.research.candidate_arms import BASELINE_ARM, DRAW_AWARE_ARM, VERSION
 from runtime.research.test_candidate_elo import event, scoreboard
 from runtime.research.test_candidate_market_features import _book, _capture, _market, _team_outcomes
 from runtime.research.test_first_display_evidence import make_display_receipts
@@ -29,7 +29,7 @@ AWAY = 'Chelsea'
 SOURCE = {'status': 'GIT_IDENTIFIED', 'commit': '1' * 40, 'worktree_dirty': False}
 
 
-def _fixture(match_id, line=3.25, *, quote_age=8, native=False, past=False):
+def _fixture(match_id, line=3.25, *, quote_age=8, native=False, past=False, h2h=None):
     fixture = _make_fixture(match_id, 'eng.1', HOME, AWAY, include_certified_quote=False)
     fixture['stage'] = 'regular'
     if past:
@@ -40,7 +40,7 @@ def _fixture(match_id, line=3.25, *, quote_age=8, native=False, past=False):
         dict(_snapshot('Pinnacle', market, prices, line=market_line, quoted_at=quoted, query_time=fixture['cutoff_at']),
              match_id=match_id, provider_match_id=f"retained-{match_id.replace(':', '-')}")
         for market, prices, market_line in (
-            ('1x2', {'home': 1.72, 'draw': 4.10, 'away': 4.60}, None),
+            ('1x2', h2h or {'home': 1.72, 'draw': 4.10, 'away': 4.60}, None),
             ('totals', {'over': 1.85, 'under': 2.02}, line),
         )
     ]
@@ -207,6 +207,15 @@ class CandidateArmReviewTests(unittest.TestCase):
             ('feature_source', 'C_TT', lambda data: _arm(data, 'C_TT')['evidence'].update(source={})),
             ('concentrated', 'D_top3_concentrated',
              lambda data: _arm(data, 'D_top3_concentrated').update(top3=['1-1', '0-0', '0-1'])),
+            ('draw_aware_wdl', DRAW_AWARE_ARM, lambda data: _arm(data, DRAW_AWARE_ARM).update(wdl='draw')),
+            ('draw_aware_flag', DRAW_AWARE_ARM,
+             lambda data: _arm(data, DRAW_AWARE_ARM).update(draw_override_applied=True)),
+            ('draw_aware_top3', DRAW_AWARE_ARM,
+             lambda data: _arm(data, DRAW_AWARE_ARM).update(top3=['1-1', '0-0', '0-1'])),
+            ('draw_aware_probs', DRAW_AWARE_ARM,
+             lambda data: _arm(data, DRAW_AWARE_ARM)['wdl_probabilities'].update(draw=0.30)),
+            ('draw_aware_basis', DRAW_AWARE_ARM,
+             lambda data: _arm(data, DRAW_AWARE_ARM).update(matrix_basis='C2b')),
         )
         for label, name, tamper in cases:
             with self.subTest(label=label):
@@ -318,6 +327,85 @@ class CandidateArmReviewTests(unittest.TestCase):
         report = freeze_archive_review.evaluate_freezes(alternate_root, results)
         arm = report['market_diagnostics']['candidate_arms']['matches'][0]['arms']['C_Elo']
         self.assertEqual((arm['status'], arm['reason']), ('INVALID', 'CANDIDATE_FEATURE_EVIDENCE_MISMATCH'))
+
+    def test_legacy_six_arm_freezes_mark_draw_aware_arm_missing_without_regression(self):
+        results = {}
+        for match_id, score in (('espn:6901', (2, 1)), ('espn:6902', (1, 1))):
+            fixture = _fixture(match_id, native=True)
+            payload = _prediction(fixture)
+            payload['candidate_arms']['arms'].pop(DRAW_AWARE_ARM)
+            self.freeze(fixture, payload)
+            results[match_id] = _ft(match_id, *score)
+
+        report = freeze_archive_review.evaluate_freezes(self.root, results)
+        self.assertEqual(report['formal_kpis']['model']['overall']['eligible_settled_count'], 2)
+        section = report['market_diagnostics']['candidate_arms']
+        self.assertEqual(len(section['matches']), 2)
+        for match in section['matches']:
+            self.assertEqual(match['status'], 'AVAILABLE')
+            self.assertTrue(match['forward_pairable'])
+            self.assertEqual(match['arms'][DRAW_AWARE_ARM],
+                             {'status': 'MISSING', 'reason': 'MISSING_FROZEN_ARM', 'picks': None, 'metrics': {}})
+            for legacy in (BASELINE_ARM, 'B_c2b_primary', 'C_TT', 'D_top3_concentrated'):
+                self.assertEqual(match['arms'][legacy]['status'], 'AVAILABLE', legacy)
+        full_arms = section['cohorts']['full_batch']['arms']
+        draw_arm = full_arms[DRAW_AWARE_ARM]
+        self.assertEqual((draw_arm['available_count'], draw_arm['missing_count'], draw_arm['invalid_count']),
+                         (0, 2, 0))
+        self.assertEqual(draw_arm['reason_counts'], {'MISSING_FROZEN_ARM': 2})
+        self.assertEqual(draw_arm['metrics']['wdl']['paired_count'], 0)
+        self.assertIsNone(draw_arm['metrics']['wdl']['net_gain'])
+        self.assertIsNone(draw_arm['metrics']['wdl']['candidate_wilson_95'])
+        for legacy in (BASELINE_ARM, 'B_c2b_primary', 'C_TT', 'D_top3_concentrated'):
+            self.assertEqual(full_arms[legacy]['available_count'], 2, legacy)
+            self.assertEqual(full_arms[legacy]['metrics']['wdl']['paired_count'], 2, legacy)
+        markdown = freeze_archive_review.render_markdown(report)
+        self.assertIn(f'| 全批 | `{DRAW_AWARE_ARM}` | 0 / 0 / 0 / 2 / 0 |', markdown)
+        self.assertIn(f'| 全批 | `{DRAW_AWARE_ARM}` | 胜平负 | 0/2（0.0%） / 0/2（0.0%） | 0/0（-） | 0/0（-） | 0 / 0 / 待累积 |',
+                      markdown)
+
+    def test_draw_aware_wdl_forward_pairing_gained_lost_and_net_gain(self):
+        balanced = {'home': 2.55, 'draw': 3.30, 'away': 2.85}
+        unbalanced = {'home': 1.72, 'draw': 4.10, 'away': 4.60}
+        cases = (
+            ('espn:7001', balanced, (1, 1), True, False),
+            ('espn:7002', balanced, (2, 2), True, False),
+            ('espn:7003', balanced, (2, 1), True, False),
+            ('espn:7004', unbalanced, (2, 0), False, False),
+            ('espn:7005', balanced, (1, 1), True, True),
+        )
+        results = {}
+        for match_id, h2h, score, expected_override, legacy_six_arm in cases:
+            fixture = _fixture(match_id, h2h=h2h)
+            payload = _prediction(fixture)
+            draw_arm = _arm(payload, DRAW_AWARE_ARM)
+            self.assertIs(draw_arm['draw_override_applied'], expected_override)
+            self.assertEqual(draw_arm['wdl'], 'draw' if expected_override else 'home')
+            if legacy_six_arm:
+                payload['candidate_arms']['arms'].pop(DRAW_AWARE_ARM)
+            self.freeze(fixture, payload)
+            results[match_id] = _ft(match_id, *score)
+
+        report = freeze_archive_review.evaluate_freezes(self.root, results)
+        full_arms = report['market_diagnostics']['candidate_arms']['cohorts']['full_batch']['arms']
+        arm = full_arms[DRAW_AWARE_ARM]
+        self.assertEqual((arm['available_count'], arm['settled_count'], arm['missing_count']), (4, 4, 1))
+        wdl = arm['metrics']['wdl']
+        self.assertEqual(
+            (wdl['paired_count'], wdl['baseline_hits'], wdl['candidate_hits'],
+             wdl['gained_count'], wdl['lost_count'], wdl['net_gain']),
+            (4, 2, 3, 2, 1, 1),
+        )
+        self.assertAlmostEqual(wdl['cohort_coverage'], 0.8)
+        self.assertAlmostEqual(wdl['batch_coverage'], 0.8)
+        self.assertEqual(wdl['baseline_wilson_95'], [0.150039, 0.849961])
+        self.assertEqual(wdl['candidate_wilson_95'], [0.300642, 0.954413])
+        for unchanged in ('top1', 'top3', 'asian_total'):
+            stats = arm['metrics'][unchanged]
+            self.assertEqual((stats['gained_count'], stats['lost_count'], stats['net_gain']), (0, 0, 0), unchanged)
+        markdown = freeze_archive_review.render_markdown(report)
+        self.assertIn(f'| 全批 | `{DRAW_AWARE_ARM}` | 胜平负 | 4/5（80.0%） / 4/5（80.0%） |', markdown)
+        self.assertIn('| 2 / 1 / +1 |', markdown)
 
 
 if __name__ == '__main__':
