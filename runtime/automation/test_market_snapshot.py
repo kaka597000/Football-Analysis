@@ -314,7 +314,8 @@ class MarketSnapshotTests(unittest.TestCase):
                          'd1ed04b608f8942cd4f1f08900a3274806f57f527b43f0e5acb15a38637870ef')
         self.assertEqual({r['cohort'] for r in ADDITIONAL_ALIAS_REVIEWS}, {
             'bra.1', 'eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'ned.1', 'nor.1',
-            'jpn.1', 'usa.1', 'aus.1', 'ger.dfb_pokal', 'ita.coppa_italia', 'uefa.champions',
+            'jpn.1', 'usa.1', 'aus.1', 'ger.dfb_pokal', 'ita.coppa_italia',
+            'uefa.champions', 'uefa.europa', 'uefa.europa.conf',
         })
 
     def test_brazil_calendar_season_is_regular_but_cup_and_wrong_year_are_not(self):
