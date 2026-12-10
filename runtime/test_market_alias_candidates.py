@@ -405,6 +405,42 @@ class ClubCrossCompetitionAliasTests(unittest.TestCase):
                                                team['provider_name'], reviewed.isoformat(), 'uefa.champions'), team)
         self.assertEqual(seen_pairs, expected_pairs)
 
+    def test_uel_uecl_20261210_aliases_are_verified_and_forward_only(self):
+        reviews = json.loads((ROOT / 'configs/market-team-alias-reviews.json').read_text(encoding='utf-8'))
+        euro = [r for r in reviews if r['version'].startswith('club-identities-20261210-uefa.europa')]
+        self.assertEqual(len(euro), 27)
+        expected_sport_keys = {
+            'uefa.europa': 'soccer_uefa_europa_league',
+            'uefa.europa.conf': 'soccer_uefa_europa_conference_league',
+        }
+        seen_by_cohort = {'uefa.europa': set(), 'uefa.europa.conf': set()}
+        for rev in euro:
+            cohort = rev['cohort']
+            sk = expected_sport_keys[cohort]
+            self.assertEqual((rev['provider'], rev['sport_key'], rev['phase']), ('the-odds-api', sk, 'league_phase'))
+            self.assertEqual(rev['evidence']['data_commit'], '2c8c8f63681bd6ed4c76731a550d4daa8d00ca73')
+            for field in ('raw_odds_sha256', 'identity_sha256'):
+                self.assertRegex(rev['evidence'][field], r'^[0-9a-f]{64}$')
+            reviewed = contract.aware(rev['reviewed_at'])
+            before = reviewed - timedelta(microseconds=1)
+            for team in rev['teams']:
+                seen_by_cohort[cohort].add((team['espn_id'], team['espn_name'], team['provider_name']))
+                self.assertNotIn(team['espn_id'], {'349', '152', '139'})
+                self.assertIsNone(team_identity({'id': team['espn_id'], 'displayName': team['espn_name']},
+                                                team['provider_name'], before.isoformat(), cohort))
+                self.assertFalse(contract.team_identity_matches(
+                    {'id': team['espn_id'], 'name': team['espn_name']}, team['provider_name'],
+                    competition=cohort, provider='the-odds-api', cutoff=before,
+                ))
+                self.assertEqual(team_identity({'id': team['espn_id'], 'displayName': team['espn_name']},
+                                               team['provider_name'], reviewed.isoformat(), cohort), team)
+                self.assertTrue(contract.team_identity_matches(
+                    {'id': team['espn_id'], 'name': team['espn_name']}, team['provider_name'],
+                    competition=cohort, provider='the-odds-api', cutoff=reviewed,
+                ))
+        self.assertEqual(len(seen_by_cohort['uefa.europa']), 12)
+        self.assertEqual(len(seen_by_cohort['uefa.europa.conf']), 18)
+
     def test_cross_competition_club_reuse_respects_effective_gate_and_preserves_source_audit(self):
         effective = contract.aware(contract.CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT)
         before = effective - timedelta(microseconds=1)

@@ -1847,5 +1847,851 @@
       "opponent_provider_name": "Liverpool",
       "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
     }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915500",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "20024",
+        "espn_name": "Ararat-Armenia",
+        "provider_name": "FC Ararat-Armenia"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915500",
+      "provider_event_id": "edbdd61fe8779811320eb3fccbaa7c04",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/4c3d45e8fd8bfdbae71f29baa24b3ddc01004058dd50cccf076f9b5a7825c36e/000001.json",
+      "home_espn_id": "20024",
+      "away_espn_id": "147",
+      "opponent_name": "NEC Nijmegen",
+      "opponent_provider_name": "NEC Nijmegen",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915499",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "13083",
+        "espn_name": "Hapoel Be'er",
+        "provider_name": "Hapoel Be'er Sheva"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915499",
+      "provider_event_id": "0a39ca511dc2a00eddcfdbdef9235655",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/a40b2daecc290de7e43e2c2571dd8fb53255c51889344e5b1a7e949d31056c2a/000001.json",
+      "home_espn_id": "13083",
+      "away_espn_id": "111",
+      "opponent_name": "Juventus",
+      "opponent_provider_name": "Juventus",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915496",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "11505",
+        "espn_name": "Jagiellonia Bialystok",
+        "provider_name": "Jagiellonia Białystok"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915496",
+      "provider_event_id": "7a3ee787c3b9e721e3198a75f1c73f6c",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/c4290e011b62b846973bc0bb9c4d043a82defb90b37de889adf8650c4c15f0d8/000001.json",
+      "home_espn_id": "11505",
+      "away_espn_id": "384",
+      "opponent_name": "Crystal Palace",
+      "opponent_provider_name": "Crystal Palace",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915487",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "435",
+        "espn_name": "Olympiacos",
+        "provider_name": "Olympiakos Piraeus"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915487",
+      "provider_event_id": "d53edd76832cb10e01dc73412241d3f4",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/367c2b91f132debbca43e98ed1b5312f9b1178907cb2359e996b62240a5ca48e/000001.json",
+      "home_espn_id": "3362",
+      "away_espn_id": "435",
+      "opponent_name": "NK Celje",
+      "opponent_provider_name": "NK Celje",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915498",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "617",
+        "espn_name": "Omonia Nicosia",
+        "provider_name": "Omonoia FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915498",
+      "provider_event_id": "b6223a8630a2bb549b8b0b92db3a673d",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/a0e8caf6f99a52e6516de575220b26a8f2e985fb6ce3f3658f0691a9bee041de/000001.json",
+      "home_espn_id": "617",
+      "away_espn_id": "256",
+      "opponent_name": "Celtic",
+      "opponent_provider_name": "Celtic",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915488",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "11706",
+        "espn_name": "Viktoria Plzen",
+        "provider_name": "Viktoria Plzeň"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915488",
+      "provider_event_id": "d62405187df08a62c8248b1e99618f92",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/f5617f778c2d4228ab9b55d0d6f138b24d9117873a1ac94512c58233c69c9b60/000001.json",
+      "home_espn_id": "349",
+      "away_espn_id": "11706",
+      "opponent_name": "AFC Bournemouth",
+      "opponent_provider_name": "Bournemouth",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915492",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "1895",
+        "espn_name": "Besiktas",
+        "provider_name": "Besiktas JK"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915492",
+      "provider_event_id": "125a811d4892638eccd0ef01051664c9",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/9c8ae7d633f19dcb15c0bcb044808c512564f16c2921650a752afb49a1190675/000001.json",
+      "home_espn_id": "131",
+      "away_espn_id": "1895",
+      "opponent_name": "Bayer Leverkusen",
+      "opponent_provider_name": "Bayer Leverkusen",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915486",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "2990",
+        "espn_name": "Lech Poznan",
+        "provider_name": "Lech Poznań"
+      },
+      {
+        "espn_id": "622",
+        "espn_name": "Ferencvaros",
+        "provider_name": "Ferencváros TC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915486",
+      "provider_event_id": "6c9201a6b009c1ef18018ccbaf9c8e58",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/485336b5ebfff6893eaeae227e93b4c25aaa5bdba1b41ce627719db99e6c9349/000001.json",
+      "home_espn_id": "2990",
+      "away_espn_id": "622",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915510",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "490",
+        "espn_name": "Levski Sofia",
+        "provider_name": "PFC Levski Sofia"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915510",
+      "provider_event_id": "6e75fd0183488ce2a880e4f6d750f38a",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/4d18af11e189a36cade4a29980adb0c2033322457b94c879b1df679c6c426812/000001.json",
+      "home_espn_id": "490",
+      "away_espn_id": "987",
+      "opponent_name": "Lillestrom",
+      "opponent_provider_name": "Lillestrom",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915485",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "5807",
+        "espn_name": "Union St.-Gilloise",
+        "provider_name": "Union Saint-Gilloise"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915485",
+      "provider_event_id": "41c7087b2fc732932a7f4fb1fbe9c949",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/0591c47ebe366059b6061fc3a1159e57922dfbb04664d8eba88b1bd7091baa57/000001.json",
+      "home_espn_id": "167",
+      "away_espn_id": "5807",
+      "opponent_name": "Lyon",
+      "opponent_provider_name": "Lyon",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa-401915489",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_league",
+    "cohort": "uefa.europa",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "2790",
+        "espn_name": "RB Salzburg",
+        "provider_name": "Salzburg"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915489",
+      "provider_event_id": "ab3c975c1f43f7ba6b479dc06b2d2394",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "df0f8a3765b8b1895948bb65d8b07c0863444f78c9211431c44923df9a128648",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "f737e6bf42740e7b56d99aea2663024af8b4a7ae0ebb8e1f6c35d413bb5cff5e",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/6efc82a277c6d5e1443d3cff8c2deaa5d9785b43f8d08d50758914b9a3c32c53/000001.json",
+      "home_espn_id": "2790",
+      "away_espn_id": "433",
+      "opponent_name": "Sparta Prague",
+      "opponent_provider_name": "Sparta Prague",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915737",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "2528",
+        "espn_name": "Kairat Almaty",
+        "provider_name": "FC Kairat"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915737",
+      "provider_event_id": "3c293caf5f59afaaa0c7c75137297798",
+      "kickoff_at": "2026-12-10T23:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/e66340aa6aaada747aacc24fde69828409edb5c8e6e7f7c67030fcb650c07656/000001.json",
+      "home_espn_id": "2528",
+      "away_espn_id": "8089",
+      "opponent_name": "Universitatea Craiova",
+      "opponent_provider_name": "Universitatea Craiova",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915800",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "909",
+        "espn_name": "F.C. København",
+        "provider_name": "FC Copenhagen"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915800",
+      "provider_event_id": "4458dae1c0484d55d68e30a7c4a3ab2e",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/f7123547566831f89c5b45a0f7ad46d57f081d7ac7b7b35233b9ff9ee7a26d9d/000001.json",
+      "home_espn_id": "909",
+      "away_espn_id": "7672",
+      "opponent_name": "FC Lugano",
+      "opponent_provider_name": "FC Lugano",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915736",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "20703",
+        "espn_name": "Inter D'Escaldes",
+        "provider_name": "Inter Club d'Escaldes"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915736",
+      "provider_event_id": "e318db33dadbd04eb494dc55eb3b9765",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/8867250a6d610bb45ea099b7115092b45590cfccbd62bcdde6165340bf0da24b/000001.json",
+      "home_espn_id": "2922",
+      "away_espn_id": "20703",
+      "opponent_name": "Getafe",
+      "opponent_provider_name": "Getafe",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915799",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "20025",
+        "espn_name": "Iberia 1999",
+        "provider_name": "FC Iberia 1999"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915799",
+      "provider_event_id": "9ed3808ef7c272c73b32dd262d26ce22",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/4ca70ef6b19319dcc34e0828c9dbf493c8d0c27c6600b83233f58cd264a4d54e/000001.json",
+      "home_espn_id": "20025",
+      "away_espn_id": "2290",
+      "opponent_name": "Red Star Belgrade",
+      "opponent_provider_name": "Red Star Belgrade",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915735",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "10834",
+        "espn_name": "CSKA Sofia",
+        "provider_name": "PFC CSKA Sofia"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915735",
+      "provider_event_id": "5b40390c4ab04aac6ef0c8d56c7ea3e8",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/48c45d9a1b229badf34325dcf6904c84329afe1dca830eab5333720ed9f433c3/000001.json",
+      "home_espn_id": "8169",
+      "away_espn_id": "10834",
+      "opponent_name": "KuPS Kuopio",
+      "opponent_provider_name": "KuPS Kuopio",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915798",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "17856",
+        "espn_name": "Lincoln Red Imps",
+        "provider_name": "Lincoln Red Imps FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915798",
+      "provider_event_id": "d7f2662c36686eba478012abd04ebb5d",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/c56e4b26ee32da9e29043a0275feebaff8e89dd15999876142ace90af1d875ca/000001.json",
+      "home_espn_id": "17856",
+      "away_espn_id": "572",
+      "opponent_name": "FC Midtjylland",
+      "opponent_provider_name": "FC Midtjylland",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915733",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "443",
+        "espn_name": "Panathinaikos",
+        "provider_name": "Panathinaikos FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915733",
+      "provider_event_id": "ff290d105ac20027e8c132d11dda88b3",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/04dbe26a7523f73ee93262235df68f0cd26bb475a2e7db27a12c77585d544dc9/000001.json",
+      "home_espn_id": "126",
+      "away_espn_id": "443",
+      "opponent_name": "SC Freiburg",
+      "opponent_provider_name": "SC Freiburg",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915797",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "2994",
+        "espn_name": "Braga",
+        "provider_name": "SC Braga"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915797",
+      "provider_event_id": "b7d81ec1a9b52d428c59941a59e294de",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/b1cd551526084c30a064ccf0a531570203248da624b177deb570b14a1ff75e5a/000001.json",
+      "home_espn_id": "620",
+      "away_espn_id": "2994",
+      "opponent_name": "SK Brann",
+      "opponent_provider_name": "SK Brann",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915796",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "7922",
+        "espn_name": "Jablonec",
+        "provider_name": "FK Jablonec"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915796",
+      "provider_event_id": "161d35ff6d6df7a6b38137769b10291a",
+      "kickoff_at": "2026-12-11T01:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/0821ca4e053d05d4cddd32efc2fb6c384c19ecc679660e9a121f6deb299371de/000001.json",
+      "home_espn_id": "997",
+      "away_espn_id": "7922",
+      "opponent_name": "Trabzonspor",
+      "opponent_provider_name": "Trabzonspor",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915795",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "7853",
+        "espn_name": "AGF",
+        "provider_name": "AGF Aarhus"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915795",
+      "provider_event_id": "53c0f3973337086defe6726f48f1cd98",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/e3c99b0410b00d91a44035c09dc1349743094b84fb27f2d03848cf7297e147ac/000001.json",
+      "home_espn_id": "7853",
+      "away_espn_id": "152",
+      "opponent_name": "FC Twente",
+      "opponent_provider_name": "FC Twente Enschede",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915629",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "21943",
+        "espn_name": "Egnatia",
+        "provider_name": "KF Egnatia"
+      },
+      {
+        "espn_id": "20028",
+        "espn_name": "Kauno Zalgiris",
+        "provider_name": "FK Kauno Žalgiris"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915629",
+      "provider_event_id": "c636bad74fdae8e9249d04dff17986f7",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/41a81dd6ccabfe41757f8812023b9d685b09898c88283ddb18a410ec0fc38bbb/000001.json",
+      "home_espn_id": "21943",
+      "away_espn_id": "20028",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915794",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "3611",
+        "espn_name": "KAA Gent",
+        "provider_name": "Gent"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915794",
+      "provider_event_id": "e0d66b08ece6e41c8f1ee2690db3947f",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/3a4cacc20c8f62ca7fd6de01c41d095bd189093a520d80ecf0cfb234a7422a5f/000001.json",
+      "home_espn_id": "3024",
+      "away_espn_id": "3611",
+      "opponent_name": "FC Thun",
+      "opponent_provider_name": "FC Thun",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915792",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "3101",
+        "espn_name": "FC Nordsjælland",
+        "provider_name": "FC Nordsjaelland"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915792",
+      "provider_event_id": "916533f9980236a56456f6d2c6fe7b83",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/029de98f14db19f063bc2117babcc1967a4308f2d365287754e3fe464f064bfa/000001.json",
+      "home_espn_id": "489",
+      "away_espn_id": "3101",
+      "opponent_name": "Hajduk Split",
+      "opponent_provider_name": "Hajduk Split",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915793",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "262",
+        "espn_name": "Heart of Midlothian",
+        "provider_name": "Hearts"
+      },
+      {
+        "espn_id": "20710",
+        "espn_name": "Borac Banja Luka",
+        "provider_name": "FK Borac Banja Luka"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915793",
+      "provider_event_id": "01a9f8664d7b121d0754ff42b160d224",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/a82c8dd5b35f936324144ffa0d9094ae4e906a7c57a3b95611f49cc244c9808c/000001.json",
+      "home_espn_id": "262",
+      "away_espn_id": "20710",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915628",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "22281",
+        "espn_name": "Pafos",
+        "provider_name": "Pafos FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915628",
+      "provider_event_id": "487f146cdc481d4c4c0c0673d4d419a1",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/8d44bd88d1a22f94815969c7100463faec05b2f6a4a2a18a008c32997584e519/000001.json",
+      "home_espn_id": "20301",
+      "away_espn_id": "22281",
+      "opponent_name": "Mjällby AIF",
+      "opponent_provider_name": "Mjällby AIF",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261210-uefa.europa.conf-401915630",
+    "reviewed_at": "2026-12-10T14:28:02+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_uefa_europa_conference_league",
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "936",
+        "espn_name": "Sint-Truidense",
+        "provider_name": "Sint Truiden"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915630",
+      "provider_event_id": "a2614561a38a29c8859dcae8f942833f",
+      "kickoff_at": "2026-12-11T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261210&limit=1000",
+      "identity_sha256": "b21885a869f4def7e9f0501d5dba5d95364724e09d792987aaea56a4f97fef63",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_uefa_europa_conference_league/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "fa9e53940ade69f97e5cbde47842769ba86b7690ae6234fa47b5e75574646b61",
+      "data_commit": "2c8c8f63681bd6ed4c76731a550d4daa8d00ca73",
+      "freeze_path": "forecasts/issued-analyses/2f41ff54bc78083497fd22bd2b77bdf271d93acf8ad53bc0faab59e1fa17e1bd/000001.json",
+      "home_espn_id": "936",
+      "away_espn_id": "139",
+      "opponent_name": "Ajax Amsterdam",
+      "opponent_provider_name": "Ajax",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
   }
 ]
