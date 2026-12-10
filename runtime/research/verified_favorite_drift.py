@@ -2,6 +2,7 @@
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 try:
     from runtime.quote_contract import (
@@ -139,8 +140,84 @@ def _verify_clock_donor_bytes(donor, sha):
                     _retained_quote_response({field: response[field]}, sha)
 
 
-def _timed_quote_proof(row, retained, capture, cutoff):
+def _entry_bytes(entry):
+    if not isinstance(entry, dict):
+        return None
+    payload = entry.get('payload')
+    file_path = entry.get('file')
+    payload_bytes = None
+    if 'payload' in entry:
+        if not isinstance(payload, str):
+            return None
+        payload_bytes = payload.encode('utf-8')
+    file_bytes = None
+    if 'file' in entry:
+        if not isinstance(file_path, str):
+            return None
+        try:
+            file_bytes = Path(file_path).read_bytes()
+        except OSError:
+            return None
+    if payload_bytes is not None and file_bytes is not None and payload_bytes != file_bytes:
+        return None
+    return payload_bytes if payload_bytes is not None else file_bytes
+
+
+def _merge_retained_evidence(fixture, *, include_history=False):
+    quote_retained = fixture.get('quote_source_evidence')
+    quote_retained = quote_retained if isinstance(quote_retained, dict) else {}
+    if not include_history:
+        return quote_retained, frozenset()
+    source = fixture.get('source_evidence')
+    history_retained = source.get('alert_history_evidence') if isinstance(source, dict) else None
+    if not isinstance(history_retained, dict) or not history_retained:
+        return quote_retained, frozenset()
+
+    merged = dict(quote_retained)
+    conflicted = set()
+    for sha, hist_entry in history_retained.items():
+        if sha not in quote_retained:
+            merged[sha] = hist_entry
+            continue
+        quote_entry = quote_retained[sha]
+        if (not isinstance(quote_entry, dict) or not isinstance(hist_entry, dict)
+                or quote_entry.get('sha256', sha) != sha or hist_entry.get('sha256', sha) != sha):
+            conflicted.add(sha)
+            merged.pop(sha, None)
+            continue
+        q_url, h_url = quote_entry.get('url'), hist_entry.get('url')
+        if (('url' in quote_entry and not isinstance(q_url, str))
+                or ('url' in hist_entry and not isinstance(h_url, str))
+                or ('url' in quote_entry and 'url' in hist_entry and q_url != h_url)):
+            conflicted.add(sha)
+            merged.pop(sha, None)
+            continue
+        q_bytes, h_bytes = _entry_bytes(quote_entry), _entry_bytes(hist_entry)
+        if q_bytes is None or h_bytes is None or q_bytes != h_bytes:
+            conflicted.add(sha)
+            merged.pop(sha, None)
+            continue
+        try:
+            if _has_capture_clock(hist_entry):
+                check_url = h_url if 'url' in hist_entry else q_url
+                if isinstance(check_url, str):
+                    _cached_capture_time(hist_entry, sha, check_url)
+                _verify_clock_donor_bytes(hist_entry, sha)
+        except (TypeError, ValueError):
+            conflicted.add(sha)
+            merged.pop(sha, None)
+            continue
+        if _has_capture_clock(quote_entry):
+            merged[sha] = dict(quote_entry, url=h_url) if ('url' not in quote_entry and 'url' in hist_entry) else quote_entry
+        else:
+            merged[sha] = dict(hist_entry, url=q_url) if ('url' not in hist_entry and 'url' in quote_entry) else hist_entry
+    return merged, frozenset(conflicted)
+
+
+def _timed_quote_proof(row, retained, capture, cutoff, *, conflicted=frozenset()):
     sha, url = capture.source_sha256, row['source_url']
+    if sha in conflicted:
+        raise ValueError('conflicting retained quote response')
     attached = [row[key] for key in ('source_evidence', 'evidence') if row.get(key) is not None]
     cached = retained.get(sha)
     proof = attached[0] if attached else cached
@@ -148,6 +225,8 @@ def _timed_quote_proof(row, retained, capture, cutoff):
         raise ValueError('missing retained quote response')
     retained_capture_time(row, cutoff=cutoff, expected=capture.query_time)
     receipt = row.get('capture_receipt')
+    if receipt is not None:
+        _bound_clock(receipt, sha, url, cutoff, expected=capture.query_time)
     for original in attached:
         if not isinstance(original, dict) or original.get('sha256', sha) != sha or original.get('url', url) != url:
             raise ValueError('inline evidence disagrees with the quote source')
@@ -176,7 +255,7 @@ def _timed_quote_proof(row, retained, capture, cutoff):
                          if key in receipt}}
 
 
-def _timed_identity_context(fixture, row, retained, cutoff):
+def _timed_identity_context(fixture, row, retained, cutoff, *, conflicted=frozenset()):
     # The byte cache may contain the same scoreboard or provider response from multiple
     # captures. A bound per-capture receipt identifies the clock for this particular row.
     scoped = dict(fixture)
@@ -200,11 +279,15 @@ def _timed_identity_context(fixture, row, retained, cutoff):
         if receipt_key is not None and receipt_key in row:
             receipt = row[receipt_key]
             sha = receipt['sha256']
+            if sha in conflicted:
+                raise ValueError('conflicting retained auxiliary response')
             raw = row[key] if key in row else retained[sha]
+            if not isinstance(raw, dict):
+                raise ValueError('missing retained auxiliary response')
             url = raw['url'] if key in row else receipt['url']
             stamp = _bound_clock(receipt, sha, url, cutoff)
             _verify_clock_donor_bytes(receipt, sha)
-            if raw.get('sha256', sha) != sha:
+            if raw.get('sha256', sha) != sha or raw.get('url', url) != url:
                 raise ValueError('auxiliary capture receipt checksum differs from retained source')
             if key in row:
                 retained_capture_time(raw, cutoff=cutoff, expected=stamp)
@@ -224,7 +307,7 @@ def _timed_identity_context(fixture, row, retained, cutoff):
     return scoped, item
 
 
-def _verified_availability(fixture, row, capture, cutoff):
+def _verified_availability(fixture, row, capture, cutoff, *, include_history_evidence=False):
     try:
         # Retained channel history may carry the original snapshot's availability clock.
         available_at = capture.query_time
@@ -244,10 +327,9 @@ def _verified_availability(fixture, row, capture, cutoff):
                     or origin_cutoff - capture.quoted_at > timedelta(seconds=age)):
                 return None
         fixture = dict(fixture, cutoff_at=origin_cutoff.isoformat())
-        retained = fixture.get('quote_source_evidence')
-        retained = retained if isinstance(retained, dict) else {}
-        proof = _timed_quote_proof(row, retained, capture, origin_cutoff)
-        context, item = _timed_identity_context(fixture, row, retained, origin_cutoff)
+        retained, conflicted = _merge_retained_evidence(fixture, include_history=include_history_evidence)
+        proof = _timed_quote_proof(row, retained, capture, origin_cutoff, conflicted=conflicted)
+        context, item = _timed_identity_context(fixture, row, retained, origin_cutoff, conflicted=conflicted)
         item['source_evidence'] = proof
         if (quote_time_authenticity(context, item, require_quote_evidence=True)['authentic']
                 and _source_quote_is_unambiguous(row, capture, proof)):
@@ -353,7 +435,8 @@ def evaluate(prediction, fixture, favorite_side):
         comparable = {last}
         for row, capture, _ in series[bookmaker, host, event]:
             if (capture not in comparable and capture.query_time <= last.query_time
-                    and _verified_availability(quote_context, row, capture, last.query_time) is not None):
+                    and _verified_availability(quote_context, row, capture, last.query_time,
+                                               include_history_evidence=id(row) not in live_ids) is not None):
                 comparable.add(capture)
         if not _history_is_consistent(comparable):
             continue

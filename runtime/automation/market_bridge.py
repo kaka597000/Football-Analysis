@@ -195,10 +195,31 @@ def _capture_receipt(metadata, cutoff, *, expected=None, records=None):
     return receipt
 
 
-def _inline_capture(root, metadata, receipt):
-    payload = _source_bytes(root, metadata).decode('utf-8')
-    safe_content(json.loads(payload), allow_business_key=True)
+def _inline_capture(root, metadata, receipt, *, payload_cache=None):
+    key = (root.resolve(), metadata['file'], metadata['sha256'], metadata['url'])
+    if payload_cache is not None and key in payload_cache:
+        payload = payload_cache[key]
+    else:
+        payload = _source_bytes(root, metadata).decode('utf-8')
+        safe_content(json.loads(payload), allow_business_key=True)
+        if payload_cache is not None:
+            payload_cache[key] = payload
     return dict(receipt, payload=payload)
+
+
+def _history_evidence_compatible(pool, additions):
+    for sha, entry in additions.items():
+        if sha not in pool:
+            continue
+        existing = pool[sha]
+        if (not isinstance(existing, dict)
+                or existing.get('sha256', sha) != sha
+                or existing.get('url') != entry['url']
+                or not isinstance(existing.get('payload'), str)
+                or existing['payload'] != entry['payload']
+                or hashlib.sha256(existing['payload'].encode('utf-8')).hexdigest() != sha):
+            return False
+    return True
 
 
 def _alert_origin(channel, saved, cutoff):
@@ -311,6 +332,9 @@ def _retain_alert_history(result, archives, cutoff):
     history = context.get('alert_history_1x2', [])
     if not isinstance(history, list):
         return
+    existing_evidence = context.get('alert_history_evidence', {})
+    if not isinstance(existing_evidence, dict):
+        return
     anchors = defaultdict(list)
     seen = set()
     oldest_live_quote = cutoff - timedelta(seconds=MAXIMUM_QUOTE_AGE_SECONDS)
@@ -331,6 +355,8 @@ def _retain_alert_history(result, archives, cutoff):
         return
 
     retained = []
+    staged_evidence = dict(existing_evidence)
+    payload_cache = {}
     oldest_history_quote = cutoff - ALERT_HISTORY_LOOKBACK
     for root, source_metadata, origin_provenance, saved, rows in archives:
         origin = saved['target']
@@ -360,12 +386,36 @@ def _retain_alert_history(result, archives, cutoff):
                 ):
                     continue
                 receipts = _alert_capture_receipts(row, origin_cutoff, source_metadata)
-                snap['source_evidence'] = _inline_capture(root, row['evidence'], receipts['capture_receipt'])
+                quote_inline = _inline_capture(root, row['evidence'], receipts['capture_receipt'],
+                                               payload_cache=payload_cache)
+                probe = dict(snap, source_evidence=quote_inline)
+                additions = {
+                    receipts['capture_receipt']['sha256']: {
+                        'sha256': receipts['capture_receipt']['sha256'],
+                        'url': receipts['capture_receipt']['url'],
+                        'payload': quote_inline['payload'],
+                    },
+                }
                 for aux_key, receipt_key, _ in _AUX_RECEIPTS:
                     if aux_key in row:
-                        snap[aux_key] = _inline_capture(root, row[aux_key], receipts[receipt_key])
-                if not quote_time_authenticity(origin_fixture, snap)['authentic']:
+                        aux_inline = _inline_capture(root, row[aux_key], receipts[receipt_key],
+                                                     payload_cache=payload_cache)
+                        probe[aux_key] = aux_inline
+                        aux_sha = receipts[receipt_key]['sha256']
+                        aux_entry = {
+                            'sha256': aux_sha,
+                            'url': receipts[receipt_key]['url'],
+                            'payload': aux_inline['payload'],
+                        }
+                        if aux_sha in additions and additions[aux_sha] != aux_entry:
+                            raise ValueError('conflicting alert history evidence within capture')
+                        additions[aux_sha] = aux_entry
+                if not quote_time_authenticity(origin_fixture, probe)['authentic']:
                     continue
+                if not _history_evidence_compatible(staged_evidence, additions):
+                    continue
+                for sha, entry in additions.items():
+                    staged_evidence.setdefault(sha, entry)
                 snap.update(origin_provenance, **receipts)
                 retained.append(snap)
                 seen.add(key)
@@ -373,6 +423,7 @@ def _retain_alert_history(result, archives, cutoff):
                 continue
     if retained:
         context['alert_history_1x2'] = history + [row for row in retained if row not in history]
+        context['alert_history_evidence'] = staged_evidence
         result['source_evidence'] = context
 
 
