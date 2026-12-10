@@ -18,12 +18,12 @@ on:
         type: string
         default: '22'
   schedule:
-    # 08:30 BJT daily -> covers next-day 01:45 / 04:00 BJT UCL & European evening fixtures
-    - cron: '30 0 * * *'
-    # 00:00 BJT Sat/Sun (16:00 UTC Fri/Sat) -> covers weekend 16:00-22:00 BJT Big-5 early fixtures
-    - cron: '0 16 * * 5,6'
-    # 04:30 BJT Sat/Sun (20:30 UTC Fri/Sat) -> covers weekend 20:30-02:30 BJT mid-evening fixtures
-    - cron: '30 20 * * 5,6'
+    # 08:17 BJT daily (00:17 UTC, off-peak) -> covers next-day 00:17-06:17 BJT UCL & European evening fixtures
+    - cron: '17 0 * * *'
+    # 00:13 BJT Sat/Sun (16:13 UTC Fri/Sat, off-peak) -> covers weekend 16:13-22:13 BJT Big-5 early fixtures
+    - cron: '13 16 * * 5,6'
+    # 04:43 BJT Sat/Sun (20:43 UTC Fri/Sat, off-peak) -> covers weekend 20:43-02:43 BJT mid-evening fixtures
+    - cron: '43 20 * * 5,6'
 permissions:
   contents: read
 concurrency:
