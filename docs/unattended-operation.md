@@ -22,10 +22,10 @@
 
 1. **赛前 18–20 小时初盘自动留底（不冻结预测）**：
    - 由主仓 `.github/workflows/early-market-snapshot.yml` 定时执行 `python -m runtime.automation.collect_early_market --market-runs-dir ../data-repo/market/runs --min-hours 16 --max-hours 22`，覆盖五大联赛、欧战三大俱乐部赛事（`uefa.champions`、`uefa.europa`、`uefa.europa.conf`）及 `market_snapshot.SCOPES` 其余活跃赛事。
-   - **三档调度**（需设置仓库变量 `vars.WCPP_EARLY_MARKET_ENABLED == 'true'` 启用定时，支持随时 `workflow_dispatch` 手动验证，无缝覆盖周末 `16:00–次日 06:30 BJT` 全部黄金档）：
-     - `30 0 * * *`（每日 `08:30 BJT`）：覆盖次日凌晨 `01:45 / 04:00 BJT` 欧冠与欧洲晚场初盘；
-     - `0 16 * * 5,6`（周五/周六 `16:00 UTC`，即周六/周日 `00:00 BJT`）：覆盖周末 `16:00–22:00 BJT` 五大联赛早场初盘；
-     - `30 20 * * 5,6`（周五/周六 `20:30 UTC`，即周六/周日 `04:30 BJT`）：覆盖周末 `20:30–次日 02:30 BJT` 中晚场初盘（补齐 `22:00–00:30 BJT` 档期）。
+   - **三档调度**（需设置仓库变量 `vars.WCPP_EARLY_MARKET_ENABLED == 'true'` 启用定时，错开 GitHub Actions 整点/半点高峰拥堵槽，支持随时 `workflow_dispatch` 手动验证，无缝覆盖周末 `16:13–次日 06:17 BJT` 全部黄金档）：
+     - `17 0 * * *`（每日 `00:17 UTC`，即每日 `08:17 BJT`）：覆盖次日凌晨 `00:17–06:17 BJT`（含 `01:45 / 04:00 BJT`）欧冠与欧洲晚场初盘；
+     - `13 16 * * 5,6`（周五/周六 `16:13 UTC`，即周六/周日 `00:13 BJT`）：覆盖周末 `16:13–22:13 BJT` 五大联赛早场初盘；
+     - `43 20 * * 5,6`（周五/周六 `20:43 UTC`，即周六/周日 `04:43 BJT`）：覆盖周末 `20:43–次日 02:43 BJT` 中晚场初盘（补齐 `22:00–00:30 BJT` 档期）。
    - **零额度浪费与幂等去重**：先仅拉取免费 ESPN scoreboard 筛查落入 `[now + 16h, now + 22h]` 窗口的合规未开赛场次；无命中赛事直接跳过（0 Odds API 消耗）；若数据仓 `market/runs/` 已存在同赛事+同 UTC 日期且 `status == "VALIDATED"` 的 `-early` 目录亦自动跳过。仅对新目录执行 `git add market/runs/` 并复用 `wcpp-private-research-state` 并发组推送至数据仓 `main`。
 2. **赛前 12 小时内分析与冻结（人工/代理触发）**：
    - 先执行 `git pull --ff-only origin main` 同步代码仓 `Football-Analysis` 与数据仓 `kaka597000-Football-Analysis-Data`；

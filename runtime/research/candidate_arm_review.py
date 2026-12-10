@@ -6,7 +6,8 @@ import re
 from .alert_aware_top3 import valid_top3
 from .analysis_freeze import DEFAULT_TRACK, digest
 from .candidate_arms import (
-    ARM_IDS, BASELINE_ARM, VERSION, source_provenance, validate_candidate_baseline, validate_candidate_feature_matrix,
+    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, VERSION, _probabilities_match, draw_aware_wdl, source_provenance,
+    validate_candidate_baseline, validate_candidate_feature_matrix,
 )
 from .candidate_elo import validate_frozen_elo_evidence
 from .candidate_market_features import market_features
@@ -118,6 +119,8 @@ def _read_envelope(row, record, bound_total_matches):
             'quote': {key: quote[key] for key in ('source_sha256', 'bookmaker', 'quoted_at', 'source_url') if key in quote},
         },
         'baseline': baseline,
+        'wdl_probabilities': expected_baseline['wdl_probabilities'],
+        'total_settlements': expected_baseline['total_settlements'],
         'kernel_hash': kernel_hash if kernel_hash == payload.get('kernel_matrix_sha256') else None,
         'kernel_top3': kernel_top3 if kernel_top3 == payload.get('kernel_top3') else None,
     }, 'AVAILABLE', None
@@ -127,7 +130,7 @@ def _arm(status, reason=None, picks=None):
     return {'status': status, 'reason': reason, 'picks': picks, 'metrics': {}}
 
 
-def _bound_picks(name, picks, baseline, context):
+def _bound_picks(name, data, picks, baseline, context):
     matrix_hash = context['anchors']['matrix_hash']
     if name == BASELINE_ARM:
         return picks == baseline
@@ -138,11 +141,28 @@ def _bound_picks(name, picks, baseline, context):
             and baseline['top3'][1:] == [score for score in picks['top3'] if score != baseline['primary']][:2]
             and all(picks[key] == baseline[key] for key in ('wdl', 'total_direction'))
         )
-    return (
-        picks['matrix_sha256'] == matrix_hash
-        and picks['top3'] == top_three_scores(context['matrix'])
-        and all(picks[key] == baseline[key] for key in ('primary', 'wdl', 'total_direction'))
-    )
+    if name == 'D_top3_concentrated':
+        return (
+            picks['matrix_sha256'] == matrix_hash
+            and picks['top3'] == top_three_scores(context['matrix'])
+            and all(picks[key] == baseline[key] for key in ('primary', 'wdl', 'total_direction'))
+        )
+    if name == DRAW_AWARE_ARM:
+        expected_wdl, expected_applied = draw_aware_wdl(context['wdl_probabilities'], baseline['wdl'])
+        settlements = data.get('total_settlements')
+        expected_settlements = context['total_settlements']
+        return (
+            picks['matrix_sha256'] == matrix_hash
+            and picks['wdl'] == expected_wdl
+            and data.get('draw_override_applied') is expected_applied
+            and data.get('matrix_basis') == 'C1'
+            and _probabilities_match(data.get('wdl_probabilities'), context['wdl_probabilities'])
+            and isinstance(settlements, dict) and settlements.keys() == expected_settlements.keys()
+            and all(_probabilities_match(settlements[side], expected)
+                    for side, expected in expected_settlements.items())
+            and all(picks[key] == baseline[key] for key in ('primary', 'top3', 'total_direction'))
+        )
+    return False
 
 
 def _feature_binding_reason(name, data, context):
@@ -191,7 +211,7 @@ def _read_arm(name, context, baseline):
     elif name in _MARKET_FEATURES or name == 'C_Elo':
         if reason := _feature_binding_reason(name, data, context):
             return _arm('INVALID', reason)
-    elif not _bound_picks(name, picks, baseline, context):
+    elif not _bound_picks(name, data, picks, baseline, context):
         return _arm('INVALID', 'CANDIDATE_ARM_BINDING_MISMATCH')
     direction_hash = baseline['matrix_sha256'] if name == 'B_c2b_primary' else picks['matrix_sha256']
     if data.get('direction_matrix_sha256') != direction_hash:

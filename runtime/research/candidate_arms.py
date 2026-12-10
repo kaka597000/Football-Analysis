@@ -3,6 +3,8 @@
 A uses C1's primary and directions with the issued D1 score list. B takes
 Sharp's original C2b primary and Top3 with C1's directions. D retains A's
 primary and directions and maximizes the ordered Top3's C1 probability mass.
+E retains A's primary, Top3, total direction, and probabilities, overriding
+WDL to draw when |P_home - P_away| <= 0.12 and P_draw >= 0.26.
 
 All feature arms start from C1. The market tilts multiply each cell by
 exp(clipped share discrepancy * signed settled stake). The discrepancy is the
@@ -36,10 +38,13 @@ from .score_distribution_audit import parse_score
 
 VERSION = 'WCPP-CANDIDATE-ARMS-1'
 BASELINE_ARM = 'A_baseline'
-ARM_IDS = (BASELINE_ARM, 'B_c2b_primary', 'C_TT', 'C_AH', 'C_Elo', 'D_top3_concentrated')
+DRAW_AWARE_ARM = 'E_draw_aware_wdl'
+ARM_IDS = (BASELINE_ARM, 'B_c2b_primary', 'C_TT', 'C_AH', 'C_Elo', 'D_top3_concentrated', DRAW_AWARE_ARM)
 MARKET_LOG_WEIGHT_CAP = 0.25
 ELO_LOG_WEIGHT_CAP = 0.12
 ELO_SCALE = 400.0
+DRAW_AWARE_MAX_SIDE_GAP = 0.12
+DRAW_AWARE_MIN_PROB = 0.26
 PROBABILITY_TOLERANCE = 1e-12
 
 
@@ -236,6 +241,29 @@ def _kernel_arm(output, model, baseline):
     return arm
 
 
+def _draw_aware_arm(baseline):
+    wdl, applied = draw_aware_wdl(baseline['wdl_probabilities'], baseline['wdl'])
+    arm = deepcopy(baseline)
+    arm['wdl'] = wdl
+    arm['draw_override_applied'] = applied
+    return arm
+
+
+def draw_aware_wdl(wdl_probabilities, baseline_wdl):
+    """Return (wdl, draw_override_applied) for the balanced-match draw-aware rule."""
+    if not isinstance(wdl_probabilities, dict) or not all(
+        key in wdl_probabilities and _finite(wdl_probabilities[key]) for key in ('home', 'draw', 'away')
+    ):
+        raise ValueError('INVALID_WDL_PROBABILITIES')
+    side_gap = abs(float(wdl_probabilities['home']) - float(wdl_probabilities['away']))
+    draw_prob = float(wdl_probabilities['draw'])
+    applied = (
+        side_gap <= DRAW_AWARE_MAX_SIDE_GAP + PROBABILITY_TOLERANCE
+        and draw_prob + PROBABILITY_TOLERANCE >= DRAW_AWARE_MIN_PROB
+    )
+    return ('draw' if applied else baseline_wdl), applied
+
+
 def _fallback(baseline, reason, feature_evidence):
     arm = deepcopy(baseline)
     arm.update(status='FALLBACK', reason=reason, fallback_arm=BASELINE_ARM, evidence=feature_evidence)
@@ -396,5 +424,6 @@ def build_candidate_arms(output, fixture):
         'C_AH': _feature_arm('C_AH', baseline, matrix, coordinates, market.get('spreads'), envelope['cutoff_at']),
         'C_Elo': _feature_arm('C_Elo', baseline, matrix, coordinates, elo, envelope['cutoff_at']),
         'D_top3_concentrated': concentrated,
+        DRAW_AWARE_ARM: _draw_aware_arm(baseline),
     }
     return dict(envelope, status='AVAILABLE', reason=None, arms=arms)
