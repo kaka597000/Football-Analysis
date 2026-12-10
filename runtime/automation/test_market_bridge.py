@@ -69,7 +69,7 @@ class MarketBridgeTests(unittest.TestCase):
         }
 
     def certified_channel(self, root, fixture, quote_at, prices, *, event_id='fixture-1', bookmaker='pinnacle',
-                          clock_changes=None, capture_delay_seconds=5, total_line=2.5):
+                          bookmakers=None, extra_events=(), clock_changes=None, capture_delay_seconds=5, total_line=2.5):
         root.mkdir()
         captured_at = quote_at + timedelta(seconds=capture_delay_seconds)
         frozen_at = captured_at + timedelta(seconds=2)
@@ -85,19 +85,22 @@ class MarketBridgeTests(unittest.TestCase):
                 ]}],
             }],
         }
+        books = list(bookmakers) if bookmakers is not None else [bookmaker]
         odds = [{
             'id': event_id, 'sport_key': 'soccer_epl', 'commence_time': fixture['kickoff_at'],
             'home_team': 'Home', 'away_team': 'Away',
-            'bookmakers': [{'key': bookmaker, 'markets': [
-                {'key': 'h2h', 'last_update': quote_at.isoformat(), 'outcomes': [
-                    {'name': side.title(), 'price': price} for side, price in prices.items()
-                ]},
-                {'key': 'totals', 'last_update': quote_at.isoformat(), 'outcomes': [
-                    {'name': 'Over', 'point': total_line, 'price': 1.9},
-                    {'name': 'Under', 'point': total_line, 'price': 2.0},
-                ]},
-            ]}],
-        }]
+            'bookmakers': [{
+                'key': bk, 'markets': [
+                    {'key': 'h2h', 'last_update': quote_at.isoformat(), 'outcomes': [
+                        {'name': side.title(), 'price': price} for side, price in prices.items()
+                    ]},
+                    {'key': 'totals', 'last_update': quote_at.isoformat(), 'outcomes': [
+                        {'name': 'Over', 'point': total_line, 'price': 1.9},
+                        {'name': 'Under', 'point': total_line, 'price': 2.0},
+                    ]},
+                ],
+            } for bk in books],
+        }, *extra_events]
         sources = (
             ('odds', odds, 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds'),
             ('identity', identity, 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard'),
@@ -106,7 +109,7 @@ class MarketBridgeTests(unittest.TestCase):
                     for name, payload, url in sources]
         channel = build_odds_channel(root, *metadata, cutoff=frozen_at.isoformat(), now=frozen_at,
                                      competition='eng.1', market_max_age_seconds=3600)
-        self.assertEqual(channel['verified_quote_count'], 2, channel['excluded'])
+        self.assertEqual(channel['verified_quote_count'], 2 * len(books), channel['excluded'])
         (root / 'source-metadata.json').write_text(json.dumps(dict(zip(('odds', 'identity'), metadata))), encoding='utf-8')
         (root / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
         return channel
@@ -195,8 +198,14 @@ class MarketBridgeTests(unittest.TestCase):
             self.assertEqual(earlier['origin_market_max_age_seconds'], 3600)
             self.assertEqual(earlier['origin_snapshot_sha256'], origin['snapshots'][0]['snapshot_sha256'])
             self.assertNotIn(earlier['source_sha256'], attached['quote_source_evidence'])
-            for key, name in (('source_evidence', 'odds.json'), ('identity_evidence', 'identity.json')):
-                proof = earlier[key]
+            for inline_key in ('source_evidence', 'identity_evidence', 'provider_event_evidence'):
+                self.assertNotIn(inline_key, earlier)
+            evidence_pool = attached['source_evidence']['alert_history_evidence']
+            for receipt_key, name in (('capture_receipt', 'odds.json'), ('identity_receipt', 'identity.json')):
+                receipt = earlier[receipt_key]
+                self.assertNotIn('payload', receipt)
+                proof = evidence_pool[receipt['sha256']]
+                self.assertEqual(proof['url'], receipt['url'])
                 self.assertEqual(proof['payload'].encode(), (origin_dir / name).read_bytes())
                 self.assertEqual(proof['sha256'], hashlib.sha256(proof['payload'].encode()).hexdigest())
             again, _ = attach_market_bundle(attached, root, now=self.now)
@@ -213,6 +222,89 @@ class MarketBridgeTests(unittest.TestCase):
             self.assertIsNone(baseline_upset['signals_detail']['favorite_drift_change'])
             self.assertLess(with_drift['signals_detail']['favorite_drift_change'], -0.04)
             self.assertIn('FAVORITE_DRIFT_MOVEMENT', with_drift['triggered_signals'])
+
+    def test_multi_book_multi_round_alert_history_deduplicates_evidence_and_rejects_pool_conflict(self):
+        fixture, kickoff = self.alert_fixture()
+        books = [
+            'pinnacle', 'betfair_ex_eu', 'bet365', 'marathonbet', 'williamhill', 'unibet_eu',
+            'nordicbet', 'betsson', 'matchbook', 'tipico_de', 'coolbet', 'betclic_fr',
+        ]
+        # Pad each league response with unrelated matches so inline duplication would explode size.
+        padding = [
+            {
+                'id': f'other-{idx}', 'sport_key': 'soccer_epl', 'commence_time': kickoff.isoformat(),
+                'home_team': f'Club H{idx}', 'away_team': f'Club A{idx}',
+                'bookmakers': [{'key': bk, 'markets': [
+                    {'key': 'h2h', 'last_update': (kickoff - timedelta(hours=12)).isoformat(), 'outcomes': [
+                        {'name': f'Club H{idx}', 'price': 2.1}, {'name': 'Draw', 'price': 3.4},
+                        {'name': f'Club A{idx}', 'price': 3.6},
+                    ]},
+                ]} for bk in books],
+            }
+            for idx in range(20)
+        ]
+        with tempfile.TemporaryDirectory() as folder:
+            root = Path(folder)
+            self.certified_channel(root / 'live', fixture, kickoff - timedelta(hours=2),
+                                   {'home': 1.80, 'draw': 3.75, 'away': 4.80},
+                                   bookmakers=books, extra_events=padding)
+            live_only, _ = attach_market_bundle(fixture, root, now=self.now)
+            self.certified_channel(root / 'early1', fixture, kickoff - timedelta(hours=14),
+                                   {'home': 1.36, 'draw': 5.30, 'away': 9.50},
+                                   bookmakers=books, extra_events=padding)
+            self.certified_channel(root / 'early2', fixture, kickoff - timedelta(hours=6),
+                                   {'home': 1.55, 'draw': 4.40, 'away': 6.40},
+                                   bookmakers=books, extra_events=padding)
+
+            attached, _ = attach_market_bundle(fixture, root, now=self.now)
+            for key in ('total_quote', 'market_snapshots', 'quote_source_evidence'):
+                self.assertEqual(attached[key], live_only[key], key)
+            history = attached['source_evidence']['alert_history_1x2']
+            pool = attached['source_evidence']['alert_history_evidence']
+            self.assertEqual(len(history), 2 * len(books))
+            # Only 2 unique historical odds payloads + 1 shared identity payload (3 entries, not 48).
+            self.assertEqual(len(pool), 3)
+            for row in history:
+                for inline_key in ('source_evidence', 'identity_evidence', 'provider_event_evidence'):
+                    self.assertNotIn(inline_key, row)
+                self.assertIn(row['capture_receipt']['sha256'], pool)
+                self.assertIn(row['identity_receipt']['sha256'], pool)
+                self.assertNotIn('payload', row['capture_receipt'])
+                self.assertNotIn('payload', row['identity_receipt'])
+            dedup_bytes = len(json.dumps(attached).encode('utf-8'))
+            naive_inline_bytes = sum(
+                len(pool[row['capture_receipt']['sha256']]['payload'].encode('utf-8'))
+                + len(pool[row['identity_receipt']['sha256']]['payload'].encode('utf-8'))
+                for row in history
+            )
+            self.assertLess(dedup_bytes * 5, naive_inline_bytes)
+
+            # Idempotent on repeated attach_market_bundle().
+            again, _ = attach_market_bundle(attached, root, now=self.now)
+            self.assertEqual(again['source_evidence'], attached['source_evidence'])
+
+            # Conflicting pre-existing entry for the same sha skips conflicting historical rows fail-closed.
+            conflict_sha = history[0]['capture_receipt']['sha256']
+            poisoned_input = deepcopy(fixture)
+            poisoned_input['source_evidence'] = {
+                'alert_history_evidence': {
+                    conflict_sha: {'sha256': conflict_sha, 'url': 'https://evil.example/odds', 'payload': '[]'},
+                },
+            }
+            poisoned, _ = attach_market_bundle(poisoned_input, root, now=self.now)
+            self.assertEqual(len(poisoned['source_evidence']['alert_history_1x2']), len(books))
+            self.assertTrue(all(r['source_sha256'] != conflict_sha for r in poisoned['source_evidence']['alert_history_1x2']))
+            self.assertEqual(poisoned['source_evidence']['alert_history_evidence'][conflict_sha]['payload'], '[]')
+
+            for folder_name in ('early1', 'early2'):
+                for fname in ('odds.json', 'identity.json'):
+                    (root / folder_name / fname).unlink()
+            baseline = run_prediction(live_only)
+            result = run_prediction(attached)
+            self.assert_same_live_prediction(baseline, result)
+            alert = result['match_alerts']['upset_alert']
+            self.assertLess(alert['signals_detail']['favorite_drift_change'], -0.04)
+            self.assertIn('FAVORITE_DRIFT_MOVEMENT', alert['triggered_signals'])
 
     def test_ineligible_original_capture_never_becomes_alert_history(self):
         rejected = ('outside_24h', 'policy', 'late_identity', 'late_capture', 'late_creation',
@@ -281,12 +373,25 @@ class MarketBridgeTests(unittest.TestCase):
 
             attached, _ = attach_market_bundle(fixture, root, now=self.now)
             earlier, = attached['source_evidence']['alert_history_1x2']
-            proof = earlier['provider_event_evidence']
+            pool = attached['source_evidence']['alert_history_evidence']
+            self.assertNotIn('provider_event_evidence', earlier)
+            receipt = earlier['provider_event_receipt']
+            proof = pool[receipt['sha256']]
             self.assertEqual(proof['payload'].encode(), (root / 'earlier' / 'events.json').read_bytes())
             self.assertEqual(proof['sha256'], hashlib.sha256(proof['payload'].encode()).hexdigest())
-            self.assertTrue(quote_time_authenticity(fixture, earlier)['authentic'])
-            del earlier['provider_event_evidence']
-            self.assertFalse(quote_time_authenticity(fixture, earlier)['authentic'])
+            self.assertEqual(proof['url'], receipt['url'])
+            with_drift = run_prediction(attached)['match_alerts']['upset_alert']
+            self.assertIsNotNone(with_drift['signals_detail']['favorite_drift_change'])
+            missing_receipt = deepcopy(attached)
+            del missing_receipt['source_evidence']['alert_history_1x2'][0]['provider_event_receipt']
+            self.assertIsNone(run_prediction(missing_receipt)['match_alerts']['upset_alert']['signals_detail']['favorite_drift_change'])
+            # Legacy inline format still passes quote_time_authenticity directly.
+            legacy_row = dict(earlier, source_evidence={**earlier['capture_receipt'], 'payload': pool[earlier['capture_receipt']['sha256']]['payload']},
+                              identity_evidence={**earlier['identity_receipt'], 'payload': pool[earlier['identity_receipt']['sha256']]['payload']},
+                              provider_event_evidence={**receipt, 'payload': proof['payload']})
+            self.assertTrue(quote_time_authenticity(fixture, legacy_row)['authentic'])
+            del legacy_row['provider_event_evidence']
+            self.assertFalse(quote_time_authenticity(fixture, legacy_row)['authentic'])
 
     def test_infer_auxiliary_receipt_bytes_must_match_before_reusing_later_identity(self):
         fixture, kickoff = self.alert_fixture()
@@ -310,8 +415,9 @@ class MarketBridgeTests(unittest.TestCase):
             ):
                 sample = deepcopy(attached)
                 earlier, = sample['source_evidence']['alert_history_1x2']
-                proof = earlier.pop(key)
-                earlier.pop(receipt_key, None)
+                origin_receipt = earlier.pop(receipt_key)
+                raw_entry = sample['source_evidence']['alert_history_evidence'].pop(origin_receipt['sha256'])
+                proof = {**origin_receipt, 'payload': raw_entry['payload']}
                 cached = sample['quote_source_evidence'][proof['sha256']]
                 self.assertEqual(proof['payload'], cached['payload'])
                 self.assertLess(datetime.fromisoformat(proof['captured_at']),

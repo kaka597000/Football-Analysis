@@ -4,10 +4,13 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from scipy.stats import poisson
@@ -934,6 +937,119 @@ class VerifiedFavoriteDriftTests(unittest.TestCase):
                                  receipt['sha256'])
         self.fixture['source_evidence']['alert_history_1x2'] = [row]
         self.assertNoDrift()
+
+    def test_deduplicated_alert_history_evidence_verifies_drift_and_rejects_tampering(self):
+        legacy = self.history(
+            origin_cutoff_at='2026-11-30T02:06:00Z', origin_created_at='2026-11-30T02:07:00Z',
+            origin_market_max_age_seconds=3600,
+        )
+        # First confirm legacy inline row without alert_history_evidence passes identically.
+        self.fixture['source_evidence'] = {'alert_history_1x2': [copy.deepcopy(legacy)]}
+        legacy_alert = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', legacy_alert['triggered_signals'])
+        expected_drift = legacy_alert['signals_detail']['favorite_drift_change']
+        expected_evidence = legacy_alert['signals_detail']['favorite_drift_evidence']
+
+        # Build deduplicated row: receipts on row, raw payloads only in alert_history_evidence.
+        raw_quote = legacy.pop('source_evidence')
+        quote_sha = raw_quote['sha256']
+        quote_receipt = {k: raw_quote[k] for k in ('sha256', 'url', 'query_time')}
+        id_payload = json.dumps({
+            'leagues': [{'slug': 'eng.1'}],
+            'events': [{'id': '777001', 'date': self.fixture['kickoff_at'], 'competitions': [{'competitors': [
+                {'homeAway': 'home', 'team': {'id': '1', 'displayName': 'Arsenal'}},
+                {'homeAway': 'away', 'team': {'id': '2', 'displayName': 'Brentford'}},
+            ]}]}],
+        })
+        id_sha = hashlib.sha256(id_payload.encode('utf-8')).hexdigest()
+        id_url = 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard'
+        id_receipt = {'sha256': id_sha, 'url': id_url, 'captured_at': legacy['query_time']}
+        dedup_row = dict(legacy, capture_receipt=quote_receipt, identity_receipt=id_receipt)
+        pool = {
+            quote_sha: {'sha256': quote_sha, 'url': raw_quote['url'], 'payload': raw_quote['payload']},
+            id_sha: {'sha256': id_sha, 'url': id_url, 'payload': id_payload},
+        }
+        self.fixture['source_evidence'] = {'alert_history_1x2': [dedup_row], 'alert_history_evidence': pool}
+        dedup_alert = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', dedup_alert['triggered_signals'])
+        self.assertEqual(dedup_alert['signals_detail']['favorite_drift_change'], expected_drift)
+        self.assertEqual(dedup_alert['signals_detail']['favorite_drift_evidence'], expected_evidence)
+
+        # Every tamper or missing-pool or cross-cache conflict case must fail closed.
+        tamper_cases = (
+            ('tampered_quote_payload', lambda f: f['source_evidence']['alert_history_evidence'][quote_sha].update(payload='[]')),
+            ('tampered_quote_url', lambda f: f['source_evidence']['alert_history_evidence'][quote_sha].update(url='https://evil.example/odds')),
+            ('tampered_quote_sha', lambda f: f['source_evidence']['alert_history_evidence'][quote_sha].update(sha256='0' * 64)),
+            ('missing_quote_pool_entry', lambda f: f['source_evidence']['alert_history_evidence'].pop(quote_sha)),
+            ('tampered_id_payload', lambda f: f['source_evidence']['alert_history_evidence'][id_sha].update(payload='{"events":[]}')),
+            ('tampered_id_url', lambda f: f['source_evidence']['alert_history_evidence'][id_sha].update(url='https://evil.example/id')),
+            ('missing_id_pool_entry', lambda f: f['source_evidence']['alert_history_evidence'].pop(id_sha)),
+            ('tampered_capture_receipt_clock', lambda f: f['source_evidence']['alert_history_1x2'][0]['capture_receipt'].update(query_time='2026-11-30T02:05:01Z')),
+            ('tampered_capture_receipt_sha', lambda f: f['source_evidence']['alert_history_1x2'][0]['capture_receipt'].update(sha256='1' * 64)),
+            ('tampered_id_receipt_clock', lambda f: f['source_evidence']['alert_history_1x2'][0]['identity_receipt'].update(captured_at='2026-11-30T02:06:01Z')),
+            ('tampered_id_receipt_sha', lambda f: f['source_evidence']['alert_history_1x2'][0]['identity_receipt'].update(sha256='2' * 64)),
+            ('cross_cache_payload_conflict', lambda f: f['quote_source_evidence'].__setitem__(id_sha, {'sha256': id_sha, 'url': id_url, 'payload': '{"events":[]}', 'captured_at': '2026-11-30T12:05:00Z'})),
+            ('cross_cache_url_conflict', lambda f: f['quote_source_evidence'].__setitem__(id_sha, {'sha256': id_sha, 'url': 'https://site.api.espn.com/other', 'payload': id_payload, 'captured_at': '2026-11-30T12:05:00Z'})),
+            ('cross_cache_urlless_history_cannot_mask_quote_url', lambda f: (
+                f['source_evidence']['alert_history_evidence'][id_sha].pop('url'),
+                f['quote_source_evidence'].__setitem__(id_sha, {'sha256': id_sha, 'url': 'https://site.api.espn.com/other', 'payload': id_payload}),
+            )),
+        )
+        base_fixture = copy.deepcopy(self.fixture)
+        for label, mutate in tamper_cases:
+            with self.subTest(case=label):
+                self.fixture = copy.deepcopy(base_fixture)
+                mutate(self.fixture)
+                self.assertNoDrift()
+        # Same sha in both caches with identical bytes/URL (e.g. live capture at later timestamp) succeeds cleanly.
+        self.fixture = copy.deepcopy(base_fixture)
+        self.fixture['quote_source_evidence'][id_sha] = {
+            'sha256': id_sha, 'url': id_url, 'payload': id_payload, 'captured_at': '2026-11-30T12:05:00Z',
+        }
+        shared_alert = analyze(self.prediction, self.fixture)['upset_alert']
+        self.assertIn('FAVORITE_DRIFT_MOVEMENT', shared_alert['triggered_signals'])
+        self.assertEqual(shared_alert['signals_detail']['favorite_drift_change'], expected_drift)
+
+        # Non-regular file paths (directory, FIFO, character device) in either pool must fail closed
+        # before any read_bytes() call, while a matching regular file still succeeds.
+        with tempfile.TemporaryDirectory() as temp:
+            for label, mutate in (
+                ('quote_pool_directory_file', lambda f: f['quote_source_evidence'].__setitem__(
+                    id_sha, {'sha256': id_sha, 'url': id_url, 'file': temp, 'captured_at': '2026-11-30T12:05:00Z'},
+                )),
+                ('history_pool_directory_file', lambda f: (
+                    f['quote_source_evidence'].__setitem__(
+                        id_sha, {'sha256': id_sha, 'url': id_url, 'payload': id_payload, 'captured_at': '2026-11-30T12:05:00Z'},
+                    ),
+                    f['source_evidence']['alert_history_evidence'].__setitem__(
+                        id_sha, {'sha256': id_sha, 'url': id_url, 'file': temp},
+                    ),
+                )),
+            ):
+                with self.subTest(case=label):
+                    self.fixture = copy.deepcopy(base_fixture)
+                    mutate(self.fixture)
+                    self.assertNoDrift()
+
+            for label, mode in (('fifo_device', stat.S_IFIFO | 0o600), ('char_device', stat.S_IFCHR | 0o666)):
+                with self.subTest(case=label):
+                    self.fixture = copy.deepcopy(base_fixture)
+                    self.fixture['quote_source_evidence'][id_sha] = {
+                        'sha256': id_sha, 'url': id_url, 'file': '/dev/zero', 'captured_at': '2026-11-30T12:05:00Z',
+                    }
+                    with patch.object(Path, 'stat', return_value=SimpleNamespace(st_mode=mode)), \
+                            patch.object(Path, 'read_bytes', side_effect=AssertionError('must not read non-regular file')):
+                        self.assertNoDrift()
+
+            regular_file = Path(temp) / 'identity.json'
+            regular_file.write_text(id_payload, encoding='utf-8')
+            self.fixture = copy.deepcopy(base_fixture)
+            self.fixture['quote_source_evidence'][id_sha] = {
+                'sha256': id_sha, 'url': id_url, 'file': str(regular_file), 'captured_at': '2026-11-30T12:05:00Z',
+            }
+            file_backed = analyze(self.prediction, self.fixture)['upset_alert']
+            self.assertIn('FAVORITE_DRIFT_MOVEMENT', file_backed['triggered_signals'])
+            self.assertEqual(file_backed['signals_detail']['favorite_drift_change'], expected_drift)
 
     def test_clock_donor_must_authenticate_its_own_payload_or_file(self):
         earlier = self.history()
