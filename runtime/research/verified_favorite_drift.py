@@ -3,6 +3,7 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+import stat
 
 try:
     from runtime.quote_contract import (
@@ -155,8 +156,11 @@ def _entry_bytes(entry):
         if not isinstance(file_path, str):
             return None
         try:
-            file_bytes = Path(file_path).read_bytes()
-        except OSError:
+            path = Path(file_path)
+            if not stat.S_ISREG(path.stat().st_mode):
+                return None
+            file_bytes = path.read_bytes()
+        except (OSError, ValueError):
             return None
     if payload_bytes is not None and file_bytes is not None and payload_bytes != file_bytes:
         return None

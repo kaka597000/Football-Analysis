@@ -4,10 +4,13 @@ from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
+import stat
 import subprocess
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 from scipy.stats import poisson
@@ -1006,6 +1009,47 @@ class VerifiedFavoriteDriftTests(unittest.TestCase):
         shared_alert = analyze(self.prediction, self.fixture)['upset_alert']
         self.assertIn('FAVORITE_DRIFT_MOVEMENT', shared_alert['triggered_signals'])
         self.assertEqual(shared_alert['signals_detail']['favorite_drift_change'], expected_drift)
+
+        # Non-regular file paths (directory, FIFO, character device) in either pool must fail closed
+        # before any read_bytes() call, while a matching regular file still succeeds.
+        with tempfile.TemporaryDirectory() as temp:
+            for label, mutate in (
+                ('quote_pool_directory_file', lambda f: f['quote_source_evidence'].__setitem__(
+                    id_sha, {'sha256': id_sha, 'url': id_url, 'file': temp, 'captured_at': '2026-11-30T12:05:00Z'},
+                )),
+                ('history_pool_directory_file', lambda f: (
+                    f['quote_source_evidence'].__setitem__(
+                        id_sha, {'sha256': id_sha, 'url': id_url, 'payload': id_payload, 'captured_at': '2026-11-30T12:05:00Z'},
+                    ),
+                    f['source_evidence']['alert_history_evidence'].__setitem__(
+                        id_sha, {'sha256': id_sha, 'url': id_url, 'file': temp},
+                    ),
+                )),
+            ):
+                with self.subTest(case=label):
+                    self.fixture = copy.deepcopy(base_fixture)
+                    mutate(self.fixture)
+                    self.assertNoDrift()
+
+            for label, mode in (('fifo_device', stat.S_IFIFO | 0o600), ('char_device', stat.S_IFCHR | 0o666)):
+                with self.subTest(case=label):
+                    self.fixture = copy.deepcopy(base_fixture)
+                    self.fixture['quote_source_evidence'][id_sha] = {
+                        'sha256': id_sha, 'url': id_url, 'file': '/dev/zero', 'captured_at': '2026-11-30T12:05:00Z',
+                    }
+                    with patch.object(Path, 'stat', return_value=SimpleNamespace(st_mode=mode)), \
+                            patch.object(Path, 'read_bytes', side_effect=AssertionError('must not read non-regular file')):
+                        self.assertNoDrift()
+
+            regular_file = Path(temp) / 'identity.json'
+            regular_file.write_text(id_payload, encoding='utf-8')
+            self.fixture = copy.deepcopy(base_fixture)
+            self.fixture['quote_source_evidence'][id_sha] = {
+                'sha256': id_sha, 'url': id_url, 'file': str(regular_file), 'captured_at': '2026-11-30T12:05:00Z',
+            }
+            file_backed = analyze(self.prediction, self.fixture)['upset_alert']
+            self.assertIn('FAVORITE_DRIFT_MOVEMENT', file_backed['triggered_signals'])
+            self.assertEqual(file_backed['signals_detail']['favorite_drift_change'], expected_drift)
 
     def test_clock_donor_must_authenticate_its_own_payload_or_file(self):
         earlier = self.history()
