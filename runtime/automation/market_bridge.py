@@ -503,9 +503,9 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                             excluded['REPLAY_ONLY_CAPTURE_TIME'] += 1
                             continue
                         _source(path.parent, row['identity_evidence'], cutoff)
-                        # Infer odds bind only an event ID. Its retained events
-                        # response supplies the provider teams/grade/kickoff link.
-                        if row['provider'] == 'infersports' or 'provider_event_evidence' in row:
+                        # Infer and API-Football odds bind only an event ID. Their retained
+                        # events/fixtures response supplies the provider teams/league/kickoff link.
+                        if row['provider'] in ('infersports', 'api-football') or 'provider_event_evidence' in row:
                             _source(path.parent, row['provider_event_evidence'], cutoff)
                     rows.append(row)
 
@@ -606,6 +606,7 @@ def attach_market_bundle(fixture, market_dir, *, provider_order=(), bookmaker_or
                                         if isinstance(aux_parsed, dict) and (
                                             isinstance(aux_parsed.get('events'), list)
                                             or isinstance(aux_parsed.get('data'), list)
+                                            or isinstance(aux_parsed.get('response'), list)
                                             or 'scheduled_at' in aux_parsed
                                         ):
                                             source_evidence.setdefault(aux_sha, {

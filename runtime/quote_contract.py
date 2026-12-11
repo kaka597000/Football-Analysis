@@ -43,9 +43,11 @@ ESPN_FORBIDDEN_DOMAINS = (
     'espn.com',
     'espncdn.com',
 )
+API_FOOTBALL_HOST = 'v3.football.api-sports.io'
 CERTIFIED_QUOTE_SOURCE_HOSTS = frozenset({
     'api.the-odds-api.com',
     'api.infersports.dev',
+    API_FOOTBALL_HOST,
 })
 CERTIFIED_QUOTE_TIME_BASES = frozenset({
     'bookmaker_upstream',
@@ -114,6 +116,36 @@ INFER_LEAGUE_MAP = {
     'lg_FDN4KCTA': ('uefa.nations', 'UEFANLC', 'C'),
 }
 INFER_LEAGUE_NAME_MAP = {name: (comp, lid, grade) for lid, (comp, name, grade) in INFER_LEAGUE_MAP.items()}
+# Live-verified API-Football v3 league IDs (/leagues?current=true, 2026-12-11).
+COMPETITION_TO_API_FOOTBALL_LEAGUE_ID = {
+    'uefa.champions': 2,
+    'uefa.europa': 3,
+    'uefa.nations': 5,
+    'eng.1': 39,
+    'eng.2': 40,
+    'fra.1': 61,
+    'bra.1': 71,
+    'ger.1': 78,
+    'ned.1': 88,
+    'por.1': 94,
+    'jpn.1': 98,
+    'nor.1': 103,
+    'swe.1': 113,
+    'ita.1': 135,
+    'esp.1': 140,
+    'aus.1': 188,
+    'usa.1': 253,
+    'mex.1': 262,
+    'kor.1': 292,
+    'uefa.europa.conf': 848,
+}
+API_FOOTBALL_LEAGUE_ID_TO_COMPETITION = {
+    lid: comp for comp, lid in COMPETITION_TO_API_FOOTBALL_LEAGUE_ID.items()
+}
+_API_FOOTBALL_TOTAL_LABEL = re.compile(r'^(Over|Under)\s+(\d+(?:\.(?:0|25|5|50|75))?)$')
+_API_FOOTBALL_REGULAR_ROUND = re.compile(r'^regular\s+season(?:\s*[-\u2013]\s*\d+)?$', re.IGNORECASE)
+_API_FOOTBALL_LEAGUE_STAGE_ROUND = re.compile(r'^league\s+(?:stage|phase)(?:\s*[-\u2013]\s*\d+)?$', re.IGNORECASE)
+_API_FOOTBALL_NATIONS_ROUND = re.compile(r'^league\s+([abcd])\s*[-\u2013]\s*\d+$', re.IGNORECASE)
 _BUILTIN_REVIEWED_ALIASES = (
     {
         'version': 'nations-national-teams-20261112-1',
@@ -645,9 +677,11 @@ def _stage_conflict(fixture_stage, raw_stage):
     r_non_reg = any(tok in r_norm for tok in _NON_REGULAR_STAGE_TOKENS)
     if f_non_reg != r_non_reg:
         return True
-    if f_norm in ('regular', 'regular-season', 'league-phase') and r_norm in ('regular', 'regular-season', 'league-phase'):
+    f_canon = f_norm.replace('_', '-')
+    r_canon = r_norm.replace('_', '-')
+    if f_canon in ('regular', 'regular-season', 'league-phase') and r_canon in ('regular', 'regular-season', 'league-phase'):
         return False
-    return f_norm != r_norm
+    return f_canon != r_canon
 
 
 def _group_conflict(expected, result):
@@ -981,6 +1015,202 @@ def _find_odds_api_event(response, event_id):
     return None
 
 
+def _api_football_event_id(raw_id):
+    if isinstance(raw_id, bool):
+        return None
+    if isinstance(raw_id, int):
+        return str(raw_id) if raw_id > 0 else None
+    if isinstance(raw_id, str):
+        text = raw_id.strip()
+        if text and text.isdigit() and int(text) > 0:
+            return str(int(text))
+    return None
+
+
+def _parse_positive_decimal_odd(raw_odd):
+    if isinstance(raw_odd, bool):
+        return None
+    try:
+        value = float(raw_odd)
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(value) or value <= 1.0:
+        return None
+    return value
+
+
+def _api_football_has_errors(response):
+    if not isinstance(response, dict):
+        return True
+    errors = response.get('errors')
+    if errors in (None, [], {}):
+        return False
+    return True
+
+
+def _normalize_api_football_round_stage(round_name):
+    if not isinstance(round_name, str) or not round_name.strip():
+        return None, None
+    cleaned = round_name.strip()
+    lowered = cleaned.casefold()
+    if any(tok in lowered for tok in _NON_REGULAR_STAGE_TOKENS):
+        return cleaned, None
+    if _API_FOOTBALL_REGULAR_ROUND.fullmatch(cleaned):
+        return 'regular-season', None
+    if _API_FOOTBALL_LEAGUE_STAGE_ROUND.fullmatch(cleaned):
+        return 'league-phase', None
+    nations = _API_FOOTBALL_NATIONS_ROUND.fullmatch(cleaned)
+    if nations:
+        return 'league-phase', nations.group(1).upper()
+    return cleaned, None
+
+
+def _api_football_fixture_identity_key(entry):
+    teams = entry.get('teams') if isinstance(entry.get('teams'), dict) else {}
+    home = (_extract_team_name(teams.get('home')) or '').casefold()
+    away = (_extract_team_name(teams.get('away')) or '').casefold()
+    league = entry.get('league') if isinstance(entry.get('league'), dict) else {}
+    lid = league.get('id') if type(league.get('id')) is int else None
+    round_raw = league.get('round')
+    round_norm = round_raw.strip().casefold() if isinstance(round_raw, str) and round_raw.strip() else ''
+    fx = entry.get('fixture') if isinstance(entry.get('fixture'), dict) else {}
+    ko_raw = fx.get('date')
+    try:
+        ko_norm = aware(ko_raw).astimezone(timezone.utc).isoformat() if ko_raw is not None else ''
+    except (TypeError, ValueError):
+        ko_norm = repr(ko_raw)
+    return (home, away, lid, ko_norm, round_norm)
+
+
+def _find_api_football_odds_entries(response, event_id):
+    target_id = _api_football_event_id(event_id)
+    if target_id is None or _api_football_has_errors(response):
+        return []
+    if response.get('get') not in (None, 'odds'):
+        return []
+    entries = response.get('response')
+    if not isinstance(entries, list):
+        return []
+    matched = []
+    for entry in entries:
+        if not isinstance(entry, dict) or not isinstance(entry.get('fixture'), dict):
+            continue
+        if _api_football_event_id(entry['fixture'].get('id')) == target_id and isinstance(entry.get('bookmakers'), list):
+            matched.append(entry)
+    return matched
+
+
+def _find_api_football_fixture_entries(extra_responses, event_id):
+    target_id = _api_football_event_id(event_id)
+    if target_id is None:
+        return []
+    matched = []
+    for extra in extra_responses:
+        if _api_football_has_errors(extra):
+            continue
+        if extra.get('get') not in (None, 'fixtures'):
+            continue
+        entries = extra.get('response')
+        if not isinstance(entries, list):
+            continue
+        for entry in entries:
+            if (isinstance(entry, dict) and isinstance(entry.get('fixture'), dict)
+                    and isinstance(entry.get('teams'), dict)
+                    and _api_football_event_id(entry['fixture'].get('id')) == target_id):
+                matched.append(entry)
+    return matched
+
+
+def _api_football_entry_quote_rows(entry):
+    if not isinstance(entry, dict) or has_proxy_time_metadata(entry):
+        return
+    stamp = entry.get('update')
+    if not isinstance(stamp, str) or not stamp.strip():
+        return
+    bookmakers = entry.get('bookmakers')
+    if not isinstance(bookmakers, list):
+        return
+    book_counts = Counter()
+    for book in bookmakers:
+        if isinstance(book, dict) and isinstance(book.get('name'), str) and book['name'].strip():
+            book_counts[canonical_bookmaker(book['name']).strip().casefold()] += 1
+    for book in bookmakers:
+        if not isinstance(book, dict) or has_proxy_time_metadata(book):
+            continue
+        book_name = book.get('name')
+        if not isinstance(book_name, str) or not book_name.strip():
+            continue
+        if book_counts[canonical_bookmaker(book_name).strip().casefold()] != 1:
+            continue
+        bets = book.get('bets')
+        if not isinstance(bets, list):
+            continue
+        h2h_bets = [
+            b for b in bets
+            if isinstance(b, dict) and b.get('id') == 1
+            and isinstance(b.get('name'), str) and b['name'].strip().casefold() == 'match winner'
+        ]
+        if len(h2h_bets) == 1:
+            bet = h2h_bets[0]
+            values = bet.get('values')
+            if isinstance(values, list) and len(values) == 3 and not has_proxy_time_metadata(bet):
+                parsed = {}
+                for item in values:
+                    if not isinstance(item, dict):
+                        parsed = {}
+                        break
+                    side = {'Home': 'home', 'Draw': 'draw', 'Away': 'away'}.get(item.get('value'))
+                    odd = _parse_positive_decimal_odd(item.get('odd'))
+                    if side is None or odd is None or side in parsed:
+                        parsed = {}
+                        break
+                    parsed[side] = odd
+                if set(parsed) == {'home', 'draw', 'away'}:
+                    yield (bet, book_name, '1x2', None, parsed, stamp)
+
+        totals_bets = [
+            b for b in bets
+            if isinstance(b, dict) and b.get('id') == 5
+            and isinstance(b.get('name'), str) and b['name'].strip().casefold() == 'goals over/under'
+        ]
+        if len(totals_bets) == 1:
+            bet = totals_bets[0]
+            values = bet.get('values')
+            if isinstance(values, list) and not has_proxy_time_metadata(bet):
+                by_line = {}
+                conflicted_lines = set()
+                for item in values:
+                    if not isinstance(item, dict) or not isinstance(item.get('value'), str):
+                        continue
+                    match = _API_FOOTBALL_TOTAL_LABEL.fullmatch(item['value'].strip())
+                    if not match:
+                        continue
+                    side = match.group(1).lower()
+                    line = float(match.group(2))
+                    odd = _parse_positive_decimal_odd(item.get('odd'))
+                    if odd is None:
+                        conflicted_lines.add(line)
+                        continue
+                    slot = by_line.setdefault(line, {})
+                    if side in slot:
+                        conflicted_lines.add(line)
+                        continue
+                    slot[side] = odd
+                for line in sorted(by_line):
+                    if line in conflicted_lines:
+                        continue
+                    prices = by_line[line]
+                    if set(prices) == {'over', 'under'}:
+                        yield (bet, book_name, 'totals', line, prices, stamp)
+
+
+def _api_football_quote_rows(response, event_id):
+    matched = _find_api_football_odds_entries(response, event_id)
+    if len(matched) != 1:
+        return
+    yield from _api_football_entry_quote_rows(matched[0])
+
+
 def _find_infer_events(response, event_id, extra_responses=()):
     candidates = []
     if isinstance(response, dict):
@@ -1069,7 +1299,9 @@ def _collect_auxiliary_evidence(fixture, item, retained, *, evidence_root=None):
                         and endpoint.path.rstrip('/') == f'/apis/site/v2/sports/soccer/{comp}/scoreboard')
             is_infer_event = (host == 'api.infersports.dev'
                               and bool(re.fullmatch(r'/v1/events(?:/evt_[A-Za-z0-9]+)?/?', endpoint.path)))
-            if not (is_board or is_infer_event):
+            is_api_football_fixture = (host == API_FOOTBALL_HOST
+                                       and endpoint.path.rstrip('/') == '/fixtures')
+            if not (is_board or is_infer_event or is_api_football_fixture):
                 continue
             proof = entry
             if 'payload' not in proof:
@@ -1088,7 +1320,7 @@ def _collect_auxiliary_evidence(fixture, item, retained, *, evidence_root=None):
             continue
         if is_board and _resolve_espn_board_sides(parsed, fixture) and identity_board is None:
             identity_board = parsed
-        if is_infer_event:
+        if is_infer_event or is_api_football_fixture:
             extra_events.append(parsed)
     return identity_board, extra_events
 
@@ -1140,8 +1372,11 @@ def verify_raw_event_binding(
         }
 
     is_infer = host == 'api.infersports.dev'
-    provider_name = 'infersports' if is_infer else 'the-odds-api'
+    is_api_football = host == API_FOOTBALL_HOST
+    provider_name = 'infersports' if is_infer else ('api-football' if is_api_football else 'the-odds-api')
     raw_event = None
+    api_football_odds_entry = None
+    api_football_nations_grade = None
     if is_infer:
         # Check odds response event_id matches
         if isinstance(response, dict):
@@ -1173,6 +1408,41 @@ def verify_raw_event_binding(
             raw_event = infer_id_cands[0]
         elif infer_cands:
             raw_event = infer_cands[0]
+    elif is_api_football:
+        if _api_football_has_errors(response):
+            mismatch.append('RAW_EVENT_ID_NOT_FOUND')
+        else:
+            matched_odds = _find_api_football_odds_entries(response, event_id)
+            if not matched_odds:
+                mismatch.append('RAW_EVENT_ID_NOT_FOUND')
+            elif len(matched_odds) > 1:
+                mismatch.append('DUPLICATE_CONFLICTING_RAW_EVENT_ID')
+            else:
+                api_football_odds_entry = matched_odds[0]
+        af_fixtures = _find_api_football_fixture_entries(extra_events, event_id)
+        if len(af_fixtures) > 1 and len({_api_football_fixture_identity_key(c) for c in af_fixtures}) > 1:
+            mismatch.append('DUPLICATE_CONFLICTING_RAW_EVENT_ID')
+        elif af_fixtures:
+            raw_event = af_fixtures[0]
+            if api_football_odds_entry is not None:
+                o_lg = api_football_odds_entry.get('league')
+                f_lg = raw_event.get('league')
+                if (isinstance(o_lg, dict) and isinstance(f_lg, dict)
+                        and o_lg.get('id') is not None and f_lg.get('id') is not None
+                        and o_lg.get('id') != f_lg.get('id')):
+                    mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
+                o_fx = api_football_odds_entry.get('fixture')
+                f_fx = raw_event.get('fixture')
+                if (isinstance(o_fx, dict) and isinstance(f_fx, dict)
+                        and o_fx.get('date') is not None and f_fx.get('date') is not None):
+                    try:
+                        if aware(o_fx['date']) != aware(f_fx['date']):
+                            mismatch.append('RAW_EVENT_KICKOFF_MISMATCH')
+                    except (TypeError, ValueError):
+                        mismatch.append('RAW_EVENT_KICKOFF_INVALID')
+            fx_status = (raw_event.get('fixture') or {}).get('status')
+            if isinstance(fx_status, dict) and str(fx_status.get('short') or '').upper() in ('AET', 'PEN'):
+                mismatch.append('NON_REGULATION_90_SCOPE')
     else:
         matched_events = _find_odds_api_events(response, event_id)
         if not matched_events:
@@ -1219,8 +1489,13 @@ def verify_raw_event_binding(
     if any(team['identity_conflict'] for team in target_teams.values()):
         mismatch.append('FIXTURE_TEAM_IDENTITY_CONFLICT')
 
-    raw_home = _extract_team_name(raw_event.get('home_team'))
-    raw_away = _extract_team_name(raw_event.get('away_team'))
+    if is_api_football:
+        af_teams = raw_event.get('teams') if isinstance(raw_event.get('teams'), dict) else {}
+        raw_home = _extract_team_name(af_teams.get('home'))
+        raw_away = _extract_team_name(af_teams.get('away'))
+    else:
+        raw_home = _extract_team_name(raw_event.get('home_team'))
+        raw_away = _extract_team_name(raw_event.get('away_team'))
     matched_alias_reviews = []
     has_target_names = bool(
         (target_teams['home'].get('name') or target_teams['home'].get('id'))
@@ -1292,6 +1567,23 @@ def verify_raw_event_binding(
                 incomplete.append('UNMAPPED_RAW_COMPETITION')
         else:
             incomplete.append('MISSING_RAW_EVENT_COMPETITION')
+    elif is_api_football:
+        league = raw_event.get('league')
+        raw_lid = league.get('id') if isinstance(league, dict) else None
+        if type(raw_lid) is int and raw_lid > 0:
+            if comp_code:
+                expected_lid = COMPETITION_TO_API_FOOTBALL_LEAGUE_ID.get(comp_code)
+                mapped_comp = API_FOOTBALL_LEAGUE_ID_TO_COMPETITION.get(raw_lid)
+                if expected_lid is not None and raw_lid != expected_lid:
+                    mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
+                elif mapped_comp is not None and mapped_comp != comp_code:
+                    mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
+                elif expected_lid is None and mapped_comp is None:
+                    incomplete.append('UNMAPPED_RAW_COMPETITION')
+            else:
+                incomplete.append('MISSING_TARGET_COMPETITION')
+        else:
+            incomplete.append('MISSING_RAW_EVENT_COMPETITION')
     else:
         raw_sport_key = raw_event.get('sport_key')
         if isinstance(raw_sport_key, str) and raw_sport_key.strip():
@@ -1308,12 +1600,24 @@ def verify_raw_event_binding(
         else:
             incomplete.append('MISSING_RAW_EVENT_COMPETITION')
 
-    raw_stage = raw_event.get('stage') or raw_event.get('phase')
+    if is_api_football:
+        af_league = raw_event.get('league') if isinstance(raw_event.get('league'), dict) else {}
+        raw_stage, api_football_nations_grade = _normalize_api_football_round_stage(af_league.get('round'))
+        exp_grade = _extract_nations_grade(fixture)
+        if exp_grade and api_football_nations_grade != exp_grade:
+            mismatch.append('RAW_EVENT_STAGE_MISMATCH')
+    else:
+        raw_stage = raw_event.get('stage') or raw_event.get('phase')
     if _stage_conflict(fixture.get('stage'), raw_stage):
         mismatch.append('RAW_EVENT_STAGE_MISMATCH')
 
     # 4. Kickoff time check (timezone-normalized with predefined tolerance)
-    raw_kickoff = raw_event.get('scheduled_at') if is_infer else raw_event.get('commence_time')
+    if is_infer:
+        raw_kickoff = raw_event.get('scheduled_at')
+    elif is_api_football:
+        raw_kickoff = (raw_event.get('fixture') or {}).get('date') if isinstance(raw_event.get('fixture'), dict) else None
+    else:
+        raw_kickoff = raw_event.get('commence_time')
     fix_kickoff = fixture.get('kickoff_at')
     if raw_kickoff is not None:
         if fix_kickoff is None:
@@ -1392,6 +1696,8 @@ def _source_confirms_quote(response, host, item, quoted, *, confirmed_event=None
         prices = {'over': item.get('over_odds'), 'under': item.get('under_odds')}
     if host == 'api.infersports.dev':
         rows_iter = _infer_quote_rows(response, event_id)
+    elif host == API_FOOTBALL_HOST:
+        rows_iter = _api_football_quote_rows(response, event_id)
     elif confirmed_event is not None:
         # Enforce identity and prices come from the exact same confirmed raw event object.
         rows_iter = _odds_api_event_quote_rows(confirmed_event)
