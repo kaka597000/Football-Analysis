@@ -7,18 +7,18 @@ import stat
 
 try:
     from runtime.quote_contract import (
-        CAPTURE_CLOCK_FIELDS, _infer_quote_rows, _odds_api_quote_rows, _retained_quote_response,
-        aware, canonical_bookmaker, has_proxy_time_metadata, normalize_host, quote_time_authenticity,
-        retained_capture_time,
+        API_FOOTBALL_HOST, CAPTURE_CLOCK_FIELDS, _api_football_quote_rows, _infer_quote_rows,
+        _odds_api_quote_rows, _retained_quote_response, aware, canonical_bookmaker, has_proxy_time_metadata,
+        normalize_host, quote_time_authenticity, retained_capture_time,
     )
     from runtime.sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE, SIDES, collect_valid_market_snapshots, power_devig, resolve_valid_1x2_book_quotes,
     )
 except ModuleNotFoundError:
     from quote_contract import (
-        CAPTURE_CLOCK_FIELDS, _infer_quote_rows, _odds_api_quote_rows, _retained_quote_response,
-        aware, canonical_bookmaker, has_proxy_time_metadata, normalize_host, quote_time_authenticity,
-        retained_capture_time,
+        API_FOOTBALL_HOST, CAPTURE_CLOCK_FIELDS, _api_football_quote_rows, _infer_quote_rows,
+        _odds_api_quote_rows, _retained_quote_response, aware, canonical_bookmaker, has_proxy_time_metadata,
+        normalize_host, quote_time_authenticity, retained_capture_time,
     )
     from sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE, SIDES, collect_valid_market_snapshots, power_devig, resolve_valid_1x2_book_quotes,
@@ -97,9 +97,15 @@ def _effective_captures(prediction, fixture):
 
 def _source_quote_is_unambiguous(row, capture, proof):
     response = _retained_quote_response(proof, capture.source_sha256)
-    provider_rows = (
-        _infer_quote_rows if normalize_host(row['source_url']) == 'api.infersports.dev' else _odds_api_quote_rows
-    )
+    host = normalize_host(row['source_url'])
+    if host == 'api.infersports.dev':
+        provider_rows = _infer_quote_rows
+    elif host == API_FOOTBALL_HOST:
+        provider_rows = _api_football_quote_rows
+    elif host == 'api.the-odds-api.com':
+        provider_rows = _odds_api_quote_rows
+    else:
+        return False
     bookmaker = _bookmaker(row['bookmaker'])
     versions = {
         (aware(stamp), tuple(prices[side] for side in SIDES))

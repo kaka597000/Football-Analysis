@@ -74,3 +74,18 @@ TTL建议：赛前首发60秒、赔率60秒；球队历史6小时并核查是否
 此修改提供默认批采集入口和执行规范，不会自动迁移散落在历史报告里的临时脚本。
 既有双模型数值入口仍为runtime/predict_active.py，核验后的同批输入才交给它。
 未用真实比赛验证整个分析耗时，不能据单次接口耗时承诺整批几分钟完成。
+
+## API-Football 正式赔率采集通道（第三认证源）
+
+`v3.football.api-sports.io` 已纳入 `runtime/quote_contract.py` 的 `CERTIFIED_QUOTE_SOURCE_HOSTS`（与 `api.the-odds-api.com`、`api.infersports.dev` 并列），可通过 `runtime/automation/api_football_market_snapshot.py` 采集赛前双市场（`Match Winner` 1X2 与 `Goals Over/Under` 大小球）快照并直接接入 `market_bridge.attach_market_bundle()`：
+
+```bash
+python -m runtime.automation.api_football_market_snapshot \
+  --out <DATA_REPO>/market/runs/<YYYYMMDD>-<competition>-af-live \
+  --competition <competition> \
+  --date <YYYYMMDD>
+```
+
+- 密钥仅从环境变量 `WCPP_API_FOOTBALL_KEY`（或 `APIFOOTBALL`）读取并通过 `x-apisports-key` 请求头发送，严禁写入 URL 或返回正文。
+- 严格保留 `response[].update` 作为上游报价时间（`quote_time_basis='provider_last_update'`），不以抓取时间替代，并继续执行 1 小时新鲜度上限与 401/403/429 及非空 `errors` 载荷同服务熔断。
+- 必须同时保留 `/fixtures` 原始响应作为 `provider_event_evidence` 以绑定主客队名、联赛 ID、轮次阶段与开球时间；别名严格按 `provider='api-football'` 隔离，不与 `the-odds-api` 跨源混用。
