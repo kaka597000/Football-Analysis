@@ -666,6 +666,7 @@ def collect(out, *, competition='eng.1', date=None, season=None, max_events=25,
                     and parsed_odds.get('get') in (None, 'odds')
                     and isinstance(parsed_odds.get('response'), list)
                     and len(parsed_odds['response']) == 0):
+                odds_metas.append(ometa)
                 continue
             if not _has_unique_bound_odds_entry(parsed_odds, fid):
                 stopped_reason = 'API_FOOTBALL_UNBOUND_ODDS_RESPONSE'

@@ -941,7 +941,8 @@ class ApiFootballMarketSnapshotTests(unittest.TestCase):
             self.assertIn('fixture=1570486', af_calls[1])
             self.assertIn('fixture=1570487', af_calls[2])
             meta = json.loads((out / 'source-metadata.json').read_text(encoding='utf-8'))
-            self.assertEqual([m['file'] for m in meta['odds']], ['odds-1570487.json'])
+            self.assertEqual([m['file'] for m in meta['odds']], ['odds-1570486.json', 'odds-1570487.json'])
+            self.assertEqual([s['target']['match_id'] for s in res['snapshots']], ['espn:401882774'])
 
         # Non-list response or non-empty response lacking a unique bound fixture.id must still circuit-break.
         bad_payloads = [
