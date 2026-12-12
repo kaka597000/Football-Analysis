@@ -2,6 +2,7 @@
 import copy
 from datetime import datetime, timedelta, timezone
 import hashlib
+import inspect
 import io
 import json
 import os
@@ -14,10 +15,13 @@ from urllib.error import HTTPError
 
 from runtime.automation.api_football_market_snapshot import (
     BASE,
+    DEFAULT_REQUEST_INTERVAL_SECONDS,
     ESPN_TEMPLATE,
     build as build_api_football_channel,
+    build_arg_parser,
     collect as collect_api_football,
     fetch as fetch_api_football,
+    matched_fixtures,
 )
 from runtime.automation.market_bridge import attach_market_bundle
 from runtime.automation.market_snapshot import build as build_odds_channel
@@ -28,6 +32,7 @@ from runtime.quote_contract import (
     check_quote_row_event_binding,
     is_certified_quote_host,
     quote_time_authenticity,
+    verify_raw_event_binding,
 )
 from runtime.research.match_alerts import analyze as analyze_alerts
 
@@ -703,6 +708,280 @@ class ApiFootballMarketSnapshotTests(unittest.TestCase):
             )
             self.assertFalse(early_ch['market_model_ready'])
             self.assertEqual(early_ch['covered_fixture_count'], 0)
+
+    def test_default_request_interval_is_10s_in_collect_and_cli(self):
+        self.assertEqual(DEFAULT_REQUEST_INTERVAL_SECONDS, 10.0)
+        sig = inspect.signature(collect_api_football)
+        self.assertEqual(sig.parameters['request_interval_seconds'].default, 10.0)
+        cli_args = build_arg_parser().parse_args(['--out', 'dummy'])
+        self.assertEqual(cli_args.request_interval_seconds, 10.0)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'default_sleep'
+            now_utc = datetime.now(timezone.utc)
+            future_ko = (now_utc + timedelta(hours=6)).replace(microsecond=0)
+            future_ko_z = future_ko.isoformat().replace('+00:00', 'Z')
+            future_ko_af = future_ko.isoformat()
+            board = _espn_board(competition='esp.1', event_id='401882773', kickoff=future_ko_z)
+            af_fx = _af_fixtures_payload(fid=1570486, kickoff=future_ko_af)
+            af_od = _af_odds_payload(
+                fid=1570486, kickoff=future_ko_af,
+                update=(now_utc - timedelta(minutes=10)).isoformat(),
+            )
+            sleeps = []
+
+            def fake_fetch(url, path, *, credential=None):
+                cap = datetime.now(timezone.utc)
+                if 'site.api.espn.com' in url:
+                    return _write_raw(path.parent, path.name, board, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                if '/fixtures' in url:
+                    return _write_raw(path.parent, path.name, af_fx, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                return _write_raw(path.parent, path.name, af_od, url,
+                                  requested_at=cap - timedelta(seconds=1), captured_at=cap)
+
+            with patch.dict(os.environ, {'WCPP_API_FOOTBALL_KEY': 'test-af-secret-placeholder'}, clear=False), \
+                    patch('runtime.automation.api_football_market_snapshot.fetch', side_effect=fake_fetch), \
+                    patch('runtime.automation.api_football_market_snapshot.time.sleep', side_effect=sleeps.append):
+                res = collect_api_football(out, competition='esp.1', date='20261211')
+            self.assertEqual(res['status'], 'VALIDATED')
+            self.assertEqual(sleeps, [10.0])
+
+    def test_fixture_status_strict_ns_allowlist_in_collector_and_quote_contract(self):
+        target = {
+            'match_id': 'espn:401882773',
+            'competition': 'esp.1',
+            'cohort': 'esp.1',
+            'stage': 'regular',
+            'home_id': 'espn:3751',
+            'away_id': 'espn:243',
+            'kickoff_at': '2026-12-11T20:00:00Z',
+            'cutoff_at': self.now.isoformat(),
+        }
+        sides = {
+            'home': {'id': '3751', 'displayName': 'Elche'},
+            'away': {'id': '243', 'displayName': 'Sevilla'},
+        }
+        fixture = {
+            'match_id': 'espn:401882773',
+            'competition': 'esp.1',
+            'cohort': 'esp.1',
+            'stage': 'regular',
+            'score_basis': 'regulation_90',
+            'home': 'Elche',
+            'away': 'Sevilla',
+            'home_id': 'espn:3751',
+            'away_id': 'espn:243',
+            'kickoff_at': '2026-12-11T20:00:00Z',
+            'cutoff_at': self.now.isoformat(),
+        }
+        item = {
+            'provider_match_id': '1570486',
+            'period': 'regulation_90',
+            'bookmaker': 'pinnacle',
+            'market': '1x2',
+            'source_url': f'{BASE}/odds?fixture=1570486',
+        }
+        odds_payload = _af_odds_payload(fid=1570486)
+
+        # NS passes both matched_fixtures and verify_raw_event_binding.
+        ns_fx = _af_fixtures_payload(fid=1570486, status_short='NS')
+        self.assertEqual(
+            len(matched_fixtures([('1570486', ns_fx['response'][0])], target, sides,
+                                 league_id=140, cutoff=self.now.isoformat())),
+            1,
+        )
+        ns_bind = verify_raw_event_binding(
+            fixture, item, odds_payload, API_FOOTBALL_HOST, extra_events=[ns_fx],
+        )
+        self.assertEqual(ns_bind['status'], 'CONFIRMED')
+
+        # Non-NS statuses (PST, TBD, SUSP, INT, 1H, HT, 2H, FT, CANC, empty, None, missing status)
+        # must be skipped by matched_fixtures and fail-closed with RAW_EVENT_NOT_SCHEDULED in quote_contract.
+        non_ns_cases = [
+            ('PST', lambda e: e['fixture'].update(status={'short': 'PST'})),
+            ('TBD', lambda e: e['fixture'].update(status={'short': 'TBD'})),
+            ('SUSP', lambda e: e['fixture'].update(status={'short': 'SUSP'})),
+            ('INT', lambda e: e['fixture'].update(status={'short': 'INT'})),
+            ('1H', lambda e: e['fixture'].update(status={'short': '1H'})),
+            ('HT', lambda e: e['fixture'].update(status={'short': 'HT'})),
+            ('2H', lambda e: e['fixture'].update(status={'short': '2H'})),
+            ('FT', lambda e: e['fixture'].update(status={'short': 'FT'})),
+            ('CANC', lambda e: e['fixture'].update(status={'short': 'CANC'})),
+            ('empty_short', lambda e: e['fixture'].update(status={'short': ''})),
+            ('none_short', lambda e: e['fixture'].update(status={'short': None})),
+            ('missing_short', lambda e: e['fixture'].update(status={})),
+            ('missing_status', lambda e: e['fixture'].pop('status', None)),
+        ]
+        for label, mutate in non_ns_cases:
+            with self.subTest(status_case=label):
+                fx_payload = _af_fixtures_payload(fid=1570486, status_short='NS')
+                mutate(fx_payload['response'][0])
+                self.assertEqual(
+                    matched_fixtures([('1570486', fx_payload['response'][0])], target, sides,
+                                     league_id=140, cutoff=self.now.isoformat()),
+                    [],
+                )
+                res = verify_raw_event_binding(
+                    fixture, item, odds_payload, API_FOOTBALL_HOST, extra_events=[fx_payload],
+                )
+                self.assertEqual(res['status'], 'MISMATCH')
+                self.assertIn('RAW_EVENT_NOT_SCHEDULED', res['mismatch_reasons'])
+
+        # AET and PEN must still be skipped in matched_fixtures and report NON_REGULATION_90_SCOPE.
+        for extra_status in ('AET', 'PEN'):
+            with self.subTest(status_case=extra_status):
+                fx_payload = _af_fixtures_payload(fid=1570486, status_short=extra_status)
+                self.assertEqual(
+                    matched_fixtures([('1570486', fx_payload['response'][0])], target, sides,
+                                     league_id=140, cutoff=self.now.isoformat()),
+                    [],
+                )
+                res = verify_raw_event_binding(
+                    fixture, item, odds_payload, API_FOOTBALL_HOST, extra_events=[fx_payload],
+                )
+                self.assertEqual(res['status'], 'MISMATCH')
+                self.assertIn('NON_REGULATION_90_SCOPE', res['mismatch_reasons'])
+
+    def test_market_max_age_seconds_enforced_at_collect_and_build_entry(self):
+        invalid_values = (3601, 0, -1, True, False, 3600.0)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for idx, bad_age in enumerate(invalid_values):
+                with self.subTest(fn='collect', bad_age=bad_age):
+                    out = root / f'collect_{idx}'
+                    with self.assertRaises(ValueError):
+                        collect_api_football(
+                            out, competition='esp.1', date='20261211',
+                            market_max_age_seconds=bad_age, request_interval_seconds=0,
+                        )
+                    self.assertFalse(out.exists())
+                with self.subTest(fn='build', bad_age=bad_age):
+                    with self.assertRaises(ValueError):
+                        build_api_football_channel(
+                            root, {}, [], {},
+                            competition='esp.1', cutoff=self.now.isoformat(), now=self.now,
+                            market_max_age_seconds=bad_age,
+                        )
+
+    def test_unbound_or_conflicting_odds_response_circuit_breaks_batch(self):
+        now_utc = datetime.now(timezone.utc)
+        future_ko = (now_utc + timedelta(hours=6)).replace(microsecond=0)
+        future_ko_z = future_ko.isoformat().replace('+00:00', 'Z')
+        future_ko_af = future_ko.isoformat()
+        board = {
+            'leagues': [{'slug': 'esp.1', 'season': {'type': {'id': '1', 'type': 1, 'name': 'Regular Season'}}}],
+            'events': [
+                {
+                    'id': '401882773', 'date': future_ko_z, 'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{'competitors': [
+                        {'homeAway': 'home', 'team': {'id': '3751', 'displayName': 'Elche'}},
+                        {'homeAway': 'away', 'team': {'id': '243', 'displayName': 'Sevilla'}},
+                    ]}],
+                },
+                {
+                    'id': '401882774', 'date': future_ko_z, 'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{'competitors': [
+                        {'homeAway': 'home', 'team': {'id': '83', 'displayName': 'Barcelona'}},
+                        {'homeAway': 'away', 'team': {'id': '86', 'displayName': 'Real Madrid'}},
+                    ]}],
+                },
+            ],
+        }
+        af_fx = {
+            'get': 'fixtures',
+            'errors': [],
+            'response': [
+                _af_fixtures_payload(fid=1570486, kickoff=future_ko_af, home='Elche', away='Sevilla')['response'][0],
+                _af_fixtures_payload(fid=1570487, kickoff=future_ko_af, home='Barcelona', away='Real Madrid')['response'][0],
+            ],
+        }
+        upd = (now_utc - timedelta(minutes=10)).isoformat()
+        valid_entry = _af_odds_payload(fid=1570486, kickoff=future_ko_af, update=upd)['response'][0]
+        second_valid_odds = _af_odds_payload(fid=1570487, kickoff=future_ko_af, update=upd)
+        wrong_fid_entry = _af_odds_payload(fid=9999999, kickoff=future_ko_af, update=upd)['response'][0]
+        bool_fid_entry = copy.deepcopy(valid_entry)
+        bool_fid_entry['fixture']['id'] = True
+
+        # Empty response list with no errors means no pre-match odds posted yet for fixture 1:
+        # must NOT circuit-break; skip fixture 1 and collect valid odds for fixture 2.
+        with self.subTest(case='empty_response_continues_batch'), tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'empty_continues'
+            af_calls = []
+
+            def fake_fetch_empty_first(url, path, *, credential=None):
+                cap = datetime.now(timezone.utc)
+                if 'site.api.espn.com' in url:
+                    return _write_raw(path.parent, path.name, board, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                af_calls.append(url)
+                if '/fixtures' in url:
+                    return _write_raw(path.parent, path.name, af_fx, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                if 'fixture=1570486' in url:
+                    return _write_raw(path.parent, path.name, {'get': 'odds', 'errors': [], 'response': []}, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                return _write_raw(path.parent, path.name, second_valid_odds, url,
+                                  requested_at=cap - timedelta(seconds=1), captured_at=cap)
+
+            with patch.dict(os.environ, {'WCPP_API_FOOTBALL_KEY': 'test-af-secret-placeholder'}, clear=False), \
+                    patch('runtime.automation.api_football_market_snapshot.fetch', side_effect=fake_fetch_empty_first):
+                res = collect_api_football(out, competition='esp.1', date='20261211', request_interval_seconds=0)
+
+            self.assertNotEqual(res['status'], 'STOPPED_UPSTREAM_LIMIT')
+            self.assertEqual(res['status'], 'VALIDATED')
+            self.assertNotIn('stopped_reason', res)
+            self.assertTrue(res['market_model_ready'])
+            self.assertEqual(res['covered_fixture_count'], 1)
+            self.assertGreater(res['verified_quote_count'], 0)
+            self.assertEqual(len(af_calls), 3)
+            self.assertIn('fixture=1570486', af_calls[1])
+            self.assertIn('fixture=1570487', af_calls[2])
+            meta = json.loads((out / 'source-metadata.json').read_text(encoding='utf-8'))
+            self.assertEqual([m['file'] for m in meta['odds']], ['odds-1570486.json', 'odds-1570487.json'])
+            self.assertEqual([s['target']['match_id'] for s in res['snapshots']], ['espn:401882774'])
+
+        # Non-list response or non-empty response lacking a unique bound fixture.id must still circuit-break.
+        bad_payloads = [
+            ('non_list_response', {'get': 'odds', 'errors': [], 'response': {}}),
+            ('wrong_fixture_id', {'get': 'odds', 'errors': [], 'response': [wrong_fid_entry]}),
+            ('bool_fixture_id', {'get': 'odds', 'errors': [], 'response': [bool_fid_entry]}),
+            ('duplicate_entries', {'get': 'odds', 'errors': [], 'response': [valid_entry, copy.deepcopy(valid_entry)]}),
+            ('mixed_other_fixture', {'get': 'odds', 'errors': [], 'response': [valid_entry, wrong_fid_entry]}),
+        ]
+        for label, bad_odds in bad_payloads:
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / label
+                af_calls = []
+
+                def fake_fetch(url, path, *, credential=None, _bad=bad_odds):
+                    cap = datetime.now(timezone.utc)
+                    if 'site.api.espn.com' in url:
+                        return _write_raw(path.parent, path.name, board, url,
+                                          requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                    af_calls.append(url)
+                    if '/fixtures' in url:
+                        return _write_raw(path.parent, path.name, af_fx, url,
+                                          requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                    return _write_raw(path.parent, path.name, _bad, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+
+                with patch.dict(os.environ, {'WCPP_API_FOOTBALL_KEY': 'test-af-secret-placeholder'}, clear=False), \
+                        patch('runtime.automation.api_football_market_snapshot.fetch', side_effect=fake_fetch):
+                    res = collect_api_football(out, competition='esp.1', date='20261211', request_interval_seconds=0)
+
+                self.assertEqual(res['status'], 'STOPPED_UPSTREAM_LIMIT')
+                self.assertEqual(res['stopped_reason'], 'API_FOOTBALL_UNBOUND_ODDS_RESPONSE')
+                self.assertFalse(res['market_model_ready'])
+                self.assertEqual(res['verified_quote_count'], 0)
+                # Must stop immediately after 1 /fixtures + 1 unbound /odds (never requesting 2nd fixture).
+                self.assertEqual(len(af_calls), 2)
+                self.assertIn('fixture=1570486', af_calls[1])
+                meta = json.loads((out / 'source-metadata.json').read_text(encoding='utf-8'))
+                self.assertEqual(meta['odds'], [])
 
 
 if __name__ == '__main__':

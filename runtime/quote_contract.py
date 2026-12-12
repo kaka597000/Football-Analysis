@@ -1441,8 +1441,12 @@ def verify_raw_event_binding(
                     except (TypeError, ValueError):
                         mismatch.append('RAW_EVENT_KICKOFF_INVALID')
             fx_status = (raw_event.get('fixture') or {}).get('status')
-            if isinstance(fx_status, dict) and str(fx_status.get('short') or '').upper() in ('AET', 'PEN'):
+            short_raw = fx_status.get('short') if isinstance(fx_status, dict) else None
+            short_code = short_raw.strip().upper() if isinstance(short_raw, str) else ''
+            if short_code in ('AET', 'PEN'):
                 mismatch.append('NON_REGULATION_90_SCOPE')
+            elif short_code != 'NS':
+                mismatch.append('RAW_EVENT_NOT_SCHEDULED')
     else:
         matched_events = _find_odds_api_events(response, event_id)
         if not matched_events:
