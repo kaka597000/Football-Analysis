@@ -538,6 +538,172 @@ class ApiFootballMarketSnapshotTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 fetch_api_football(f'{BASE}/odds?apiKey=leaked', Path(tmp) / 'bad2.json')
 
+    def test_jpn1_2026_27_regular_season_and_api_football_reviewed_aliases(self):
+        from runtime.automation.api_football_market_snapshot import team_identity as af_team_identity
+        from runtime.quote_contract import resolve_reviewed_team_alias
+
+        reviewed_at = datetime.fromisoformat('2026-12-12T14:30:14+08:00')
+        before_review = (reviewed_at - timedelta(seconds=1)).isoformat()
+        at_review = reviewed_at.isoformat()
+        expected_aliases = [
+            ('3393', 'Tokyo Verdy 1969', 'Tokyo Verdy'),
+            ('7104', 'Shimizu S-Pulse', 'Shimizu S-pulse'),
+            ('19001', 'V-Varen Nagasaki', 'V-varen Nagasaki'),
+            ('7111', 'JEF United Ichihara-Chiba', 'JEF United Chiba'),
+            ('7115', 'Kashima Antlers', 'Kashima'),
+            ('3385', 'Urawa Red Diamonds', 'Urawa'),
+        ]
+        for espn_id, espn_name, af_name in expected_aliases:
+            with self.subTest(espn_id=espn_id, af_name=af_name):
+                team = {'id': espn_id, 'displayName': espn_name}
+                matched = af_team_identity(team, af_name, at_review, 'jpn.1')
+                self.assertIsNotNone(matched)
+                self.assertEqual(matched['espn_id'], espn_id)
+                self.assertEqual(matched['provider_name'], af_name)
+                # Strict review-time, espn_id, competition, and provider isolation
+                self.assertIsNone(af_team_identity(team, af_name, before_review, 'jpn.1'))
+                self.assertIsNone(af_team_identity({'id': '999999', 'displayName': espn_name}, af_name, at_review, 'jpn.1'))
+                self.assertIsNone(af_team_identity(team, af_name, at_review, 'aus.1'))
+
+                qc_rule = resolve_reviewed_team_alias(
+                    {'id': espn_id, 'name': espn_name}, af_name,
+                    competition='jpn.1', provider='api-football', cutoff=at_review,
+                )
+                self.assertIsNotNone(qc_rule)
+                self.assertEqual(qc_rule['cohort'], 'jpn.1')
+                self.assertIn('api-football', qc_rule['provider'])
+                self.assertIsNone(resolve_reviewed_team_alias(
+                    {'id': espn_id, 'name': espn_name}, af_name,
+                    competition='jpn.1', provider='api-football', cutoff=before_review,
+                ))
+                self.assertIsNone(resolve_reviewed_team_alias(
+                    {'id': espn_id, 'name': espn_name}, af_name,
+                    competition='jpn.1', provider='infersports', cutoff=at_review,
+                ))
+
+        # End-to-end J1 League 2026-27 (season.type.id='4', name='Regular Season', slug='regular-season')
+        # with an api-football reviewed alias (Urawa Red Diamonds <-> Urawa) must build, bridge, and certify.
+        ko = datetime(2026, 12, 13, 6, 0, tzinfo=timezone.utc)
+        now = datetime(2026, 12, 13, 4, 0, tzinfo=timezone.utc)
+        upd = (now - timedelta(minutes=25)).isoformat()
+        board = {
+            'leagues': [{
+                'slug': 'jpn.1',
+                'season': {
+                    'year': 2026,
+                    'displayName': '2026-27 Japanese J1 League',
+                    'type': {'id': '4', 'type': 14287, 'name': 'Regular Season', 'abbreviation': 'Regular Season'},
+                },
+            }],
+            'events': [{
+                'id': '401877508',
+                'date': ko.isoformat().replace('+00:00', 'Z'),
+                'season': {'year': 2026, 'type': 14287, 'slug': 'regular-season'},
+                'status': {'type': {'state': 'pre', 'completed': False}},
+                'competitions': [{'competitors': [
+                    {'homeAway': 'home', 'team': {'id': '3385', 'displayName': 'Urawa Red Diamonds'}},
+                    {'homeAway': 'away', 'team': {'id': '7112', 'displayName': 'Kawasaki Frontale'}},
+                ]}],
+            }],
+        }
+        af_fx = _af_fixtures_payload(
+            fid=1556189, league_id=98, league_name='J1 League',
+            round_name='Regular Season - 19',
+            kickoff=ko.isoformat(), home='Urawa', away='Kawasaki Frontale',
+        )
+        af_odds = _af_odds_payload(fid=1556189, league_id=98, kickoff=ko.isoformat(), update=upd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            runs_dir = Path(tmp) / 'runs'
+            run_dir = runs_dir / '20261213-jpn.1-live-apifootball'
+            run_dir.mkdir(parents=True)
+            req_t = now - timedelta(seconds=10)
+            cap_t = now - timedelta(seconds=5)
+            id_meta = _write_raw(
+                run_dir, 'identity.json', board,
+                ESPN_TEMPLATE.format(competition='jpn.1') + '?dates=20261213&limit=1000',
+                requested_at=req_t, captured_at=cap_t,
+            )
+            ev_meta = _write_raw(
+                run_dir, 'events.json', af_fx,
+                f'{BASE}/fixtures?date=2026-12-13',
+                requested_at=req_t, captured_at=cap_t,
+            )
+            od_meta = _write_raw(
+                run_dir, 'odds-1556189.json', af_odds,
+                f'{BASE}/odds?fixture=1556189',
+                requested_at=req_t, captured_at=cap_t,
+            )
+            channel = build_api_football_channel(
+                run_dir, ev_meta, [od_meta], id_meta,
+                competition='jpn.1', cutoff=now.isoformat(), now=now,
+            )
+            self.assertEqual(channel['status'], 'VALIDATED')
+            self.assertTrue(channel['market_model_ready'])
+            self.assertEqual(channel['eligible_fixture_count'], 1)
+            self.assertEqual(channel['covered_fixture_count'], 1)
+            self.assertEqual(channel['snapshots'][0]['target']['stage'], 'regular')
+            (run_dir / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
+
+            fixture = {
+                'match_id': 'espn:401877508',
+                'competition': 'jpn.1',
+                'cohort': 'jpn.1',
+                'stage': 'regular',
+                'score_basis': 'regulation_90',
+                'home': 'espn:3385',
+                'away': 'espn:7112',
+                'home_id': 'espn:3385',
+                'away_id': 'espn:7112',
+                'home_name': 'Urawa Red Diamonds',
+                'away_name': 'Kawasaki Frontale',
+                'kickoff_at': ko.isoformat(),
+                'cutoff_at': now.isoformat(),
+            }
+            attached, attach_meta = attach_market_bundle(fixture, market_dir=runs_dir, now=now)
+            self.assertEqual(attach_meta['status'], 'ATTACHED')
+            pred = run_prediction(attached)
+            self.assertEqual(pred['status'], 'AVAILABLE')
+            self.assertTrue(pred['formal_kpi_eligible'])
+            self.assertEqual(pred['market_quality_tier'], 'tier1_sharp_consensus')
+
+            # Backdating before reviewed_at must still reject the alias cleanly
+            early_now = reviewed_at - timedelta(minutes=5)
+            early_ko = early_now + timedelta(hours=2)
+            early_board = copy.deepcopy(board)
+            early_board['events'][0]['date'] = early_ko.astimezone(timezone.utc).isoformat().replace('+00:00', 'Z')
+            early_fx = _af_fixtures_payload(
+                fid=1556189, league_id=98, league_name='J1 League',
+                round_name='Regular Season - 19',
+                kickoff=early_ko.astimezone(timezone.utc).isoformat(), home='Urawa', away='Kawasaki Frontale',
+            )
+            early_od = _af_odds_payload(
+                fid=1556189, league_id=98,
+                kickoff=early_ko.astimezone(timezone.utc).isoformat(),
+                update=(early_now - timedelta(minutes=10)).astimezone(timezone.utc).isoformat(),
+            )
+            early_dir = Path(tmp) / 'early'
+            early_dir.mkdir()
+            e_req = early_now.astimezone(timezone.utc) - timedelta(seconds=10)
+            e_cap = early_now.astimezone(timezone.utc) - timedelta(seconds=5)
+            e_id = _write_raw(early_dir, 'identity.json', early_board,
+                              ESPN_TEMPLATE.format(competition='jpn.1') + '?dates=20261212&limit=1000',
+                              requested_at=e_req, captured_at=e_cap)
+            e_ev = _write_raw(early_dir, 'events.json', early_fx,
+                              f'{BASE}/fixtures?date=2026-12-12',
+                              requested_at=e_req, captured_at=e_cap)
+            e_od = _write_raw(early_dir, 'odds-1556189.json', early_od,
+                              f'{BASE}/odds?fixture=1556189',
+                              requested_at=e_req, captured_at=e_cap)
+            early_ch = build_api_football_channel(
+                early_dir, e_ev, [e_od], e_id,
+                competition='jpn.1',
+                cutoff=early_now.astimezone(timezone.utc).isoformat(),
+                now=early_now.astimezone(timezone.utc),
+            )
+            self.assertFalse(early_ch['market_model_ready'])
+            self.assertEqual(early_ch['covered_fixture_count'], 0)
+
 
 if __name__ == '__main__':
     unittest.main()
