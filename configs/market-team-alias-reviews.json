@@ -2693,5 +2693,185 @@
       "opponent_provider_name": "Ajax",
       "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
     }
+  },
+  {
+    "version": "club-identities-20261212-api-football-jpn.1-401877496",
+    "reviewed_at": "2026-12-12T14:30:14+08:00",
+    "provider": "api-football",
+    "provider_league_id": 98,
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3393",
+        "espn_name": "Tokyo Verdy 1969",
+        "provider_name": "Tokyo Verdy"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877496",
+      "provider_event_id": "1556183",
+      "kickoff_at": "2026-12-12T15:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "5ebc826792944dc6cf0f2f165f92c24f20526d9473dc3c528025127c23d0e72e",
+      "provider_events_url": "https://v3.football.api-sports.io/fixtures?date=2026-12-12",
+      "provider_events_sha256": "2c675d8d6d15995ab945fed0495fade7779aaa801e254c867e012466a93a7996",
+      "odds_source_url": "https://v3.football.api-sports.io/odds?fixture=1556183",
+      "raw_odds_sha256": "00594a228611c5dbf59ccf7be513062b24b0c34b441f1c3115474ec088e41c44",
+      "data_commit": "53e72548b1a2e6516b7937b0c139b1cae7902b52",
+      "freeze_path": "forecasts/issued-analyses/8bf32cf1bea7135cf52ea76d5e8d93339cad23978799380b67b7a909548ffdb2/000001.json",
+      "home_espn_id": "7102",
+      "away_espn_id": "3393",
+      "opponent_name": "Gamba Osaka",
+      "opponent_provider_name": "Gamba Osaka",
+      "review_method": "以 ESPN 赛程原件与 API-Football /fixtures 及 /odds 原始响应核对联赛 ID、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-api-football-jpn.1-401877519",
+    "reviewed_at": "2026-12-12T14:30:14+08:00",
+    "provider": "api-football",
+    "provider_league_id": 98,
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "7104",
+        "espn_name": "Shimizu S-Pulse",
+        "provider_name": "Shimizu S-pulse"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877519",
+      "provider_event_id": "1556188",
+      "kickoff_at": "2026-12-12T13:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "5ebc826792944dc6cf0f2f165f92c24f20526d9473dc3c528025127c23d0e72e",
+      "provider_events_url": "https://v3.football.api-sports.io/fixtures?date=2026-12-12",
+      "provider_events_sha256": "2c675d8d6d15995ab945fed0495fade7779aaa801e254c867e012466a93a7996",
+      "data_commit": "53e72548b1a2e6516b7937b0c139b1cae7902b52",
+      "retention_path": "market/runs/20261212-aus.1-live-0619Z-apifootball/events.json",
+      "home_espn_id": "7104",
+      "away_espn_id": "7477",
+      "opponent_name": "Vissel Kobe",
+      "opponent_provider_name": "Vissel Kobe",
+      "review_method": "以 ESPN 赛程原件与 API-Football /fixtures 原始响应核对联赛 ID、开球时刻、主客队名（含大小写逐字差异）及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-api-football-jpn.1-401877507",
+    "reviewed_at": "2026-12-12T14:30:14+08:00",
+    "provider": "api-football",
+    "provider_league_id": 98,
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "19001",
+        "espn_name": "V-Varen Nagasaki",
+        "provider_name": "V-varen Nagasaki"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877507",
+      "provider_event_id": "1556190",
+      "kickoff_at": "2026-12-13T12:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "5ebc826792944dc6cf0f2f165f92c24f20526d9473dc3c528025127c23d0e72e",
+      "provider_events_url": "https://v3.football.api-sports.io/fixtures?date=2026-12-13",
+      "provider_events_sha256": "14c9cfa8d8d07c7a5d72049f24a0b0512558128ff973e5d0101d0dcd08ea4967",
+      "home_espn_id": "7116",
+      "away_espn_id": "19001",
+      "opponent_name": "Yokohama F. Marinos",
+      "opponent_provider_name": "Yokohama F. Marinos",
+      "review_method": "以 ESPN 赛程原件与 API-Football /fixtures 原始响应核对联赛 ID、开球时刻、主客队名（含大小写逐字差异）及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-api-football-jpn.1-401877517",
+    "reviewed_at": "2026-12-12T14:30:14+08:00",
+    "provider": "api-football",
+    "provider_league_id": 98,
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "7111",
+        "espn_name": "JEF United Ichihara-Chiba",
+        "provider_name": "JEF United Chiba"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877517",
+      "provider_event_id": "1556184",
+      "kickoff_at": "2026-12-13T13:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261213",
+      "identity_sha256": "31c1b81aba18e1b6d73a05b67eff7cfbb5af85a3b067cf4ac88f1f4d5d31ee30",
+      "provider_events_url": "https://v3.football.api-sports.io/fixtures?date=2026-12-13",
+      "provider_events_sha256": "14c9cfa8d8d07c7a5d72049f24a0b0512558128ff973e5d0101d0dcd08ea4967",
+      "home_espn_id": "21361",
+      "away_espn_id": "7111",
+      "opponent_name": "Kyoto Sanga",
+      "opponent_provider_name": "Kyoto Sanga",
+      "review_method": "以 ESPN 赛程原件与 API-Football /fixtures 原始响应核对联赛 ID、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-api-football-jpn.1-401877505",
+    "reviewed_at": "2026-12-12T14:30:14+08:00",
+    "provider": "api-football",
+    "provider_league_id": 98,
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "7115",
+        "espn_name": "Kashima Antlers",
+        "provider_name": "Kashima"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877505",
+      "provider_event_id": "1556187",
+      "kickoff_at": "2026-12-13T13:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261213",
+      "identity_sha256": "31c1b81aba18e1b6d73a05b67eff7cfbb5af85a3b067cf4ac88f1f4d5d31ee30",
+      "provider_events_url": "https://v3.football.api-sports.io/fixtures?date=2026-12-13",
+      "provider_events_sha256": "14c9cfa8d8d07c7a5d72049f24a0b0512558128ff973e5d0101d0dcd08ea4967",
+      "home_espn_id": "7114",
+      "away_espn_id": "7115",
+      "opponent_name": "Sanfrecce Hiroshima",
+      "opponent_provider_name": "Sanfrecce Hiroshima",
+      "review_method": "以 ESPN 赛程原件与 API-Football /fixtures 原始响应核对联赛 ID、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-api-football-jpn.1-401877508",
+    "reviewed_at": "2026-12-12T14:30:14+08:00",
+    "provider": "api-football",
+    "provider_league_id": 98,
+    "cohort": "jpn.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3385",
+        "espn_name": "Urawa Red Diamonds",
+        "provider_name": "Urawa"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401877508",
+      "provider_event_id": "1556189",
+      "kickoff_at": "2026-12-13T14:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/jpn.1/scoreboard?dates=20261213",
+      "identity_sha256": "31c1b81aba18e1b6d73a05b67eff7cfbb5af85a3b067cf4ac88f1f4d5d31ee30",
+      "provider_events_url": "https://v3.football.api-sports.io/fixtures?date=2026-12-13",
+      "provider_events_sha256": "14c9cfa8d8d07c7a5d72049f24a0b0512558128ff973e5d0101d0dcd08ea4967",
+      "home_espn_id": "3385",
+      "away_espn_id": "7112",
+      "opponent_name": "Kawasaki Frontale",
+      "opponent_provider_name": "Kawasaki Frontale",
+      "review_method": "以 ESPN 赛程原件与 API-Football /fixtures 原始响应核对联赛 ID、开球时刻、主客队名及 ESPN ID。"
+    }
   }
 ]

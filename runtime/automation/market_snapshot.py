@@ -197,12 +197,27 @@ ADDITIONAL_ALIAS_REVIEWS = json.loads((Path(__file__).resolve().parents[2]
     / 'configs' / 'market-team-alias-reviews.json').read_text(encoding='utf-8'))
 
 
+def _review_matches_provider(review, provider):
+    """Return True iff review explicitly applies to the given provider (default the-odds-api)."""
+    if not isinstance(review, dict):
+        return False
+    raw = review.get('provider', 'the-odds-api')
+    if isinstance(raw, str):
+        providers = {raw.strip().casefold()}
+    elif isinstance(raw, (list, tuple, set, frozenset)):
+        providers = {str(p).strip().casefold() for p in raw if isinstance(p, str) and p.strip()}
+    else:
+        providers = set()
+    return provider.strip().casefold() in providers
+
+
 def alias_registry(competition):
     # Keep PR39's Nations registry and evidence hashes unchanged.
     if competition == 'uefa.nations':
         return ALIAS_REGISTRY
     return {'version': 'brazil-alias-registry-20261118-1' if competition == 'bra.1' else 'competition-alias-registry-20261117-1',
-            'reviews': [r for r in ADDITIONAL_ALIAS_REVIEWS if r['cohort'] == competition]}
+            'reviews': [r for r in ADDITIONAL_ALIAS_REVIEWS
+                        if r['cohort'] == competition and _review_matches_provider(r, 'the-odds-api')]}
 
 
 def review_sha(review):
@@ -297,13 +312,30 @@ def _phase_code(value):
     return None
 
 
-def _phase_type(value):
+def _is_explicit_regular_season_phase_dict(value):
+    """True iff an ESPN season.type dict explicitly names Regular Season with a non-postseason code."""
+    if not isinstance(value, dict):
+        return False
+    if any(_has_non_regular_marker(value.get(k)) for k in _PHASE_TEXT_FIELDS):
+        return False
+    name = value.get('name')
+    if not (isinstance(name, str) and name.strip().casefold() == 'regular season'):
+        return False
+    code = _phase_code(value.get('type'))
+    return code is not None and code not in (2, 3, 4)
+
+
+def _phase_type(value, *, allow_named_regular_id=False):
     if isinstance(value, dict):
         raw_id = value.get('id')
         code = _phase_code(value.get('type'))
-        veto = (raw_id is not None and _phase_code(raw_id) != 1
-                or any(_has_non_regular_marker(value.get(k)) for k in _PHASE_TEXT_FIELDS))
-        return code, _phase_code(raw_id) == 1, veto or code in (2, 3, 4)
+        named_regular = allow_named_regular_id and _is_explicit_regular_season_phase_dict(value)
+        is_regular = _phase_code(raw_id) == 1 or named_regular
+        veto = (
+            (raw_id is not None and not is_regular)
+            or any(_has_non_regular_marker(value.get(k)) for k in _PHASE_TEXT_FIELDS)
+        )
+        return code, is_regular, veto or code in (2, 3, 4)
     code = _phase_code(value)
     return code, code == 1, _has_non_regular_marker(value) or code in (2, 3, 4)
 
@@ -414,7 +446,12 @@ def _is_regular_season_event(board, event, competition):
     if not isinstance(season, dict) or any(_has_non_regular_marker(season.get(k)) for k in _PHASE_TEXT_FIELDS):
         return False
     norm_slug = _season_text(season.get('slug'))
-    ev_code, event_regular, veto = _phase_type(season.get('type'))
+    # ESPN's 2026-27 J1 League transition season assigns season.type.id='4' while
+    # explicitly marking name='Regular Season' and event season.slug='regular-season'.
+    allow_jpn1_named_regular = competition == 'jpn.1' and norm_slug == 'regular-season'
+    ev_code, event_regular, veto = _phase_type(
+        season.get('type'), allow_named_regular_id=allow_jpn1_named_regular,
+    )
     if not norm_slug or veto:
         return False
 
@@ -427,13 +464,17 @@ def _is_regular_season_event(board, event, competition):
             continue
         if any(_has_non_regular_marker(lg_season.get(k)) for k in _PHASE_TEXT_FIELDS):
             return False
-        lg_code, regular, veto = _phase_type(lg_season.get('type'))
+        lg_code, regular, veto = _phase_type(
+            lg_season.get('type'), allow_named_regular_id=allow_jpn1_named_regular,
+        )
         if veto or (ev_code is not None and lg_code is not None and ev_code != lg_code):
             return False
         if regular and ev_code is not None and ev_code == lg_code:
             league_mapping = True
         for phase in lg_season.get('types') or []:
-            code, regular, veto = _phase_type(phase)
+            code, regular, veto = _phase_type(
+                phase, allow_named_regular_id=allow_jpn1_named_regular,
+            )
             if ev_code is not None and (code == ev_code or isinstance(phase, dict) and _phase_code(phase.get('id')) == ev_code):
                 if veto:
                     return False

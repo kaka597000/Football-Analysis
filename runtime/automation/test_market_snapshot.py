@@ -335,21 +335,39 @@ class MarketSnapshotTests(unittest.TestCase):
             self.assertFalse(self.run_case(bad, competition='bra.1')['market_model_ready'])
 
     def test_new_aliases_keep_scope_id_and_review_time_boundaries(self):
+        from automation.market_snapshot import alias_registry
+
         for review in ADDITIONAL_ALIAS_REVIEWS:
             rule = review['teams'][0]
-            team = {'id':rule['espn_id'], 'displayName':rule['espn_name']}
+            team = {'id': rule['espn_id'], 'displayName': rule['espn_name']}
             at = datetime.fromisoformat(review['reviewed_at'])
+            if review.get('provider', 'the-odds-api') != 'the-odds-api':
+                # Non-Odds-API aliases (e.g. api-football) must stay isolated from the-odds-api registry.
+                self.assertNotIn(review, alias_registry(review['cohort'])['reviews'])
+                if rule['espn_name'] != rule['provider_name'] and review['provider'] == 'api-football':
+                    # Distinct provider-only spellings must not resolve through market_snapshot.team_identity
+                    # unless an independent the-odds-api review also exists for the exact pair.
+                    odds_pairs = {
+                        (t['espn_id'], t['espn_name'], t['provider_name'])
+                        for r in alias_registry(review['cohort'])['reviews']
+                        for t in r['teams']
+                    }
+                    if (rule['espn_id'], rule['espn_name'], rule['provider_name']) not in odds_pairs:
+                        self.assertIsNone(team_identity(team, rule['provider_name'], at.isoformat(), review['cohort']))
+                continue
             args = (team, rule['provider_name'], at.isoformat(), review['cohort'])
             self.assertEqual(team_identity(*args), rule)
             self.assertIsNone(team_identity(team, rule['provider_name'], (at - timedelta(seconds=1)).isoformat(), review['cohort']))
-            self.assertIsNone(team_identity(dict(team,id='999'),*args[1:]))
-            other = 'bra.1' if review['cohort']=='uefa.nations' else 'uefa.nations'
-            self.assertIsNone(team_identity(team,rule['provider_name'],args[2],other))
+            self.assertIsNone(team_identity(dict(team, id='999'), *args[1:]))
+            other = 'bra.1' if review['cohort'] == 'uefa.nations' else 'uefa.nations'
+            self.assertIsNone(team_identity(team, rule['provider_name'], args[2], other))
 
     def test_new_alias_snapshot_records_its_own_review_not_the_old_catalog(self):
         from automation.market_snapshot import SCOPES
 
         for review in ADDITIONAL_ALIAS_REVIEWS:
+            if review.get('provider', 'the-odds-api') != 'the-odds-api':
+                continue
             rule = review['teams'][0]
             at = datetime.fromisoformat(review['reviewed_at'])
             if review['cohort'] in {'aus.1', 'usa.1', 'ger.dfb_pokal', 'ita.coppa_italia'}:
@@ -742,6 +760,74 @@ class MarketSnapshotTests(unittest.TestCase):
                 )
                 self.assertFalse(res['market_model_ready'])
                 self.assertEqual(res['eligible_fixture_count'], 0)
+
+    def test_jpn1_2026_27_regular_season_phase_id_4_allowed_and_fail_closed(self):
+        # ESPN's real 2026-27 J1 League regular-season shape uses season.type.id='4' with
+        # explicit name='Regular Season', positive type=14287, and event season.slug='regular-season'.
+        def setup_jpn1_ok(o, b):
+            b['leagues'] = [{
+                'slug': 'jpn.1',
+                'season': {
+                    'year': 2026,
+                    'displayName': '2026-27 Japanese J1 League',
+                    'type': {'id': '4', 'type': 14287, 'name': 'Regular Season', 'abbreviation': 'Regular Season'},
+                },
+            }]
+            b['events'][0]['season'] = {'year': 2026, 'type': 14287, 'slug': 'regular-season'}
+            o[0]['sport_key'] = 'soccer_japan_j_league'
+
+        res_ok = self.run_case(setup_jpn1_ok, competition='jpn.1')
+        self.assertTrue(res_ok['market_model_ready'])
+        self.assertEqual(res_ok['covered_fixture_count'], 1)
+        self.assertEqual(res_ok['snapshots'][0]['target']['stage'], 'regular')
+
+        # Strict fail-closed boundaries: non-regular names/slugs/codes, mismatched codes, and other leagues stay rejected.
+        rejected = [
+            (
+                'jpn.1', 'soccer_japan_j_league',
+                {'id': '4', 'type': 14287, 'name': 'Relegation Playoffs', 'abbreviation': 'Playoffs'},
+                {'year': 2026, 'type': 14287, 'slug': 'regular-season'},
+            ),
+            (
+                'jpn.1', 'soccer_japan_j_league',
+                {'id': '4', 'type': 14287, 'name': 'Regular Season', 'abbreviation': 'Playoffs'},
+                {'year': 2026, 'type': 14287, 'slug': 'regular-season'},
+            ),
+            (
+                'jpn.1', 'soccer_japan_j_league',
+                {'id': '4', 'type': 2, 'name': 'Regular Season', 'abbreviation': 'Regular Season'},
+                {'year': 2026, 'type': 2, 'slug': 'regular-season'},
+            ),
+            (
+                'jpn.1', 'soccer_japan_j_league',
+                {'id': '4', 'type': 14287, 'name': 'Regular Season', 'abbreviation': 'Regular Season'},
+                {'year': 2026, 'type': 99999, 'slug': 'regular-season'},
+            ),
+            (
+                'jpn.1', 'soccer_japan_j_league',
+                {'id': '4', 'type': 14287, 'name': 'Regular Season', 'abbreviation': 'Regular Season'},
+                {'year': 2026, 'type': 14287, 'slug': '2026-27-j1-league-playoffs'},
+            ),
+            (
+                'jpn.1', 'soccer_japan_j_league',
+                {'id': '4', 'type': 14287, 'name': 'Regular Season', 'abbreviation': 'Regular Season'},
+                {'year': 2026, 'type': 14287, 'slug': '2026-j1-league'},
+            ),
+            (
+                'ita.1', 'soccer_italy_serie_a',
+                {'id': '4', 'type': 14240, 'name': 'Regular Season', 'abbreviation': 'Regular Season'},
+                {'year': 2026, 'type': 14240, 'slug': 'regular-season'},
+            ),
+        ]
+        for idx, (comp, sport_key, lg_type, ev_season) in enumerate(rejected):
+            with self.subTest(case=idx, comp=comp, lg_type=lg_type, ev_season=ev_season):
+                def setup_bad(o, b, _comp=comp, _sk=sport_key, _lt=lg_type, _es=ev_season):
+                    b['leagues'] = [{'slug': _comp, 'season': {'year': 2026, 'type': dict(_lt)}}]
+                    b['events'][0]['season'] = dict(_es)
+                    o[0]['sport_key'] = _sk
+                res_bad = self.run_case(setup_bad, competition=comp)
+                self.assertFalse(res_bad['market_model_ready'])
+                self.assertEqual(res_bad['eligible_fixture_count'], 0)
 
 
 if __name__ == '__main__':
