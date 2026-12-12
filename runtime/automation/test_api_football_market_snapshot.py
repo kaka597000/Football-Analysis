@@ -901,12 +901,51 @@ class ApiFootballMarketSnapshotTests(unittest.TestCase):
         }
         upd = (now_utc - timedelta(minutes=10)).isoformat()
         valid_entry = _af_odds_payload(fid=1570486, kickoff=future_ko_af, update=upd)['response'][0]
+        second_valid_odds = _af_odds_payload(fid=1570487, kickoff=future_ko_af, update=upd)
         wrong_fid_entry = _af_odds_payload(fid=9999999, kickoff=future_ko_af, update=upd)['response'][0]
         bool_fid_entry = copy.deepcopy(valid_entry)
         bool_fid_entry['fixture']['id'] = True
 
+        # Empty response list with no errors means no pre-match odds posted yet for fixture 1:
+        # must NOT circuit-break; skip fixture 1 and collect valid odds for fixture 2.
+        with self.subTest(case='empty_response_continues_batch'), tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / 'empty_continues'
+            af_calls = []
+
+            def fake_fetch_empty_first(url, path, *, credential=None):
+                cap = datetime.now(timezone.utc)
+                if 'site.api.espn.com' in url:
+                    return _write_raw(path.parent, path.name, board, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                af_calls.append(url)
+                if '/fixtures' in url:
+                    return _write_raw(path.parent, path.name, af_fx, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                if 'fixture=1570486' in url:
+                    return _write_raw(path.parent, path.name, {'get': 'odds', 'errors': [], 'response': []}, url,
+                                      requested_at=cap - timedelta(seconds=1), captured_at=cap)
+                return _write_raw(path.parent, path.name, second_valid_odds, url,
+                                  requested_at=cap - timedelta(seconds=1), captured_at=cap)
+
+            with patch.dict(os.environ, {'WCPP_API_FOOTBALL_KEY': 'test-af-secret-placeholder'}, clear=False), \
+                    patch('runtime.automation.api_football_market_snapshot.fetch', side_effect=fake_fetch_empty_first):
+                res = collect_api_football(out, competition='esp.1', date='20261211', request_interval_seconds=0)
+
+            self.assertNotEqual(res['status'], 'STOPPED_UPSTREAM_LIMIT')
+            self.assertEqual(res['status'], 'VALIDATED')
+            self.assertNotIn('stopped_reason', res)
+            self.assertTrue(res['market_model_ready'])
+            self.assertEqual(res['covered_fixture_count'], 1)
+            self.assertGreater(res['verified_quote_count'], 0)
+            self.assertEqual(len(af_calls), 3)
+            self.assertIn('fixture=1570486', af_calls[1])
+            self.assertIn('fixture=1570487', af_calls[2])
+            meta = json.loads((out / 'source-metadata.json').read_text(encoding='utf-8'))
+            self.assertEqual([m['file'] for m in meta['odds']], ['odds-1570487.json'])
+
+        # Non-list response or non-empty response lacking a unique bound fixture.id must still circuit-break.
         bad_payloads = [
-            ('empty_response', {'get': 'odds', 'errors': [], 'response': []}),
+            ('non_list_response', {'get': 'odds', 'errors': [], 'response': {}}),
             ('wrong_fixture_id', {'get': 'odds', 'errors': [], 'response': [wrong_fid_entry]}),
             ('bool_fixture_id', {'get': 'odds', 'errors': [], 'response': [bool_fid_entry]}),
             ('duplicate_entries', {'get': 'odds', 'errors': [], 'response': [valid_entry, copy.deepcopy(valid_entry)]}),
