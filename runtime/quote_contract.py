@@ -114,6 +114,31 @@ INFER_LEAGUE_MAP = {
     'lg_BEJAVP29': ('uefa.nations', 'UEFANLA', 'A'),
     'lg_4GXKQVPJ': ('uefa.nations', 'UEFANLB', 'B'),
     'lg_FDN4KCTA': ('uefa.nations', 'UEFANLC', 'C'),
+    # Live-verified club competitions (/v1/events cross-checked against ESPN scoreboards, 2026-12-12).
+    'lg_T9268DXK': ('eng.1', 'ENPL', None),
+    'lg_PYBWSDEA': ('esp.1', 'SPA', None),
+    'lg_PGYWSDEA': ('ger.1', 'GER', None),
+    'lg_QXCSBRME': ('ita.1', 'ITA', None),
+    'lg_CNSP3BPA': ('fra.1', 'FRA', None),
+    'lg_EH3F3MDQ': ('ned.1', 'HOL', None),
+    'lg_HB26EKC0': ('por.1', 'PorSL', None),
+    'lg_NVRGJ4SZ': ('eng.2', 'EFLC', None),
+    'lg_WG8R6XBG': ('ger.2', 'GER2', None),
+    'lg_T99K68DX': ('ita.2', 'ITA B', None),
+    'lg_WHR6XBGZ': ('esp.2', 'SPA2', None),
+    'lg_YS9BW2MS': ('fra.2', 'Fr2', None),
+    'lg_VWS270YX': ('jpn.1', 'Jap1', None),
+    'lg_CGP3BPAW': ('aus.1', 'AUSLA', None),
+    'lg_D98PZVKX': ('nor.1', 'NOR', None),
+    'lg_V6NS270Y': ('usa.1', 'MLS', None),
+    'lg_CNBP3BPA': ('uefa.champions', 'UCL', None),
+    'lg_PVTBWSDE': ('uefa.europa.conf', 'UECL', None),
+    'lg_E21F3MDQ': ('sco.1', 'SCO', None),
+    'lg_VTRS270Y': ('tur.1', 'TSL', None),
+    'lg_EZF3MDQY': ('aut.1', 'AUTB', None),
+    'lg_84ZGM79R': ('gre.1', 'Greece1', None),
+    'lg_EX4F3MDQ': ('ksa.1', 'SaudiPL', None),
+    'lg_NTFNGJ4S': ('arg.1', 'ArgLP', None),
 }
 INFER_LEAGUE_NAME_MAP = {name: (comp, lid, grade) for lid, (comp, name, grade) in INFER_LEAGUE_MAP.items()}
 # Live-verified API-Football v3 league IDs (/leagues?current=true, 2026-12-11).
@@ -1550,16 +1575,22 @@ def verify_raw_event_binding(
         sport = raw_event.get('sport')
         if sport is not None and str(sport).strip().casefold() != 'football':
             mismatch.append('RAW_EVENT_SPORT_MISMATCH')
+        status = raw_event.get('status')
+        if status is not None and str(status).strip().casefold() != 'scheduled':
+            mismatch.append('RAW_EVENT_NOT_SCHEDULED')
         league = raw_event.get('league')
         if isinstance(league, dict) and (league.get('id') or league.get('name')):
             lid = league.get('id')
             lname = league.get('name')
             mapped = INFER_LEAGUE_MAP.get(lid) if lid in INFER_LEAGUE_MAP else None
+            expected_lid = lid if mapped is not None else None
             if mapped is None and lname in INFER_LEAGUE_NAME_MAP:
-                c, _, g = INFER_LEAGUE_NAME_MAP[lname]
+                c, expected_lid, g = INFER_LEAGUE_NAME_MAP[lname]
                 mapped = (c, lname, g)
             if mapped is not None:
                 raw_comp, expected_lname, raw_grade = mapped
+                if lid and expected_lid and lid != expected_lid:
+                    mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
                 if lname and lname != expected_lname:
                     mismatch.append('RAW_EVENT_COMPETITION_MISMATCH')
                 if comp_code and comp_code != raw_comp:
