@@ -10,6 +10,7 @@ from collections import Counter, defaultdict
 from datetime import datetime, timezone
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import stat
@@ -91,6 +92,7 @@ except ModuleNotFoundError:
 BASE = f'https://{API_FOOTBALL_HOST}'
 ESPN_TEMPLATE = 'https://site.api.espn.com/apis/site/v2/sports/soccer/{competition}/scoreboard'
 MAX_AGE_SECONDS = 3600
+DEFAULT_REQUEST_INTERVAL_SECONDS = 10.0
 MAX_RESPONSE_BYTES = 8 * 1024 * 1024
 SERVICE_STOP_HTTP_STATUSES = frozenset({401, 403, 429})
 SHARP_BOOKMAKERS = frozenset({'pinnacle', 'betfair', 'betfair exchange', 'bet365'})
@@ -258,7 +260,8 @@ def matched_fixtures(fixtures, target, sides, *, league_id, cutoff):
             if lg.get('id') != league_id or isinstance(lg.get('id'), bool):
                 continue
             fx_status = fx.get('status') if isinstance(fx.get('status'), dict) else {}
-            if str(fx_status.get('short') or '').upper() in ('FT', 'AET', 'PEN', 'CANC', 'ABD', 'AWD', 'WO'):
+            raw_short = fx_status.get('short')
+            if not isinstance(raw_short, str) or raw_short.strip().upper() != 'NS':
                 continue
             if abs(aware(fx['date']) - aware(target['kickoff_at'])) > KICKOFF_TIME_TOLERANCE:
                 continue
@@ -290,11 +293,34 @@ def _select_main_total_line(lines):
     )
 
 
+def _validate_market_max_age_seconds(market_max_age_seconds):
+    """Require a positive integer market_max_age_seconds within MAX_AGE_SECONDS (3600)."""
+    if type(market_max_age_seconds) is not int or not 1 <= market_max_age_seconds <= MAX_AGE_SECONDS:
+        raise ValueError(f'market_max_age_seconds must be an int in [1, {MAX_AGE_SECONDS}]')
+
+
+def _has_unique_bound_odds_entry(parsed_odds, fid):
+    """Return True iff /odds response has exactly one entry bound to fid (non-bool)."""
+    target_fid = _api_football_event_id(fid)
+    if target_fid is None or not isinstance(parsed_odds, dict):
+        return False
+    if parsed_odds.get('get') not in (None, 'odds'):
+        return False
+    entries = parsed_odds.get('response')
+    if not isinstance(entries, list) or len(entries) != 1:
+        return False
+    entry = entries[0]
+    if not isinstance(entry, dict) or not isinstance(entry.get('fixture'), dict):
+        return False
+    return _api_football_event_id(entry['fixture'].get('id')) == target_fid
+
+
 def build(root, events_meta, odds_meta, identity_meta, *, competition, cutoff, now=None,
           market_max_age_seconds=MAX_AGE_SECONDS):
     """Build a verified WCPP-MARKET-CHANNEL-1 payload from retained API-Football files."""
     if competition not in SCOPES:
         raise ValueError(f'unsupported competition: {competition}')
+    _validate_market_max_age_seconds(market_max_age_seconds)
     now = now or datetime.now(timezone.utc)
     if aware(cutoff) > now:
         raise ValueError('future cutoff')
@@ -521,13 +547,18 @@ def write(path, value):
 
 
 def collect(out, *, competition='eng.1', date=None, season=None, max_events=25,
-            market_max_age_seconds=MAX_AGE_SECONDS, request_interval_seconds=6.5):
+            market_max_age_seconds=MAX_AGE_SECONDS,
+            request_interval_seconds=DEFAULT_REQUEST_INTERVAL_SECONDS):
     """Collect ESPN scoreboard + API-Football fixtures & pre-match odds with circuit breaking."""
     if competition not in SCOPES:
         raise ValueError(f'unsupported competition: {competition}')
     if type(max_events) is not int or not 1 <= max_events <= 50:
         raise ValueError('bounded max_events required')
-    if isinstance(request_interval_seconds, bool) or request_interval_seconds < 0:
+    _validate_market_max_age_seconds(market_max_age_seconds)
+    if (isinstance(request_interval_seconds, bool)
+            or not isinstance(request_interval_seconds, (int, float))
+            or not math.isfinite(request_interval_seconds)
+            or request_interval_seconds < 0):
         raise ValueError('non-negative request_interval_seconds required')
     day = date or datetime.now(timezone.utc).strftime('%Y%m%d')
     provider_day = datetime.strptime(day, '%Y%m%d').strftime('%Y-%m-%d')
@@ -631,6 +662,9 @@ def collect(out, *, competition='eng.1', date=None, season=None, max_events=25,
             if _api_football_has_errors(parsed_odds):
                 stopped_reason = 'API_FOOTBALL_ERRORS_PAYLOAD'
                 break
+            if not _has_unique_bound_odds_entry(parsed_odds, fid):
+                stopped_reason = 'API_FOOTBALL_UNBOUND_ODDS_RESPONSE'
+                break
             odds_metas.append(ometa)
 
         metadata['odds'] = odds_metas
@@ -669,7 +703,7 @@ def collect(out, *, competition='eng.1', date=None, season=None, max_events=25,
         return result
 
 
-if __name__ == '__main__':
+def build_arg_parser():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--out', required=True)
     parser.add_argument('--competition', choices=sorted(SCOPES), default='eng.1')
@@ -678,8 +712,12 @@ if __name__ == '__main__':
                         help='Optional API-Football season year (when omitted, queries /fixtures?date=YYYY-MM-DD)')
     parser.add_argument('--max-events', type=int, default=25)
     parser.add_argument('--market-max-age-seconds', type=int, default=MAX_AGE_SECONDS)
-    parser.add_argument('--request-interval-seconds', type=float, default=6.5)
-    args = parser.parse_args()
+    parser.add_argument('--request-interval-seconds', type=float, default=DEFAULT_REQUEST_INTERVAL_SECONDS)
+    return parser
+
+
+if __name__ == '__main__':
+    args = build_arg_parser().parse_args()
     out_result = collect(
         args.out,
         competition=args.competition,
