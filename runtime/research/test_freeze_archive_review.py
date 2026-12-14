@@ -1495,6 +1495,84 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             self.assertEqual(flip_diag['all']['strict']['win'], 0)
             self.assertEqual(flip_diag['all']['legacy']['win'], 2)
 
+    def test_wdl_confidence_tier_buckets_boundaries_and_markdown_rendering(self):
+        # Unit boundary checks for non-finite / malformed probabilities and exact 0.55 threshold.
+        for bad in (None, float('nan'), float('inf'), float('-inf'), '0.60', True, False, -0.01, 1.01):
+            with self.subTest(bad_prob=bad):
+                prob = far._predicted_wdl_probability('AVAILABLE', 'home', {'home': bad, 'draw': 0.2, 'away': 0.2})
+                self.assertIsNone(prob)
+                self.assertEqual(far._wdl_confidence_tier('AVAILABLE', prob, 'none'), 'unknown')
+        self.assertEqual(far._wdl_confidence_tier('AVAILABLE', 0.55, 'none'), 'high_conf_clean')
+        self.assertEqual(far._wdl_confidence_tier('AVAILABLE', 0.55, 'watch'), 'high_conf_clean')
+        self.assertEqual(far._wdl_confidence_tier('AVAILABLE', 0.55, 'unavailable'), 'high_conf_clean')
+        self.assertEqual(far._wdl_confidence_tier('AVAILABLE', 0.55, 'high'), 'high_conf_upset_alert')
+        self.assertEqual(far._wdl_confidence_tier('AVAILABLE', 0.549999, 'none'), 'low_conf_tossup')
+        self.assertEqual(far._wdl_confidence_tier('AVAILABLE', 0.549999, 'high'), 'low_conf_tossup')
+        self.assertEqual(far._wdl_confidence_tier('ABSTAIN', 0.80, 'none'), 'unknown')
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = (
+                # 1. Exact 0.55 boundary with UP=none -> high_conf_clean (WDL hit)
+                ('espn:8801', _make_payload(
+                    comp='eng.1', wdl='home', wdl_probs={'home': 0.55, 'draw': 0.25, 'away': 0.20}, up_level='none',
+                ), (2, 1), 0.55, 'high_conf_clean'),
+                # 2. High conf (>=0.55) with UP=watch -> still high_conf_clean (WDL hit)
+                ('espn:8802', _make_payload(
+                    comp='eng.1', wdl='away', wdl_probs={'home': 0.18, 'draw': 0.22, 'away': 0.60},
+                    up_level='watch', fav_side='away', primary='1-2', top3=('1-2', '0-1', '1-1'),
+                ), (0, 2), 0.60, 'high_conf_clean'),
+                # 3. High conf (>=0.55) with UP=high -> isolated in high_conf_upset_alert (WDL miss)
+                ('espn:8803', _make_payload(
+                    comp='eng.1', wdl='home', wdl_probs={'home': 0.62, 'draw': 0.21, 'away': 0.17}, up_level='high',
+                ), (1, 1), 0.62, 'high_conf_upset_alert'),
+                # 4. Just below 0.55 (0.5499) -> low_conf_tossup (even if UP=high)
+                ('espn:8804', _make_payload(
+                    comp='eng.1', wdl='home', wdl_probs={'home': 0.5499, 'draw': 0.2501, 'away': 0.20}, up_level='high',
+                ), (1, 0), 0.5499, 'low_conf_tossup'),
+                # 5. Missing wdl_probabilities -> unknown
+                ('espn:8805', None, (2, 0), None, 'unknown'),
+                # 6. ABSTAIN -> unknown
+                ('espn:8806', _make_payload(status='ABSTAIN', comp='eng.1'), (0, 0), None, 'unknown'),
+            )
+            results = []
+            for mid, payload, score, _exp_prob, _exp_tier in cases:
+                fix = _make_fixture(mid, 'eng.1', 'Arsenal', 'Chelsea')
+                if payload is None:
+                    payload = _make_payload(comp='eng.1', wdl='home', up_level='none')
+                    payload.pop('wdl_probabilities')
+                af.save(payload, fix, stage='prematch', track='sharp-consensus-kernel', root=root)
+                results.append(_ft(mid, *score))
+
+            report = far.evaluate_freezes(root, far.collect_certified_results(results))
+            by_id = {row['match_id']: row for row in report['matches']}
+            for mid, _payload, _score, exp_prob, exp_tier in cases:
+                self.assertEqual(by_id[mid]['predicted_wdl_probability'], exp_prob, mid)
+                self.assertEqual(by_id[mid]['wdl_confidence_tier'], exp_tier, mid)
+
+            buckets = report['buckets']['wdl_confidence_tier']
+            self.assertEqual(set(buckets.keys()), {'high_conf_clean', 'high_conf_upset_alert', 'low_conf_tossup', 'unknown'})
+            self.assertEqual(buckets['high_conf_clean']['total_batch_count'], 2)
+            self.assertEqual(buckets['high_conf_clean']['wdl_hits'], 2)
+            self.assertEqual(buckets['high_conf_clean']['wdl_rate'], 1.0)
+            self.assertEqual(buckets['high_conf_upset_alert']['total_batch_count'], 1)
+            self.assertEqual(buckets['high_conf_upset_alert']['wdl_hits'], 0)
+            self.assertEqual(buckets['high_conf_upset_alert']['wdl_rate'], 0.0)
+            self.assertEqual(buckets['low_conf_tossup']['total_batch_count'], 1)
+            self.assertEqual(buckets['low_conf_tossup']['wdl_hits'], 1)
+            self.assertEqual(buckets['unknown']['total_batch_count'], 2)
+            self.assertEqual(buckets['unknown']['eligible_settled_count'], 1)
+            self.assertEqual(buckets['unknown']['abstained_count'], 1)
+
+            # Original alert buckets remain intact alongside wdl_confidence_tier.
+            self.assertIn('high_scoring_alert', report['buckets'])
+            self.assertIn('upset_alert', report['buckets'])
+
+            md = far.render_markdown(report)
+            self.assertIn('### 胜平负置信度×冷门预警分层 (`wdl_confidence_tier`)', md)
+            for tier_name in ('high_conf_clean', 'high_conf_upset_alert', 'low_conf_tossup', 'unknown'):
+                self.assertIn(f'| `{tier_name}` |', md)
+
 
 if __name__ == '__main__':
     unittest.main()
