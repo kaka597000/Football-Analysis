@@ -15,7 +15,8 @@ from runtime import prediction_service
 from runtime.sharp_consensus_kernel import SHAPE, score_picks, top_three_scores
 from runtime.research import analysis_freeze, freeze_archive_review
 from runtime.research.candidate_arms import (
-    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, TOP1_RERANK_ARM, VERSION, build_candidate_arms,
+    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, TOP1_RERANK_ARM,
+    TOP3_EXPANSION_ARM, VERSION, build_candidate_arms,
 )
 from runtime.research.test_candidate_elo import event, scoreboard
 from runtime.research.test_candidate_market_features import _book, _capture, _market, _team_outcomes
@@ -509,7 +510,10 @@ class CandidateArmReviewTests(unittest.TestCase):
             self.assertEqual(match['arms']['B_c2b_primary']['status'], 'AVAILABLE')
             self.assertEqual(match['arms']['C_AH']['status'], 'FALLBACK')
 
-        expected_active = (BASELINE_ARM, 'C_TT', 'C_Elo', 'D_top3_concentrated', DRAW_AWARE_ARM, TOP1_RERANK_ARM)
+        expected_active = (
+            BASELINE_ARM, 'C_TT', 'C_Elo', 'D_top3_concentrated',
+            DRAW_AWARE_ARM, TOP1_RERANK_ARM, TOP3_EXPANSION_ARM,
+        )
         expected_retired = ('B_c2b_primary', 'C_AH')
         for cohort in section['cohorts'].values():
             arms = cohort['arms']
@@ -715,6 +719,197 @@ class CandidateArmReviewTests(unittest.TestCase):
                 trep = freeze_archive_review.evaluate_freezes(troot, {'espn:7301': _ft('espn:7301', promoted_h, promoted_a)})
                 tarm = trep['market_diagnostics']['candidate_arms']['matches'][0]['arms'][TOP1_RERANK_ARM]
                 self.assertEqual(tarm['status'], 'INVALID')
+
+    def test_top3_matrix_expansion_forward_pairing_tamper_rejection_and_legacy_missing_compatibility(self):
+        def _with_dual_score_markets(fx, *, yes_odd, no_odd, alt_odds):
+            ev_id = fx['market_snapshots'][0]['provider_match_id']
+            quoted = fx['market_snapshots'][0]['quoted_at']
+            url = (
+                f'https://api.the-odds-api.com/v4/sports/soccer_epl/events/{ev_id}/odds'
+                '?bookmakers=pinnacle,betfair_ex_uk&markets=btts,alternate_totals&oddsFormat=decimal'
+            )
+            pin_alt = []
+            bf_alt = []
+            for pt, ov, un in alt_odds:
+                pin_alt.extend([
+                    {'name': 'Over', 'point': pt, 'price': ov},
+                    {'name': 'Under', 'point': pt, 'price': un},
+                ])
+                bf_alt.extend([
+                    {'name': 'Over', 'point': pt, 'price': round(ov + 0.02, 3)},
+                    {'name': 'Under', 'point': pt, 'price': round(un + 0.02, 3)},
+                ])
+            ev = {
+                'id': ev_id, 'sport_key': 'soccer_epl', 'commence_time': fx['kickoff_at'],
+                'home_team': HOME, 'away_team': AWAY,
+                'bookmakers': [
+                    {
+                        'key': 'pinnacle',
+                        'markets': [
+                            {'key': 'btts', 'last_update': quoted, 'outcomes': [
+                                {'name': 'Yes', 'price': yes_odd}, {'name': 'No', 'price': no_odd},
+                            ]},
+                            {'key': 'alternate_totals', 'last_update': quoted, 'outcomes': pin_alt},
+                        ],
+                    },
+                    {
+                        'key': 'betfair_ex_uk',
+                        'markets': [
+                            {'key': 'btts', 'last_update': quoted, 'outcomes': [
+                                {'name': 'Yes', 'price': round(yes_odd + 0.02, 3)},
+                                {'name': 'No', 'price': round(no_odd + 0.02, 3)},
+                            ]},
+                            {'key': 'alternate_totals', 'last_update': quoted, 'outcomes': bf_alt},
+                        ],
+                    },
+                ],
+            }
+            fx = copy.deepcopy(fx)
+            fx['candidate_market_captures'] = [_capture(ev, stamp=fx['cutoff_at'], url=url)]
+            return fx
+
+        # Match 1 (espn:7401): G_top3_matrix_expansion adds an alternate score that HITS -> Top3 gained=1
+        # Match 2 (espn:7402): G_top3_matrix_expansion removes a baseline alternate that HITS -> Top3 lost=1
+        # Match 3 (espn:7403): G_top3_matrix_expansion AVAILABLE with unchanged alternates -> settled, both hit
+        # Match 4 (espn:7404): Pre-PR-F legacy 8-arm freeze (missing G_top3_matrix_expansion) -> MISSING
+        base_h2h = {'home': 2.25, 'draw': 3.45, 'away': 3.30}
+        strong_alt = [(0.5, 1.38, 3.45), (1.5, 1.92, 1.96), (2.5, 2.15, 1.75)]
+        fx1 = _with_dual_score_markets(
+            _fixture('espn:7401', line=2.5, h2h=base_h2h),
+            yes_odd=3.85, no_odd=1.28, alt_odds=strong_alt,
+        )
+        p1 = _prediction(fx1)
+        g1 = _arm(p1, TOP3_EXPANSION_ARM)
+        self.assertEqual(g1['status'], 'AVAILABLE')
+        self.assertEqual(g1['signals_used'], ['alternate_totals', 'btts'])
+        self.assertEqual(g1['primary'], p1['primary'])
+        self.assertEqual(g1['top3'][0], p1['primary'])
+        self.assertTrue(g1['changed_alternates'])
+        self.assertTrue(g1['added_scores'])
+        self.assertTrue(g1['removed_scores'])
+
+        fx2 = _with_dual_score_markets(
+            _fixture('espn:7402', line=2.5, h2h=base_h2h),
+            yes_odd=3.85, no_odd=1.28, alt_odds=strong_alt,
+        )
+        p2 = _prediction(fx2)
+        g2 = _arm(p2, TOP3_EXPANSION_ARM)
+        self.assertTrue(g2['changed_alternates'])
+
+        # Match 3: fixture where D1 alternates match C1 top2 alternates closely so G keeps alternates unchanged
+        probe_fx3 = _fixture('espn:7403', line=2.5, h2h={'home': 1.55, 'draw': 4.20, 'away': 6.00})
+        probe_out3 = _prediction(probe_fx3)
+        c1_mat3 = np.array(probe_out3['model']['matrix'])
+        h_idx, a_idx = np.indices(c1_mat3.shape)
+        c1_yes3 = float(np.sum(c1_mat3[(h_idx >= 1) & (a_idx >= 1)]))
+        c1_ov25 = float(np.sum(c1_mat3[(h_idx + a_idx) >= 3]))
+        fx3 = _with_dual_score_markets(
+            probe_fx3,
+            yes_odd=round(1.0 / (c1_yes3 * 1.02), 3),
+            no_odd=round(1.0 / ((1.0 - c1_yes3) * 1.02), 3),
+            alt_odds=[(2.5, round(1.0 / (c1_ov25 * 1.02), 3), round(1.0 / ((1.0 - c1_ov25) * 1.02), 3))],
+        )
+        p3 = _prediction(fx3)
+        g3 = _arm(p3, TOP3_EXPANSION_ARM)
+        self.assertEqual(g3['status'], 'AVAILABLE')
+        self.assertFalse(g3['changed_alternates'])
+        self.assertEqual(g3['added_scores'], [])
+        self.assertEqual(g3['removed_scores'], [])
+
+        # Match 4: Pre-PR-F 8-arm legacy freeze omitting G_top3_matrix_expansion
+        fx4 = _fixture('espn:7404', line=2.5, native=True)
+        p4 = _prediction(fx4)
+        p4['candidate_arms']['arms'].pop(TOP3_EXPANSION_ARM)
+
+        self.freeze(fx1, p1)
+        self.freeze(fx2, p2)
+        self.freeze(fx3, p3)
+        self.freeze(fx4, p4)
+
+        added_h, added_a = map(int, g1['added_scores'][0].split('-'))
+        removed_h, removed_a = map(int, g2['removed_scores'][0].split('-'))
+        p3_h, p3_a = map(int, p3['primary'].split('-'))
+        results = {
+            'espn:7401': _ft('espn:7401', added_h, added_a),      # G Top3 hits, A misses -> gained
+            'espn:7402': _ft('espn:7402', removed_h, removed_a),  # A Top3 hits, G misses -> lost
+            'espn:7403': _ft('espn:7403', p3_h, p3_a),            # Both hit (unchanged)
+            'espn:7404': _ft('espn:7404', 2, 1),                  # Legacy 8-arm freeze
+        }
+        report = freeze_archive_review.evaluate_freezes(self.root, results)
+        section = report['market_diagnostics']['candidate_arms']
+        by_id = {row['match_id']: row for row in section['matches']}
+
+        # Legacy 8-arm freeze gracefully marks G_top3_matrix_expansion MISSING with zero regression on A-F
+        self.assertEqual(by_id['espn:7404']['status'], 'AVAILABLE')
+        self.assertEqual(
+            by_id['espn:7404']['arms'][TOP3_EXPANSION_ARM],
+            {'status': 'MISSING', 'reason': 'MISSING_FROZEN_ARM', 'picks': None, 'metrics': {}},
+        )
+        self.assertEqual(by_id['espn:7404']['arms'][BASELINE_ARM]['status'], 'AVAILABLE')
+        self.assertEqual(by_id['espn:7404']['arms'][DRAW_AWARE_ARM]['status'], 'AVAILABLE')
+        self.assertEqual(by_id['espn:7404']['arms'][TOP1_RERANK_ARM]['status'], 'FALLBACK')
+
+        # Forward-paired stats for G_top3_matrix_expansion
+        full_g = section['cohorts']['full_batch']['arms'][TOP3_EXPANSION_ARM]
+        self.assertEqual(full_g['lifecycle_status'], 'ACTIVE')
+        self.assertEqual((full_g['available_count'], full_g['missing_count'], full_g['invalid_count']), (3, 1, 0))
+        self.assertEqual(full_g['changed_primary_count'], 0)
+        self.assertEqual(full_g['changed_alternates_count'], 2)
+        self.assertEqual(full_g['changed_alternates_settled_count'], 2)
+        self.assertAlmostEqual(full_g['changed_alternates_rate'], 2 / 3, places=6)
+        top3_m = full_g['metrics']['top3']
+        self.assertEqual(
+            (top3_m['paired_count'], top3_m['baseline_hits'], top3_m['candidate_hits'],
+             top3_m['gained_count'], top3_m['lost_count'], top3_m['net_gain']),
+            (3, 2, 2, 1, 1, 0),
+        )
+        # Top1, WDL, Asian total MUST have zero gain/loss vs A_baseline
+        for unchanged in ('top1', 'wdl', 'asian_total'):
+            m = full_g['metrics'][unchanged]
+            self.assertEqual((m['gained_count'], m['lost_count'], m['net_gain']), (0, 0, 0), unchanged)
+
+        # Fail-closed tamper rejection on frozen G_top3_matrix_expansion
+        tamper_cases = (
+            ('altered_primary', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(
+                primary=g1['top3'][1], top3=[g1['top3'][1], g1['primary'], g1['top3'][2]])),
+            ('altered_top3_alts', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(
+                top3=[g1['primary'], '4-4', '3-3'])),
+            ('altered_wdl', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(
+                wdl='away' if g1['wdl'] != 'away' else 'home')),
+            ('altered_total_dir', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(
+                total_direction='under' if g1['total_direction'] == 'over' else 'over')),
+            ('altered_matrix_sha', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(
+                matrix_sha256='f' * 64, direction_matrix_sha256='f' * 64)),
+            ('altered_direction_sha', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(
+                direction_matrix_sha256=p1['matrix_hash'])),
+            ('altered_matrix_basis', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(matrix_basis='C1')),
+            ('forged_changed_flag', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(changed_alternates=False)),
+            ('forged_added_scores', lambda d: _arm(d, TOP3_EXPANSION_ARM).update(added_scores=[])),
+            ('forged_total_goals_dist', lambda d: _arm(d, TOP3_EXPANSION_ARM)['total_goals_before_after']['after'].update({'0': 0.99})),
+        )
+        for label, mutate in tamper_cases:
+            with self.subTest(tamper=label):
+                forged = copy.deepcopy(p1)
+                mutate(forged)
+                troot = self.root / f'tamper-g-{label}'
+                self.freeze(fx1, forged, root=troot)
+                trep = freeze_archive_review.evaluate_freezes(troot, {'espn:7401': _ft('espn:7401', added_h, added_a)})
+                tarm = trep['market_diagnostics']['candidate_arms']['matches'][0]['arms'][TOP3_EXPANSION_ARM]
+                self.assertEqual(tarm['status'], 'INVALID', label)
+
+        # Forged AVAILABLE G_top3_matrix_expansion on a fixture without eligible score markets -> INVALID on replay
+        no_score_fx = _fixture('espn:7405', line=2.5, h2h=base_h2h)
+        no_score_p = _prediction(no_score_fx)
+        self.assertEqual(_arm(no_score_p, TOP3_EXPANSION_ARM)['status'], 'FALLBACK')
+        forged_avail = copy.deepcopy(no_score_p)
+        forged_avail['candidate_arms']['arms'][TOP3_EXPANSION_ARM] = copy.deepcopy(g1)
+        froot = self.root / 'tamper-g-forged-available'
+        self.freeze(no_score_fx, forged_avail, root=froot)
+        frep = freeze_archive_review.evaluate_freezes(froot, {'espn:7405': _ft('espn:7405', added_h, added_a)})
+        self.assertEqual(
+            frep['market_diagnostics']['candidate_arms']['matches'][0]['arms'][TOP3_EXPANSION_ARM]['status'],
+            'INVALID',
+        )
 
 
 if __name__ == '__main__':

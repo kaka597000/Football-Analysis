@@ -519,12 +519,18 @@ class ScoreMarketFeaturesTests(unittest.TestCase):
             'matrix_sha256', 'direction_matrix_sha256', 'wdl_probabilities', 'total_settlements', 'line',
         )
         for arm in ARM_IDS:
-            if arm == 'F_top1_rerank':
-                # Single-book capture must stay FALLBACK on F_top1_rerank (never alters picks)
-                self.assertEqual(out_enriched['candidate_arms']['arms'][arm]['status'], 'FALLBACK')
+            if arm in ('F_top1_rerank', 'G_top3_matrix_expansion'):
+                # Single-book capture must stay FALLBACK on F_top1_rerank and G_top3_matrix_expansion
+                self.assertEqual(out_enriched['candidate_arms']['arms'][arm]['status'], 'FALLBACK', arm)
                 self.assertEqual(
                     out_enriched['candidate_arms']['arms'][arm]['primary'],
                     out_base['candidate_arms']['arms'][arm]['primary'],
+                    arm,
+                )
+                self.assertEqual(
+                    out_enriched['candidate_arms']['arms'][arm]['top3'],
+                    out_base['candidate_arms']['arms'][arm]['top3'],
+                    arm,
                 )
             elif arm in ('C_TT', 'C_AH'):
                 for k in pick_fields:

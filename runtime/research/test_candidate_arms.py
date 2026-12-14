@@ -74,8 +74,11 @@ class CandidateArmsTests(unittest.TestCase):
             candidate_arms.BASELINE_ARM, 'B_c2b_primary', 'D_top3_concentrated', 'E_draw_aware_wdl',
         ))
         self.assertEqual(
-            candidate_arms.ARM_IDS[-3:],
-            ('D_top3_concentrated', 'E_draw_aware_wdl', candidate_arms.TOP1_RERANK_ARM),
+            candidate_arms.ARM_IDS[-4:],
+            (
+                'D_top3_concentrated', 'E_draw_aware_wdl',
+                candidate_arms.TOP1_RERANK_ARM, candidate_arms.TOP3_EXPANSION_ARM,
+            ),
         )
         self.assertEqual(candidate_arms.DRAW_AWARE_MAX_SIDE_GAP, 0.12)
         self.assertEqual(candidate_arms.DRAW_AWARE_MIN_PROB, 0.26)
@@ -106,6 +109,7 @@ class CandidateArmsTests(unittest.TestCase):
         for arm in ('C_TT', 'C_AH', 'C_Elo'):
             self._assert_fallback(arms[arm], baseline, 'FEATURE_UNAVAILABLE')
         self._assert_fallback(arms[candidate_arms.TOP1_RERANK_ARM], baseline, 'NO_ELIGIBLE_SCORE_MARKET_SIGNALS')
+        self._assert_fallback(arms[candidate_arms.TOP3_EXPANSION_ARM], baseline, 'NO_ELIGIBLE_SCORE_MARKET_SIGNALS')
 
     def test_three_feature_matrices_use_c1_and_exact_quarter_settlement(self):
         market = {'team_totals': self.team_total, 'spreads': self.spread}
@@ -330,6 +334,8 @@ class CandidateArmsTests(unittest.TestCase):
         self.assertNotIn('draw_override_applied', abstained['arms']['E_draw_aware_wdl'])
         self.assertEqual(abstained['arms'][candidate_arms.TOP1_RERANK_ARM]['status'], 'UNAVAILABLE')
         self.assertNotIn('rerank_applied', abstained['arms'][candidate_arms.TOP1_RERANK_ARM])
+        self.assertEqual(abstained['arms'][candidate_arms.TOP3_EXPANSION_ARM]['status'], 'UNAVAILABLE')
+        self.assertNotIn('changed_alternates', abstained['arms'][candidate_arms.TOP3_EXPANSION_ARM])
         for arm in abstained['arms'].values():
             self.assertEqual(arm['status'], 'UNAVAILABLE')
             self.assertIsNone(arm['primary'])

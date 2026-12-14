@@ -6,7 +6,8 @@ import re
 from .alert_aware_top3 import valid_top3
 from .analysis_freeze import DEFAULT_TRACK, digest
 from .candidate_arms import (
-    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, TOP1_RERANK_ARM, VERSION,
+    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, TOP1_RERANK_ARM,
+    TOP3_EXPANSION_ARM, TOP3_EXPANSION_MATRIX_BASIS, VERSION,
     _probabilities_match, draw_aware_wdl, frozen_total_objective, source_provenance,
     validate_candidate_baseline, validate_candidate_feature_matrix,
 )
@@ -15,6 +16,7 @@ from .candidate_market_features import market_features
 from .score_distribution_audit import parse_score
 from .score_market_features import score_market_features
 from .top1_rerank import rerank_top1_candidates
+from .top3_matrix_expansion import expand_top3_matrix
 
 try:
     from runtime.sharp_consensus_kernel import top_three_scores
@@ -202,6 +204,58 @@ def _bound_picks(name, data, picks, baseline, context):
             and replayed['rerank_applied'] is data['rerank_applied']
             and replayed['signals_used'] == data.get('signals_used')
             and replayed['candidate_scores'] == data.get('candidate_scores')
+        )
+    if name == TOP3_EXPANSION_ARM:
+        settlements = data.get('total_settlements')
+        expected_settlements = context['total_settlements']
+        if not (
+            data.get('matrix_basis') == TOP3_EXPANSION_MATRIX_BASIS
+            and isinstance(picks['top3'], list) and len(picks['top3']) == 3
+            and picks['primary'] == baseline['primary']
+            and picks['top3'][0] == baseline['primary']
+            and all(picks[key] == baseline[key] for key in ('wdl', 'total_direction'))
+            and _probabilities_match(data.get('wdl_probabilities'), context['wdl_probabilities'])
+            and isinstance(settlements, dict) and settlements.keys() == expected_settlements.keys()
+            and all(_probabilities_match(settlements[side], expected)
+                    for side, expected in expected_settlements.items())
+            and isinstance(data.get('changed_alternates'), bool)
+            and isinstance(data.get('added_scores'), list)
+            and isinstance(data.get('removed_scores'), list)
+            and data['changed_alternates'] == (set(picks['top3'][1:]) != set(baseline['top3'][1:]))
+            and data['added_scores'] == [s for s in picks['top3'][1:] if s not in baseline['top3'][1:]]
+            and data['removed_scores'] == [s for s in baseline['top3'][1:] if s not in picks['top3'][1:]]
+        ):
+            return False
+        if 'score_market_features' not in context:
+            context['score_market_features'] = score_market_features(context['fixture'])
+        if 'market_features' not in context:
+            context['market_features'] = market_features(context['fixture'])
+        replay_baseline = dict(
+            baseline,
+            wdl_probabilities=context['wdl_probabilities'],
+            total_settlements=context['total_settlements'],
+        )
+        try:
+            replayed = expand_top3_matrix(
+                context['matrix'],
+                replay_baseline,
+                context['score_market_features'],
+                team_totals=context['market_features'].get('team_totals'),
+                total_objective=context['total_objective'],
+            )
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+        return (
+            replayed.get('eligible') is True
+            and replayed['primary'] == picks['primary']
+            and replayed['top3'] == picks['top3']
+            and replayed['matrix_sha256'] == picks['matrix_sha256']
+            and replayed['changed_alternates'] is data['changed_alternates']
+            and replayed['added_scores'] == data['added_scores']
+            and replayed['removed_scores'] == data['removed_scores']
+            and replayed['signals_used'] == data.get('signals_used')
+            and replayed['skipped_signals'] == data.get('skipped_signals')
+            and replayed['total_goals_before_after'] == data.get('total_goals_before_after')
         )
     return False
 
@@ -404,6 +458,20 @@ def _arm_summary(matches, name, batch_count, rate):
         and match['result']['state'] == 'SETTLED'
         and match['arms'][name]['picks']['primary'] != match['arms'][BASELINE_ARM]['picks']['primary']
     )
+    changed_alternates_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and set(match['arms'][name]['picks']['top3']) != set(match['arms'][BASELINE_ARM]['picks']['top3'])
+    )
+    changed_alternates_settled_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and match['forward_pairable']
+        and match['result']['state'] == 'SETTLED'
+        and set(match['arms'][name]['picks']['top3']) != set(match['arms'][BASELINE_ARM]['picks']['top3'])
+    )
     return {
         'lifecycle_status': 'RETIRED' if name in RETIRED_SHADOW_ARMS else 'ACTIVE',
         **{f'{key.lower()}_count': statuses[key] for key in _STATUSES},
@@ -412,6 +480,9 @@ def _arm_summary(matches, name, batch_count, rate):
         'changed_primary_count': changed_primary_count,
         'changed_primary_settled_count': changed_primary_settled_count,
         'changed_primary_rate': rate(changed_primary_count, statuses['AVAILABLE']),
+        'changed_alternates_count': changed_alternates_count,
+        'changed_alternates_settled_count': changed_alternates_settled_count,
+        'changed_alternates_rate': rate(changed_alternates_count, statuses['AVAILABLE']),
         'forward_pairable_count': forward_count,
         'source_blocked_count': statuses['AVAILABLE'] - forward_count,
         'settled_count': results['AVAILABLE', 'SETTLED'],
