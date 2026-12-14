@@ -46,6 +46,7 @@ VERSION = 'WCPP-CANDIDATE-ARMS-1'
 BASELINE_ARM = 'A_baseline'
 DRAW_AWARE_ARM = 'E_draw_aware_wdl'
 ARM_IDS = (BASELINE_ARM, 'B_c2b_primary', 'C_TT', 'C_AH', 'C_Elo', 'D_top3_concentrated', DRAW_AWARE_ARM)
+RETIRED_SHADOW_ARMS = frozenset({'B_c2b_primary', 'C_AH'})
 MARKET_LOG_WEIGHT_CAP = 0.25
 ELO_LOG_WEIGHT_CAP = 0.12
 ELO_SCALE = 400.0
