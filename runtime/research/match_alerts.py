@@ -50,6 +50,8 @@ except ModuleNotFoundError:
 VERSION = 'WCPP-MATCH-ALERTS-2'
 NORMALIZATION_TOLERANCE = 1e-6
 MAX_MOVEMENT_LOOKBACK = timedelta(hours=24)
+WDL_STRONG_CORE_THRESHOLD = 0.65
+WDL_CORE_THRESHOLD = 0.55
 
 
 @dataclass(frozen=True)
@@ -409,6 +411,49 @@ def _build_upset_alert(prediction, matrix, wdl_probs, total_mean, fixture):
     }
 
 
+def _build_selection_focus(prediction, wdl_probs, high_scoring, upset):
+    """Derive read-only daily selection focus tags from calibrated WDL and alert tiers."""
+    raw_wdl = prediction.get('wdl') if 'wdl' in prediction else max(SIDES, key=lambda s: wdl_probs[s])
+    pred_wdl = raw_wdl if raw_wdl in SIDES else None
+    pred_wdl_prob = float(wdl_probs[pred_wdl]) if pred_wdl is not None and pred_wdl in wdl_probs else None
+
+    up_level = upset.get('level') if isinstance(upset, dict) else None
+    hs_level = high_scoring.get('level') if isinstance(high_scoring, dict) else None
+
+    if pred_wdl_prob is None or pred_wdl_prob < WDL_CORE_THRESHOLD:
+        wdl_focus = 'skip_tossup'
+    elif up_level == 'high':
+        wdl_focus = 'caution_upset'
+    elif pred_wdl_prob >= WDL_STRONG_CORE_THRESHOLD:
+        wdl_focus = 'strong_core'
+    else:
+        wdl_focus = 'core'
+
+    if hs_level in ('none', 'watch'):
+        exact_score_focus = 'core_top3'
+    elif hs_level == 'high':
+        exact_score_focus = 'caution_high_scoring'
+    else:
+        exact_score_focus = 'unknown'
+
+    recommended_dimensions = []
+    if wdl_focus in ('strong_core', 'core'):
+        recommended_dimensions.append('wdl')
+    if exact_score_focus == 'core_top3':
+        recommended_dimensions.append('top3')
+    if wdl_focus == 'skip_tossup' or not recommended_dimensions:
+        recommended_dimensions.append('total')
+
+    return {
+        'status': 'AVAILABLE',
+        'wdl_focus': wdl_focus,
+        'exact_score_focus': exact_score_focus,
+        'recommended_dimensions': recommended_dimensions,
+        'predicted_wdl': pred_wdl,
+        'predicted_wdl_probability': pred_wdl_prob,
+    }
+
+
 def analyze(prediction, fixture=None, market_movement=None):
     """Build read-only high-scoring and upset alerts without altering predictions."""
     if not isinstance(prediction, dict):
@@ -432,6 +477,7 @@ def analyze(prediction, fixture=None, market_movement=None):
             'prediction_modified': False,
             'high_scoring_alert': {'status': 'UNAVAILABLE', 'level': 'none', 'reason': reason, 'triggered_signals': []},
             'upset_alert': {'status': 'UNAVAILABLE', 'level': 'none', 'reason': reason, 'triggered_signals': []},
+            'selection_focus': {'status': 'UNAVAILABLE', 'reason': reason, 'recommended_dimensions': []},
             'shadow_top3_arms': build_shadow_top3_arms(prediction, None, {}, {}),
         }
 
@@ -453,6 +499,7 @@ def analyze(prediction, fixture=None, market_movement=None):
     wdl_probs = _extract_wdl_probs(prediction, matrix)
     high_scoring = _build_high_scoring_alert(prediction, matrix, wdl_probs, source_fixture, effective_movement)
     upset = _build_upset_alert(prediction, matrix, wdl_probs, high_scoring['total_mean'], source_fixture)
+    selection_focus = _build_selection_focus(prediction, wdl_probs, high_scoring, upset)
 
     return {
         'version': VERSION,
@@ -460,5 +507,6 @@ def analyze(prediction, fixture=None, market_movement=None):
         'prediction_modified': False,
         'high_scoring_alert': high_scoring,
         'upset_alert': upset,
+        'selection_focus': selection_focus,
         'shadow_top3_arms': build_shadow_top3_arms(prediction, matrix, wdl_probs, upset),
     }
