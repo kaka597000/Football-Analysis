@@ -14,7 +14,7 @@
 
 1. **多机构 Power-Devig 尖端共识（`C1`）**：通过幂次去水 $\sum_i o_i^{-k} = 1$ 消除传统比例去水的冷门/平局抽水偏差（Favorite-Longshot Bias），按固定尖端权重汇总已验证机构概率（`Pinnacle 0.40`、`Betfair / Betfair Exchange 0.20`、`Bet365 0.20`、其余已验证机构均值 `0.20`）。
 2. **保边际结构化比分核（`C2b`）与主备解耦（`D1`）**：在精确 I-Projection 投影到市场 `(WDL, Asian Total)` **之前**施加 8 参数对称结构化比分先验，确保胜平负与大小球边际零偏移；第一首选比分（`primary`）取 `C1` 最大概率格，两项互异备选比分取 `C2b` 除首选外的最高两格，组成 `top3` / `decoupled_top3`。
-3. **四分之一盘严格全赢率选边（`strict_full_win_direction`）**：针对 `.25 / .75` 四分之一盘与整数盘口，直接按 $\arg\max P(\text{FULL\_WIN}) / (1 - P(\text{PUSH}))$ 选边，并同步输出旧平赔净值方向与非对称反转标记（`quarter_line_asymmetry_flip`）。
+3. **亚盘大小球期望净胜选边（`selected_direction`）**：针对 `.25 / .75` 四分之一盘与整数盘口，当前前向预测按期望净胜结算法（`direction_objective: 'legacy_net_balance'`，第一目标 $\mathbb{E}[\text{win} + 0.5\cdot\text{half\_win} - 0.5\cdot\text{half\_loss} - \text{loss}]$，`1e-12` 平手比严格全赢率）签发 `selected_direction`，同时保留 `strict_full_win_direction`、`legacy_net_direction` 与非对称反转标记（`quarter_line_asymmetry_flip`）供历史回放与双规则对照审计。
 
 > **历史时间外开发诊断摘要（4,004 场历史增益数字待重算复核）**（`2019/20–2023/24` 拟合 `8,955` 场，`2024/25–2026/27` 合计 `4,004` 场时间外检验）：相对单机构比例去水基线 `B0`，原开发文档记录 `WCPP-SHARP-KERNEL-1` 在三季合计上取得首选 `+7`（`536/4,004`，**待重算**）、三选 `+38`（`1,371/4,004`，**待重算**）、大小球全赢 `+8`（`2,381/4,004`，**待重算**）；在 `86` 场真实报价时点认证样本的 `47` 场非走盘四分之一盘中，严格全赢率由旧方向 `55.32% (26/47)` 提升至 `65.96% (31/47)`。历史开发诊断不代表未来实盘承诺，真实表现须以赛前首次冻结复盘为准。
 >
@@ -112,7 +112,7 @@ print(
     result["primary"],
     result["top3"],
     result["wdl"],
-    result["full_win_total"]["strict_full_win_direction"],
+    result["full_win_total"]["selected_direction"],
     result["market_quality_tier"],
     result["calibration_domain"],
 )

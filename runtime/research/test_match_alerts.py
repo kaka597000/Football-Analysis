@@ -362,6 +362,44 @@ class MatchAlertsTests(unittest.TestCase):
         self.assertEqual(hs_b['triggered_dimensions'], ['total_goal_dimension', 'blowout_dimension'])
         self.assertEqual(hs_b['level'], 'high')
 
+    def test_high_line_over_favored_uses_selected_direction_with_legacy_fallback(self):
+        # Moderate goal distribution (p_total_ge_4 < 0.40, no blowout) so only HIGH_LINE_OVER_FAVORED decides watch vs none.
+        new_flip_under = _base_prediction(1.50, 1.30, line=3.25, direction='over')
+        new_flip_under['full_win_total'] = {
+            'line': 3.25,
+            'selected_direction': 'under',
+            'direction_objective': 'legacy_net_balance',
+            'strict_full_win_direction': 'over',
+            'legacy_net_direction': 'under',
+            'quarter_line_asymmetry_flip': True,
+        }
+        hs_new_under = analyze(new_flip_under, fixture={})['high_scoring_alert']
+        self.assertLess(hs_new_under['p_total_ge_4'], 0.40)
+        self.assertNotIn('HIGH_LINE_OVER_FAVORED', hs_new_under['triggered_signals'])
+        self.assertEqual(hs_new_under['level'], 'none')
+        self.assertEqual(hs_new_under['signals_detail']['selected_direction'], 'under')
+        self.assertEqual(hs_new_under['signals_detail']['strict_full_win_direction'], 'over')
+
+        new_flip_over = copy.deepcopy(new_flip_under)
+        new_flip_over['full_win_total'].update(
+            selected_direction='over',
+            strict_full_win_direction='under',
+            legacy_net_direction='over',
+        )
+        hs_new_over = analyze(new_flip_over, fixture={})['high_scoring_alert']
+        self.assertIn('HIGH_LINE_OVER_FAVORED', hs_new_over['triggered_signals'])
+        self.assertEqual(hs_new_over['level'], 'watch')
+        self.assertEqual(hs_new_over['signals_detail']['selected_direction'], 'over')
+        self.assertEqual(hs_new_over['signals_detail']['strict_full_win_direction'], 'under')
+
+        # Legacy freeze without selected_direction preserves exact historical fallback to strict_full_win_direction.
+        legacy_over = _base_prediction(1.50, 1.30, line=3.25, direction='over')
+        hs_legacy = analyze(legacy_over, fixture={})['high_scoring_alert']
+        self.assertIn('HIGH_LINE_OVER_FAVORED', hs_legacy['triggered_signals'])
+        self.assertEqual(hs_legacy['level'], 'watch')
+        self.assertEqual(hs_legacy['signals_detail']['selected_direction'], 'over')
+        self.assertEqual(hs_legacy['signals_detail']['strict_full_win_direction'], 'over')
+
     def test_blowout_risk_and_top_blowout_scores(self):
         # Heavy home favorite (lh=2.8, la=0.5 -> fav win > 0.80, p_margin_ge_3 > 0.35)
         pred = _base_prediction(2.8, 0.5, line=3.5, direction='under')
