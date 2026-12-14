@@ -1245,6 +1245,7 @@ def _summarize_correct_score(books_map, lags, *, reason, evidence):
             'median_inverse_odds_sum': None,
             'has_dual_book_shared_cell': False,
             'shared_cell_count': 0,
+            'book_cell_odds': {},
             'lag_minutes': None,
             'evidence': evidence,
         }
@@ -1278,6 +1279,13 @@ def _summarize_correct_score(books_map, lags, *, reason, evidence):
         'median_inverse_odds_sum': median_inv_sum,
         'has_dual_book_shared_cell': len(shared_cells) > 0,
         'shared_cell_count': len(shared_cells),
+        'book_cell_odds': {
+            bk: {
+                'quoted_at': books_map[bk]['quoted_at'],
+                'cells': dict(sorted(books_map[bk]['cells'].items())),
+            }
+            for bk in books
+        },
         'lag_minutes': _lag_summary(lags),
         'evidence': evidence,
     }

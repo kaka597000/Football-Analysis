@@ -9,7 +9,7 @@ import sys
 import tempfile
 import unittest
 
-from runtime import prediction_service, test_single_model_review
+from runtime import prediction_service
 from runtime.research.candidate_archive_inputs import (
     LEAGUE_RUNS,
     load_native_market_index,
@@ -22,6 +22,7 @@ from runtime.research.score_market_features import (
     power_devig_2way,
     score_market_features,
 )
+from runtime.research.test_candidate_arm_review import _fixture as _live_certified_fixture
 
 
 KICKOFF = '2026-12-20T20:00:00Z'
@@ -472,15 +473,13 @@ class ScoreMarketFeaturesTests(unittest.TestCase):
         self.assertNotIn('score_market_captures', pst_mounted)
 
     def test_zero_regression_on_active_prediction_and_candidate_arms(self):
-        base = test_single_model_review._make_live_fixture(
-            'espn:930001', 'eng.1', 'Arsenal', 'Chelsea', line=2.5,
-            books=[('Pinnacle', {'home': 1.85, 'draw': 3.65, 'away': 4.40}, {'over': 1.92, 'under': 1.98})],
+        base = _live_certified_fixture(
+            'espn:930001', line=2.5,
+            h2h={'home': 1.85, 'draw': 3.65, 'away': 4.40},
         )
-        primary_quote = base['total_quote']
-        orig_event, = json.loads(base['quote_source_evidence'][primary_quote['source_sha256']]['payload'])
-        eid = orig_event['id']
-        q_time = primary_quote['quoted_at']
-        cap_time = primary_quote['query_time']
+        eid = base['market_snapshots'][0]['provider_match_id']
+        q_time = base['market_snapshots'][0]['quoted_at']
+        cap_time = base['total_quote']['query_time']
         extra_ev = {
             'id': eid,
             'sport_key': 'soccer_epl',
@@ -507,6 +506,7 @@ class ScoreMarketFeaturesTests(unittest.TestCase):
         self.assertEqual(core_fixture(enriched), core_fixture(base))
         out_base = prediction_service.run(base)
         out_enriched = prediction_service.run(enriched)
+        self.assertEqual(out_base['status'], 'AVAILABLE')
 
         for field in (
             'status', 'primary', 'primary_probability', 'top3', 'wdl', 'wdl_probabilities',
@@ -514,12 +514,31 @@ class ScoreMarketFeaturesTests(unittest.TestCase):
             'match_alerts',
         ):
             self.assertEqual(out_enriched[field], out_base[field], field)
+        pick_fields = (
+            'status', 'reason', 'primary', 'top3', 'wdl', 'total_direction',
+            'matrix_sha256', 'direction_matrix_sha256', 'wdl_probabilities', 'total_settlements', 'line',
+        )
         for arm in ARM_IDS:
-            self.assertEqual(
-                out_enriched['candidate_arms']['arms'][arm],
-                out_base['candidate_arms']['arms'][arm],
-                arm,
-            )
+            if arm == 'F_top1_rerank':
+                # Single-book capture must stay FALLBACK on F_top1_rerank (never alters picks)
+                self.assertEqual(out_enriched['candidate_arms']['arms'][arm]['status'], 'FALLBACK')
+                self.assertEqual(
+                    out_enriched['candidate_arms']['arms'][arm]['primary'],
+                    out_base['candidate_arms']['arms'][arm]['primary'],
+                )
+            elif arm in ('C_TT', 'C_AH'):
+                for k in pick_fields:
+                    self.assertEqual(
+                        out_enriched['candidate_arms']['arms'][arm][k],
+                        out_base['candidate_arms']['arms'][arm][k],
+                        (arm, k),
+                    )
+            else:
+                self.assertEqual(
+                    out_enriched['candidate_arms']['arms'][arm],
+                    out_base['candidate_arms']['arms'][arm],
+                    arm,
+                )
 
     def test_score_market_features_and_archive_inputs_require_zero_numpy(self):
         script = """

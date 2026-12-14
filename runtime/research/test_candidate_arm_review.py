@@ -15,7 +15,7 @@ from runtime import prediction_service
 from runtime.sharp_consensus_kernel import SHAPE, score_picks, top_three_scores
 from runtime.research import analysis_freeze, freeze_archive_review
 from runtime.research.candidate_arms import (
-    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, VERSION, build_candidate_arms,
+    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, TOP1_RERANK_ARM, VERSION, build_candidate_arms,
 )
 from runtime.research.test_candidate_elo import event, scoreboard
 from runtime.research.test_candidate_market_features import _book, _capture, _market, _team_outcomes
@@ -509,7 +509,7 @@ class CandidateArmReviewTests(unittest.TestCase):
             self.assertEqual(match['arms']['B_c2b_primary']['status'], 'AVAILABLE')
             self.assertEqual(match['arms']['C_AH']['status'], 'FALLBACK')
 
-        expected_active = (BASELINE_ARM, 'C_TT', 'C_Elo', 'D_top3_concentrated', DRAW_AWARE_ARM)
+        expected_active = (BASELINE_ARM, 'C_TT', 'C_Elo', 'D_top3_concentrated', DRAW_AWARE_ARM, TOP1_RERANK_ARM)
         expected_retired = ('B_c2b_primary', 'C_AH')
         for cohort in section['cohorts'].values():
             arms = cohort['arms']
@@ -554,6 +554,167 @@ class CandidateArmReviewTests(unittest.TestCase):
         total_block = cand_md.split(total_header, 1)[1].splitlines()[2:]
         total_rows = [line.split('|')[1].strip() for line in total_block if line.startswith('| ')]
         self.assertEqual(total_rows[:len(expected_labels)], expected_labels)
+
+    def test_top1_rerank_forward_pairing_tamper_rejection_and_legacy_missing_compatibility(self):
+        def _with_dual_score_markets(fx, *, yes_odd, no_odd, over_odd, under_odd):
+            ev_id = fx['market_snapshots'][0]['provider_match_id']
+            quoted = fx['market_snapshots'][0]['quoted_at']
+            url = (
+                f'https://api.the-odds-api.com/v4/sports/soccer_epl/events/{ev_id}/odds'
+                '?bookmakers=pinnacle,betfair_ex_uk&markets=btts,alternate_totals&oddsFormat=decimal'
+            )
+            ev = {
+                'id': ev_id, 'sport_key': 'soccer_epl', 'commence_time': fx['kickoff_at'],
+                'home_team': HOME, 'away_team': AWAY,
+                'bookmakers': [
+                    {
+                        'key': 'pinnacle',
+                        'markets': [
+                            {'key': 'btts', 'last_update': quoted, 'outcomes': [
+                                {'name': 'Yes', 'price': yes_odd}, {'name': 'No', 'price': no_odd},
+                            ]},
+                            {'key': 'alternate_totals', 'last_update': quoted, 'outcomes': [
+                                {'name': 'Over', 'point': 1.5, 'price': over_odd},
+                                {'name': 'Under', 'point': 1.5, 'price': under_odd},
+                                {'name': 'Over', 'point': 2.5, 'price': over_odd},
+                                {'name': 'Under', 'point': 2.5, 'price': under_odd},
+                            ]},
+                        ],
+                    },
+                    {
+                        'key': 'betfair_ex_uk',
+                        'markets': [
+                            {'key': 'btts', 'last_update': quoted, 'outcomes': [
+                                {'name': 'Yes', 'price': yes_odd + 0.02}, {'name': 'No', 'price': no_odd + 0.02},
+                            ]},
+                            {'key': 'alternate_totals', 'last_update': quoted, 'outcomes': [
+                                {'name': 'Over', 'point': 1.5, 'price': over_odd + 0.02},
+                                {'name': 'Under', 'point': 1.5, 'price': under_odd + 0.02},
+                                {'name': 'Over', 'point': 2.5, 'price': over_odd + 0.02},
+                                {'name': 'Under', 'point': 2.5, 'price': under_odd + 0.02},
+                            ]},
+                        ],
+                    },
+                ],
+            }
+            fx = copy.deepcopy(fx)
+            fx['candidate_market_captures'] = [_capture(ev, stamp=fx['cutoff_at'], url=url)]
+            return fx
+
+        # Build 3 forward matches + 1 legacy pre-PR-E 7-arm freeze (missing F_top1_rerank)
+        # Match 1 (espn:7301): F_top1_rerank promotes an alt score and the promoted score HITS -> gained_count=1
+        # Match 2 (espn:7302): F_top1_rerank promotes an alt score, baseline score HITS -> lost_count=1
+        # Match 3 (espn:7303): F_top1_rerank is AVAILABLE with mild signal (keeps baseline primary, changed_primary=False)
+        # Match 4 (espn:7304): Pre-PR-E 7-arm legacy freeze (no F_top1_rerank key) -> gracefully marked MISSING
+        base_h2h = {'home': 1.92, 'draw': 3.55, 'away': 4.15}
+        probe_fx = _fixture('espn:7300', line=2.5, h2h=base_h2h)
+        probe_out = _prediction(probe_fx)
+        s0 = probe_out['primary']
+        h0, a0 = map(int, s0.split('-'))
+        s0_btts = (h0 >= 1 and a0 >= 1)
+        strong_yes, strong_no = (3.40, 1.32) if s0_btts else (1.30, 3.60)
+        strong_over, strong_under = (3.30, 1.34) if (h0 + a0) >= 2 else (1.32, 3.45)
+
+        fx1 = _with_dual_score_markets(
+            _fixture('espn:7301', line=2.5, h2h=base_h2h),
+            yes_odd=strong_yes, no_odd=strong_no, over_odd=strong_over, under_odd=strong_under,
+        )
+        p1 = _prediction(fx1)
+        f1_arm = _arm(p1, TOP1_RERANK_ARM)
+        self.assertEqual(f1_arm['status'], 'AVAILABLE')
+        self.assertTrue(f1_arm['changed_primary'])
+        self.assertNotEqual(f1_arm['primary'], p1['primary'])
+        self.assertEqual(set(f1_arm['top3']), set(p1['top3']))
+
+        fx2 = _with_dual_score_markets(
+            _fixture('espn:7302', line=2.5, h2h=base_h2h),
+            yes_odd=strong_yes, no_odd=strong_no, over_odd=strong_over, under_odd=strong_under,
+        )
+        p2 = _prediction(fx2)
+        self.assertTrue(_arm(p2, TOP1_RERANK_ARM)['changed_primary'])
+
+        # Match 3: market matches C1 closely -> AVAILABLE with changed_primary=False
+        c1_mat = np.array(probe_out['model']['matrix'])
+        h_idx, a_idx = np.indices(c1_mat.shape)
+        c1_yes = float(np.sum(c1_mat[(h_idx >= 1) & (a_idx >= 1)]))
+        neutral_yes = round(1.0 / (c1_yes * 1.02), 3)
+        neutral_no = round(1.0 / ((1.0 - c1_yes) * 1.02), 3)
+        fx3 = _with_dual_score_markets(
+            _fixture('espn:7303', line=2.5, h2h=base_h2h),
+            yes_odd=neutral_yes, no_odd=neutral_no, over_odd=1.90, under_odd=1.96,
+        )
+        p3 = _prediction(fx3)
+        f3_arm = _arm(p3, TOP1_RERANK_ARM)
+        self.assertEqual(f3_arm['status'], 'AVAILABLE')
+        self.assertFalse(f3_arm['changed_primary'])
+
+        # Match 4: pre-PR-E legacy 7-arm freeze without F_top1_rerank
+        fx4 = _fixture('espn:7304', line=2.5, native=True)
+        p4 = _prediction(fx4)
+        p4['candidate_arms']['arms'].pop(TOP1_RERANK_ARM)
+
+        self.freeze(fx1, p1)
+        self.freeze(fx2, p2)
+        self.freeze(fx3, p3)
+        self.freeze(fx4, p4)
+
+        promoted_h, promoted_a = map(int, f1_arm['primary'].split('-'))
+        results = {
+            'espn:7301': _ft('espn:7301', promoted_h, promoted_a),  # F_top1_rerank hits, A misses -> gained
+            'espn:7302': _ft('espn:7302', h0, a0),                  # A hits, F_top1_rerank misses -> lost
+            'espn:7303': _ft('espn:7303', h0, a0),                  # Both hit (unchanged)
+            'espn:7304': _ft('espn:7304', 2, 1),                    # Legacy freeze without F_top1_rerank
+        }
+        report = freeze_archive_review.evaluate_freezes(self.root, results)
+        section = report['market_diagnostics']['candidate_arms']
+        by_id = {row['match_id']: row for row in section['matches']}
+
+        # Legacy freeze gracefully marks F_top1_rerank MISSING while preserving A-E
+        self.assertEqual(by_id['espn:7304']['status'], 'AVAILABLE')
+        self.assertEqual(
+            by_id['espn:7304']['arms'][TOP1_RERANK_ARM],
+            {'status': 'MISSING', 'reason': 'MISSING_FROZEN_ARM', 'picks': None, 'metrics': {}},
+        )
+        self.assertEqual(by_id['espn:7304']['arms'][BASELINE_ARM]['status'], 'AVAILABLE')
+        self.assertEqual(by_id['espn:7304']['arms'][DRAW_AWARE_ARM]['status'], 'AVAILABLE')
+
+        # Forward-paired stats for F_top1_rerank
+        full_f = section['cohorts']['full_batch']['arms'][TOP1_RERANK_ARM]
+        self.assertEqual(full_f['lifecycle_status'], 'ACTIVE')
+        self.assertEqual((full_f['available_count'], full_f['missing_count'], full_f['invalid_count']), (3, 1, 0))
+        self.assertEqual(full_f['changed_primary_count'], 2)
+        self.assertEqual(full_f['changed_primary_settled_count'], 2)
+        self.assertAlmostEqual(full_f['changed_primary_rate'], 2 / 3, places=6)
+        top1 = full_f['metrics']['top1']
+        self.assertEqual(
+            (top1['paired_count'], top1['baseline_hits'], top1['candidate_hits'],
+             top1['gained_count'], top1['lost_count'], top1['net_gain']),
+            (3, 2, 2, 1, 1, 0),
+        )
+        # Top3, WDL, Asian total MUST have zero gain/loss vs A_baseline
+        for unchanged in ('top3', 'wdl', 'asian_total'):
+            m = full_f['metrics'][unchanged]
+            self.assertEqual((m['gained_count'], m['lost_count'], m['net_gain']), (0, 0, 0), unchanged)
+
+        # Tamper rejection on frozen F_top1_rerank
+        tamper_cases = (
+            ('altered_top3_set', lambda d: _arm(d, TOP1_RERANK_ARM).update(top3=[f1_arm['primary'], '4-4', '3-3'])),
+            ('altered_wdl', lambda d: _arm(d, TOP1_RERANK_ARM).update(wdl='away' if f1_arm['wdl'] != 'away' else 'home')),
+            ('altered_total_dir', lambda d: _arm(d, TOP1_RERANK_ARM).update(
+                total_direction='under' if f1_arm['total_direction'] == 'over' else 'over')),
+            ('forged_rerank_flag', lambda d: _arm(d, TOP1_RERANK_ARM).update(rerank_applied=False)),
+            ('forged_primary_against_replay', lambda d: _arm(d, TOP1_RERANK_ARM).update(
+                primary=p1['primary'], top3=list(p1['top3']), rerank_applied=False, changed_primary=False)),
+        )
+        for label, mutate in tamper_cases:
+            with self.subTest(tamper=label):
+                forged = copy.deepcopy(p1)
+                mutate(forged)
+                troot = self.root / f'tamper-{label}'
+                self.freeze(fx1, forged, root=troot)
+                trep = freeze_archive_review.evaluate_freezes(troot, {'espn:7301': _ft('espn:7301', promoted_h, promoted_a)})
+                tarm = trep['market_diagnostics']['candidate_arms']['matches'][0]['arms'][TOP1_RERANK_ARM]
+                self.assertEqual(tarm['status'], 'INVALID')
 
 
 if __name__ == '__main__':

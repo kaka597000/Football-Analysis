@@ -40,12 +40,21 @@ from .candidate_context import core_fixture
 from .candidate_elo import prematch_elo
 from .candidate_market_features import market_features
 from .score_distribution_audit import parse_score
+from .score_market_features import score_market_features
+from .top1_rerank import (
+    MIN_RERANK_LOG_MARGIN,
+    TOP1_RERANK_ARM,
+    build_top1_rerank_arm,
+)
 
 
 VERSION = 'WCPP-CANDIDATE-ARMS-1'
 BASELINE_ARM = 'A_baseline'
 DRAW_AWARE_ARM = 'E_draw_aware_wdl'
-ARM_IDS = (BASELINE_ARM, 'B_c2b_primary', 'C_TT', 'C_AH', 'C_Elo', 'D_top3_concentrated', DRAW_AWARE_ARM)
+ARM_IDS = (
+    BASELINE_ARM, 'B_c2b_primary', 'C_TT', 'C_AH', 'C_Elo',
+    'D_top3_concentrated', DRAW_AWARE_ARM, TOP1_RERANK_ARM,
+)
 RETIRED_SHADOW_ARMS = frozenset({'B_c2b_primary', 'C_AH'})
 MARKET_LOG_WEIGHT_CAP = 0.25
 ELO_LOG_WEIGHT_CAP = 0.12
@@ -432,6 +441,15 @@ def build_candidate_arms(output, fixture):
         elo = prematch_elo(fixture)
     except (TypeError, ValueError, KeyError, AttributeError, OSError, OverflowError, RuntimeError):
         elo = {'reason': 'ELO_FEATURE_READ_FAILED'}
+    try:
+        score_markets = score_market_features(fixture)
+    except (TypeError, ValueError, KeyError, AttributeError, OSError, OverflowError, RuntimeError):
+        score_markets = {
+            'btts': {'status': 'UNAVAILABLE', 'reason': 'SCORE_MARKET_READ_FAILED'},
+            'alternate_totals': {'status': 'UNAVAILABLE', 'reason': 'SCORE_MARKET_READ_FAILED'},
+            'correct_score': {'status': 'UNAVAILABLE', 'reason': 'SCORE_MARKET_READ_FAILED'},
+        }
+    score_markets = score_markets if isinstance(score_markets, dict) else {}
 
     total_objective = frozen_total_objective(total)
     coordinates = np.indices(matrix.shape)
@@ -448,5 +466,6 @@ def build_candidate_arms(output, fixture):
                               envelope['cutoff_at'], total_objective=total_objective),
         'D_top3_concentrated': concentrated,
         DRAW_AWARE_ARM: _draw_aware_arm(baseline),
+        TOP1_RERANK_ARM: build_top1_rerank_arm(baseline, matrix, score_markets, fallback_fn=_fallback),
     }
     return dict(envelope, status='AVAILABLE', reason=None, arms=arms)
