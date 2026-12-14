@@ -18,12 +18,10 @@ on:
         type: string
         default: '22'
   schedule:
-    # 08:17 BJT daily (00:17 UTC, off-peak) -> covers next-day 00:17-06:17 BJT UCL & European evening fixtures
-    - cron: '17 0 * * *'
-    # 00:13 BJT Sat/Sun (16:13 UTC Fri/Sat, off-peak) -> covers weekend 16:13-22:13 BJT Big-5 early fixtures
-    - cron: '13 16 * * 5,6'
-    # 04:43 BJT Sat/Sun (20:43 UTC Fri/Sat, off-peak) -> covers weekend 20:43-02:43 BJT mid-evening fixtures
-    - cron: '43 20 * * 5,6'
+    # Off-peak fallback every 4 hours (:23 UTC -> 00:23/04:23/08:23/12:23/16:23/20:23 UTC, i.e. 08:23/12:23/16:23/20:23/00:23/04:23 BJT).
+    # Avoids single-slot GitHub Actions schedule drops; collect_early_market enforces the 16-22h kickoff window
+    # and validated-run deduplication so out-of-window or already-covered competitions consume 0 Odds API credits.
+    - cron: '23 */4 * * *'
 permissions:
   contents: read
 concurrency:
