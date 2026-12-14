@@ -2873,5 +2873,436 @@
       "opponent_provider_name": "Kawasaki Frontale",
       "review_method": "以 ESPN 赛程原件与 API-Football /fixtures 原始响应核对联赛 ID、开球时刻、主客队名及 ESPN ID。"
     }
+  },
+  {
+    "version": "club-identities-20261212-infersports-ger.1-401884709",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_PGYWSDEA",
+    "provider_league_name": "GER",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "124",
+        "espn_name": "Borussia Dortmund",
+        "provider_name": "Dortmund"
+      },
+      {
+        "espn_id": "3841",
+        "espn_name": "FC Augsburg",
+        "provider_name": "Augsburg"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884709",
+      "provider_event_id": "evt_PYMCVAWS",
+      "kickoff_at": "2026-12-12T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b86c79c03da263d817ab97dfecbb17c29f0789cbec88937be2f294ced923b53f",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100",
+      "provider_events_sha256": "4a3ba57dd90d66c7c924b4c9e2bf122b1eb47eb21f5d7ac8b9bec6faa7415d84",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-ger.1-live-1340Z-apifootball/identity.json",
+      "home_espn_id": "124",
+      "away_espn_id": "3841",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-ger.1-401884703",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_PGYWSDEA",
+    "provider_league_name": "GER",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "122",
+        "espn_name": "FC Cologne",
+        "provider_name": "Koln"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884703",
+      "provider_event_id": "evt_YT1GEVBW",
+      "kickoff_at": "2026-12-12T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b86c79c03da263d817ab97dfecbb17c29f0789cbec88937be2f294ced923b53f",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100",
+      "provider_events_sha256": "4a3ba57dd90d66c7c924b4c9e2bf122b1eb47eb21f5d7ac8b9bec6faa7415d84",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-ger.1-live-1340Z-apifootball/identity.json",
+      "home_espn_id": "122",
+      "away_espn_id": "11420",
+      "opponent_name": "RB Leipzig",
+      "opponent_provider_name": "RB Leipzig",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-ger.1-401884701",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_PGYWSDEA",
+    "provider_league_name": "GER",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3307",
+        "espn_name": "SC Paderborn 07",
+        "provider_name": "Paderborn"
+      },
+      {
+        "espn_id": "10388",
+        "espn_name": "SV Elversberg",
+        "provider_name": "Elversberg"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884701",
+      "provider_event_id": "evt_5KCSHJTH",
+      "kickoff_at": "2026-12-12T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b86c79c03da263d817ab97dfecbb17c29f0789cbec88937be2f294ced923b53f",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100",
+      "provider_events_sha256": "4a3ba57dd90d66c7c924b4c9e2bf122b1eb47eb21f5d7ac8b9bec6faa7415d84",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-ger.1-live-1340Z-apifootball/identity.json",
+      "home_espn_id": "3307",
+      "away_espn_id": "10388",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-ger.1-401884708",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_PGYWSDEA",
+    "provider_league_name": "GER",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "134",
+        "espn_name": "VfB Stuttgart",
+        "provider_name": "Stuttgart"
+      },
+      {
+        "espn_id": "598",
+        "espn_name": "1. FC Union Berlin",
+        "provider_name": "Union Berlin"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884708",
+      "provider_event_id": "evt_NSJRTJGJ",
+      "kickoff_at": "2026-12-12T22:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b86c79c03da263d817ab97dfecbb17c29f0789cbec88937be2f294ced923b53f",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100",
+      "provider_events_sha256": "4a3ba57dd90d66c7c924b4c9e2bf122b1eb47eb21f5d7ac8b9bec6faa7415d84",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-ger.1-live-1340Z-apifootball/identity.json",
+      "home_espn_id": "134",
+      "away_espn_id": "598",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-ger.1-401884705",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_PGYWSDEA",
+    "provider_league_name": "GER",
+    "cohort": "ger.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "268",
+        "espn_name": "Borussia Mönchengladbach",
+        "provider_name": "Monchengladbach"
+      },
+      {
+        "espn_id": "125",
+        "espn_name": "Eintracht Frankfurt",
+        "provider_name": "Frankfurt"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401884705",
+      "provider_event_id": "evt_PYMCV0WS",
+      "kickoff_at": "2026-12-13T01:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/ger.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "b86c79c03da263d817ab97dfecbb17c29f0789cbec88937be2f294ced923b53f",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=NDAw",
+      "provider_events_sha256": "824deb99c211dfe3102944c501444ca05bf2747b516434fd72e37dfb5537f10d",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-ger.1-live-1340Z-apifootball/identity.json",
+      "home_espn_id": "268",
+      "away_espn_id": "125",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-eng.1-401878744",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_T9268DXK",
+    "provider_league_name": "ENPL",
+    "cohort": "eng.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "373",
+        "espn_name": "Ipswich Town",
+        "provider_name": "Ipswich"
+      },
+      {
+        "espn_id": "361",
+        "espn_name": "Newcastle United",
+        "provider_name": "Newcastle"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401878744",
+      "provider_event_id": "evt_QND4NPCS",
+      "kickoff_at": "2026-12-12T23:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "afaa323f3ed4f0e2d20f9f52e417303d6ecdc7909cc999173233c0830a26d31e",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=MTAw",
+      "provider_events_sha256": "f849c8d72f7e0da2fdc654c4db4230f12ae893c306cb673cd3dfa4827b99fb73",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-eng.1-live-1341Z-apifootball/identity.json",
+      "home_espn_id": "373",
+      "away_espn_id": "361",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-eng.1-401878743",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_T9268DXK",
+    "provider_league_name": "ENPL",
+    "cohort": "eng.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "357",
+        "espn_name": "Leeds United",
+        "provider_name": "Leeds"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401878743",
+      "provider_event_id": "evt_2MVHM8AY",
+      "kickoff_at": "2026-12-12T23:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "afaa323f3ed4f0e2d20f9f52e417303d6ecdc7909cc999173233c0830a26d31e",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=MTAw",
+      "provider_events_sha256": "f849c8d72f7e0da2fdc654c4db4230f12ae893c306cb673cd3dfa4827b99fb73",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-eng.1-live-1341Z-apifootball/identity.json",
+      "home_espn_id": "364",
+      "away_espn_id": "357",
+      "opponent_name": "Liverpool",
+      "opponent_provider_name": "Liverpool",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-esp.1-401882767",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_PYBWSDEA",
+    "provider_league_name": "SPA",
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "101",
+        "espn_name": "Rayo Vallecano",
+        "provider_name": "Vallecano"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882767",
+      "provider_event_id": "evt_NSJRVMGJ",
+      "kickoff_at": "2026-12-12T23:15:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "d94506cfa720c45a41b9f7eedd339c2bba616b132601583b6095b8a82ff89919",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=MzAw",
+      "provider_events_sha256": "8d27ec56f292eb5635e09d690b333aa76c4c3a149a6099b6cbc3cf1802fd0c19",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-esp.1-live-1342Z-apifootball/identity.json",
+      "home_espn_id": "102",
+      "away_espn_id": "101",
+      "opponent_name": "Villarreal",
+      "opponent_provider_name": "Villarreal",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-esp.1-401882770",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_PYBWSDEA",
+    "provider_league_name": "SPA",
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "99",
+        "espn_name": "Málaga",
+        "provider_name": "Malaga"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882770",
+      "provider_event_id": "evt_B60YTZVP",
+      "kickoff_at": "2026-12-13T01:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "d94506cfa720c45a41b9f7eedd339c2bba616b132601583b6095b8a82ff89919",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=NDAw",
+      "provider_events_sha256": "824deb99c211dfe3102944c501444ca05bf2747b516434fd72e37dfb5537f10d",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-esp.1-live-1342Z-apifootball/identity.json",
+      "home_espn_id": "99",
+      "away_espn_id": "83",
+      "opponent_name": "Barcelona",
+      "opponent_provider_name": "Barcelona",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-esp.1-401882775",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_PYBWSDEA",
+    "provider_league_name": "SPA",
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "87",
+        "espn_name": "Racing Santander",
+        "provider_name": "R.Santander"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882775",
+      "provider_event_id": "evt_RVZWB5NK",
+      "kickoff_at": "2026-12-13T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "d94506cfa720c45a41b9f7eedd339c2bba616b132601583b6095b8a82ff89919",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=NTAw",
+      "provider_events_sha256": "95c9822e720a53bb2dd2871c5947a47e5f7b27c328a1f5babb1ed901bb80b98f",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-esp.1-live-1342Z-apifootball/identity.json",
+      "home_espn_id": "244",
+      "away_espn_id": "87",
+      "opponent_name": "Real Betis",
+      "opponent_provider_name": "Real Betis",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-fra.1-401876370",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_CNSP3BPA",
+    "provider_league_name": "FRA",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "160",
+        "espn_name": "Paris Saint-Germain",
+        "provider_name": "Paris Saint Germain"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876370",
+      "provider_event_id": "evt_QND4GWCS",
+      "kickoff_at": "2026-12-13T00:15:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "24b10a85cc5e7f676d8e00136552882827ee0dc292d6325c50bccd48bcaa69d6",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=MzAw",
+      "provider_events_sha256": "8d27ec56f292eb5635e09d690b333aa76c4c3a149a6099b6cbc3cf1802fd0c19",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-fra.1-live-1343Z-apifootball/identity.json",
+      "home_espn_id": "160",
+      "away_espn_id": "6851",
+      "opponent_name": "Paris FC",
+      "opponent_provider_name": "Paris FC",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-fra.1-401876373",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_CNSP3BPA",
+    "provider_league_name": "FRA",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3236",
+        "espn_name": "Le Havre AC",
+        "provider_name": "Le Havre"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876373",
+      "provider_event_id": "evt_T9P59Y68",
+      "kickoff_at": "2026-12-13T03:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "24b10a85cc5e7f676d8e00136552882827ee0dc292d6325c50bccd48bcaa69d6",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=NTAw",
+      "provider_events_sha256": "95c9822e720a53bb2dd2871c5947a47e5f7b27c328a1f5babb1ed901bb80b98f",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-fra.1-live-1343Z-apifootball/identity.json",
+      "home_espn_id": "3236",
+      "away_espn_id": "2697",
+      "opponent_name": "Le Mans",
+      "opponent_provider_name": "Le Mans",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261212-infersports-fra.1-401876371",
+    "reviewed_at": "2026-12-12T21:58:20+08:00",
+    "provider": "infersports",
+    "provider_league_id": "lg_CNSP3BPA",
+    "provider_league_name": "FRA",
+    "cohort": "fra.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "2502",
+        "espn_name": "Nice",
+        "provider_name": "OGC Nice"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401876371",
+      "provider_event_id": "evt_CG8QG1P3",
+      "kickoff_at": "2026-12-13T03:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/fra.1/scoreboard?dates=20261212&limit=1000",
+      "identity_sha256": "24b10a85cc5e7f676d8e00136552882827ee0dc292d6325c50bccd48bcaa69d6",
+      "provider_events_url": "https://api.infersports.dev/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100&cursor=NTAw",
+      "provider_events_sha256": "95c9822e720a53bb2dd2871c5947a47e5f7b27c328a1f5babb1ed901bb80b98f",
+      "data_commit": "ade6f1e91c79d846d478282a2ebfaeef66ae83c7",
+      "retention_path": "market/runs/20261212-fra.1-live-1343Z-apifootball/identity.json",
+      "home_espn_id": "2502",
+      "away_espn_id": "175",
+      "opponent_name": "Lens",
+      "opponent_provider_name": "Lens",
+      "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
+    }
   }
 ]

@@ -89,3 +89,19 @@ python -m runtime.automation.api_football_market_snapshot \
 - 密钥仅从环境变量 `WCPP_API_FOOTBALL_KEY`（或 `APIFOOTBALL`）读取并通过 `x-apisports-key` 请求头发送，严禁写入 URL 或返回正文。
 - 严格保留 `response[].update` 作为上游报价时间（`quote_time_basis='provider_last_update'`），不以抓取时间替代，并继续执行 1 小时新鲜度上限与 401/403/429 及非空 `errors` 载荷同服务熔断。
 - 必须同时保留 `/fixtures` 原始响应作为 `provider_event_evidence` 以绑定主客队名、联赛 ID、轮次阶段与开球时间；别名严格按 `provider='api-football'` 隔离，不与 `the-odds-api` 跨源混用。
+
+## InferSports 多联赛俱乐部赔率采集通道（第二认证源扩展）
+
+`api.infersports.dev` 现已通过 `runtime/quote_contract.py`（`INFER_LEAGUE_MAP`）与 `runtime/automation/infer_market_snapshot.py` 将覆盖范围从欧国联（`uefa.nations`）扩展至 24 项经实盘双源核验的俱乐部赛事（含五大联赛、次级联赛、荷甲、葡超、日职联、澳超、欧冠、欧协联等）：
+
+```bash
+python -m runtime.automation.infer_market_snapshot \
+  --out <DATA_REPO>/market/runs/<YYYYMMDD>-<competition>-infer-live \
+  --competition <competition> \
+  --date <YYYYMMDD>
+```
+
+- 密钥仅从环境变量 `WCPP_INFERSPORTS_KEY`（或 `infer_yapan_zhishu`）读取并通过 `Authorization: Bearer` 发送，严禁写入 URL 或返回正文。
+- 严格保留每条赔率行自身的 `as_of` 作为上游报价时间（`quote_time_basis='provider_as_of'`），不以抓取时间或响应级时间替代；`market_max_age_seconds` 强制受限于 `[1, 3600]`，并在单场多条大小球盘口同时返回时，按同机构在新鲜窗内优先选择最均衡主盘口（避免多盘口同时间戳触发歧义拒收）。
+- 必须同时保留 `/v1/events` 原始分页响应作为 `provider_event_evidence` 以绑定联赛 ID、联赛简称、开球时刻、`scheduled` 状态及主客队名；别名严格按 `provider='infersports'` 同赛事隔离，并在 `/odds` 返回未绑定事件或 `401/403/429` 时立即停批。
+- 5DollarFootball（`api.5dollarfootballapi.com`）于 2026-12-12 实盘核查 `community` 套餐确认：`/status`（`300/hour`）与 `/fixtures` 可查询五大联赛及日职联赛程，但 `/fixtures/{id}/odds` 当前 `closing` 盘口缺失报价时间戳，且 `/odds/history` 与非 `bet365` 机构查询均返回 `403 insufficient_plan`（需 `Ultra` 套餐）；按报价时间真实性契约暂不纳入正式实时赔率认证源。
