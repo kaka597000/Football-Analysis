@@ -16,6 +16,11 @@ from urllib.request import Request, build_opener
 
 try:
     from runtime.automation.collection_status import classify_failure
+    from runtime.automation.extra_market_snapshot import (
+        build_extra_query,
+        collect_extra_markets,
+        normalize_extra_markets,
+    )
     from runtime.automation.market_identity import (
         CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT,
         cross_competition_alias_sides_conflict,
@@ -39,6 +44,11 @@ try:
     )
 except ModuleNotFoundError:
     from automation.collection_status import classify_failure
+    from automation.extra_market_snapshot import (
+        build_extra_query,
+        collect_extra_markets,
+        normalize_extra_markets,
+    )
     from automation.market_identity import (
         CLUB_CROSS_COMPETITION_ALIAS_EFFECTIVE_AT,
         cross_competition_alias_sides_conflict,
@@ -791,10 +801,16 @@ def fetch(url, public_url, path):
 
 def collect(out, *, competition='uefa.nations', date=None,
             market_max_age_seconds=COLLECT_MAX_AGE_SECONDS,
-            regions=DEFAULT_REGIONS, bookmakers=None):
+            regions=DEFAULT_REGIONS, bookmakers=None,
+            extra_markets=None, extra_bookmakers=None, extra_regions=None):
     sport_key = SCOPES[competition][0]
     day = date or datetime.now(timezone.utc).strftime('%Y%m%d')
     datetime.strptime(day, '%Y%m%d')
+    resolved_extra_markets = normalize_extra_markets(extra_markets)
+    if resolved_extra_markets:
+        build_extra_query(resolved_extra_markets, bookmakers=extra_bookmakers, regions=extra_regions)
+    elif extra_bookmakers is not None or extra_regions is not None:
+        raise ValueError('extra_bookmakers and extra_regions require extra_markets')
     out = Path(out); out.mkdir(parents=True, exist_ok=False)
     key = (os.environ.get('THE_ODDS') or os.environ.get('WCPP_ODDS_API_KEY')
            or os.environ.get('WCPP_THE_ODDS_API_KEY'))
@@ -812,11 +828,28 @@ def collect(out, *, competition='uefa.nations', date=None,
                 params['bookmakers'] = ','.join(bookmakers) if not isinstance(bookmakers, str) else bookmakers
             public = ODDS.replace('soccer_uefa_nations_league', sport_key) + '?' + urlencode(params)
             odds = fetch(public + '&' + urlencode({'apiKey': key}), public, out / 'odds.json')
-            write(out / 'source-metadata.json', {'odds': odds, 'identity': identity})
+            metadata = {'odds': odds, 'identity': identity}
+            write(out / 'source-metadata.json', metadata)
             now = datetime.now(timezone.utc)
             result = build(out, odds, identity, cutoff=now.isoformat(), now=now,
                            competition=competition, market_max_age_seconds=market_max_age_seconds)
             result['status'] = 'VALIDATED' if result['market_model_ready'] else 'NO_VALID_QUOTES'
+            if resolved_extra_markets:
+                extra_receipts, extra_summary = collect_extra_markets(
+                    out,
+                    sport_key=sport_key,
+                    identity_mappings=result.get('identity_mappings') or (),
+                    api_key=key,
+                    markets=resolved_extra_markets,
+                    bookmakers=extra_bookmakers,
+                    regions=extra_regions,
+                )
+                metadata['extra_odds'] = extra_receipts
+                (out / 'source-metadata.json').write_text(
+                    json.dumps(metadata, indent=2, allow_nan=False),
+                    encoding='utf-8',
+                )
+                result['extra_markets'] = extra_summary
         except Exception as exc:
             result = {'status': 'COLLECTION_FAILED', 'market_model_ready': False,
                       'verified_quote_count': 0, 'failure': classify_failure(exc)}
@@ -834,8 +867,17 @@ if __name__ == '__main__':
     parser.add_argument('--bookmakers', default=None,
                         help='Optional comma-separated bookmaker keys filter')
     parser.add_argument('--market-max-age-seconds', type=int, default=COLLECT_MAX_AGE_SECONDS)
+    parser.add_argument('--extra-markets', default=None,
+                        help='Optional opt-in per-event extra markets (e.g. btts,alternate_totals)')
+    parser.add_argument('--extra-bookmakers', default=None,
+                        help='Optional eco bookmaker whitelist (<=10 books) for --extra-markets')
+    parser.add_argument('--extra-regions', default=None,
+                        help='Optional explicit Odds API regions for --extra-markets')
     args = parser.parse_args()
     result = collect(args.out, competition=args.competition, date=args.date,
                      market_max_age_seconds=args.market_max_age_seconds,
-                     regions=args.regions, bookmakers=args.bookmakers)
+                     regions=args.regions, bookmakers=args.bookmakers,
+                     extra_markets=args.extra_markets,
+                     extra_bookmakers=args.extra_bookmakers,
+                     extra_regions=args.extra_regions)
     print(json.dumps({k: v for k, v in result.items() if k not in {'snapshots', 'identity_mappings'}}))

@@ -1,6 +1,6 @@
 """Keep optional shadow evidence outside the input seen by the active model."""
 
-FEATURE_INPUTS = ('candidate_market_captures', 'elo_history')
+FEATURE_INPUTS = ('candidate_market_captures', 'score_market_captures', 'elo_history')
 
 
 def core_fixture(fixture):

@@ -462,6 +462,296 @@ assert 'numpy' not in sys.modules
         self.assertEqual(cohort['denominator'], 1)
         self.assertEqual(cohort['modes']['attached']['all']['features']['elo']['reasons'], {'MISSING_ELO_HISTORY': 1})
 
+    def test_audit_reports_score_markets_and_api_football_archive_without_partial(self):
+        # Fixture 1: fresh Odds API extra_odds (dual sharp btts + bilateral alternate_totals)
+        # Fixture 2: stale API-Football archive (correct_score + btts > 60m -> STALE_OVER_60M)
+        # Fixture 3: unrequested fixture (-> NOT_REQUESTED)
+        f1, f2, f3 = fixture(1), fixture(2), fixture(3)
+        t1 = target(f1)
+        run_odds = self.root / LEAGUE_RUNS / 'odds-extra-run'
+        board1 = schedule_board([t1])
+        ev_extra = {
+            'id': t1['provider_match_id'],
+            'sport_key': t1['sport_key'],
+            'home_team': t1['home'],
+            'away_team': t1['away'],
+            'commence_time': KICKOFF,
+            'bookmakers': [
+                {
+                    'key': 'pinnacle',
+                    'markets': [
+                        {'key': 'btts', 'last_update': PRICE_TIME, 'outcomes': [
+                            {'name': 'Yes', 'price': 1.85}, {'name': 'No', 'price': 2.02},
+                        ]},
+                        {'key': 'alternate_totals', 'last_update': PRICE_TIME, 'outcomes': [
+                            {'name': 'Over', 'point': 2.5, 'price': 1.92},
+                            {'name': 'Under', 'point': 2.5, 'price': 1.98},
+                        ]},
+                    ],
+                },
+                {
+                    'key': 'betfair_ex_uk',
+                    'markets': [
+                        {'key': 'btts', 'last_update': PRICE_TIME, 'outcomes': [
+                            {'name': 'Yes', 'price': 1.88}, {'name': 'No', 'price': 2.05},
+                        ]},
+                        {'key': 'alternate_totals', 'last_update': PRICE_TIME, 'outcomes': [
+                            {'name': 'Over', 'point': 2.5, 'price': 1.94},
+                            {'name': 'Under', 'point': 2.5, 'price': 2.01},
+                            {'name': 'Over', 'point': 7.5, 'price': 55.0},
+                        ]},
+                    ],
+                },
+            ],
+        }
+        write_json(run_odds / 'market-channel.json', {
+            'status': 'VALIDATED', 'created_at': '2026-12-07T18:41Z', 'eligible_fixture_count': 1,
+        })
+        write_json(run_odds / 'source-metadata.json', {
+            'identity': {
+                'file': 'identity.json', 'sha256': write_json(run_odds / 'identity.json', board1),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            },
+            'odds': {
+                'file': 'odds.json', 'sha256': write_json(run_odds / 'odds.json', [raw_event(t1, prices=True)]),
+                'url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds/?markets=h2h,totals&oddsFormat=decimal',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            },
+            'extra_odds': [{
+                'file': f"extra-{t1['provider_match_id']}.json",
+                'sha256': write_json(run_odds / f"extra-{t1['provider_match_id']}.json", ev_extra),
+                'url': (f"https://api.the-odds-api.com/v4/sports/soccer_epl/events/{t1['provider_match_id']}"
+                        "/odds?bookmakers=pinnacle,betfair_ex_uk&markets=btts,alternate_totals&oddsFormat=decimal"),
+                'match_id': f1['match_id'],
+                'provider_match_id': t1['provider_match_id'],
+                'requested_at': REQUESTED, 'captured_at': '2026-12-07T18:42Z', 'http_status': 200, 'status': 'OK',
+            }],
+        })
+
+        # Archived API-Football run for fixture 2 with stale (>60m) update
+        run_af = self.root / LEAGUE_RUNS / '20261207-eng.1-live-1840Z-apifootball'
+        board2 = schedule_board([f2])
+        af_events = {
+            'get': 'fixtures', 'errors': [],
+            'response': [{
+                'fixture': {'id': 20002, 'date': KICKOFF, 'status': {'short': 'NS'}},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026, 'round': 'Regular Season - 15'},
+                'teams': {'home': {'name': f2['home']}, 'away': {'name': f2['away']}},
+            }],
+        }
+        af_odds = {
+            'get': 'odds', 'errors': [],
+            'response': [{
+                'fixture': {'id': 20002, 'date': KICKOFF},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026},
+                'update': '2026-12-07T17:30:00+00:00',  # 90m before 19:00Z cutoff -> STALE_OVER_60M
+                'bookmakers': [{
+                    'id': 4, 'name': 'Pinnacle',
+                    'bets': [
+                        {'id': 8, 'name': 'Both Teams Score', 'values': [
+                            {'value': 'Yes', 'odd': '1.90'}, {'value': 'No', 'odd': '1.95'},
+                        ]},
+                        {'id': 10, 'name': 'Exact Score', 'values': [
+                            {'value': '1:0', 'odd': '7.0'}, {'value': '1:1', 'odd': '6.5'},
+                        ]},
+                    ],
+                }],
+            }],
+        }
+        write_json(run_af / 'market-channel.json', {
+            'schema': 'WCPP-MARKET-CHANNEL-1', 'status': 'VALIDATED', 'created_at': '2026-12-07T18:41Z',
+            'provider': 'api-football', 'competition': 'eng.1', 'league_id': 39, 'eligible_fixture_count': 1,
+        })
+        write_json(run_af / 'source-metadata.json', {
+            'identity': {
+                'file': 'identity.json', 'sha256': write_json(run_af / 'identity.json', board2),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            },
+            'events': {
+                'file': 'events.json', 'sha256': write_json(run_af / 'events.json', af_events),
+                'url': 'https://v3.football.api-sports.io/fixtures?date=2026-12-07',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            },
+            'odds': [{
+                'file': 'odds-20002.json', 'sha256': write_json(run_af / 'odds-20002.json', af_odds),
+                'url': 'https://v3.football.api-sports.io/odds?fixture=20002',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            }],
+        })
+
+        fx_file = self.root / 'fixtures.json'
+        write_json(fx_file, {'fixtures': [f1, f2, f3]})
+        report = audit(data_root=self.root, fixture_paths=[fx_file], include_details=True)
+
+        # Must be OK (zero input_problems from API-Football directory!)
+        self.assertEqual(report['status'], 'OK')
+        self.assertEqual(report['input_problems'], [])
+        self.assertEqual(report['native_archive']['run_status_counts']['api-football:VALIDATED'], 1)
+        self.assertIn('native_api_football_targets', report['cohorts'])
+
+        # Backward-compatible existing keys + new score_markets keys
+        retained_all = report['cohorts']['fixture_files']['modes']['retained_at_cutoff']['all']
+        for legacy_key in ('denominator', 'features', 'native_key_rates', 'native_key_evidence'):
+            self.assertIn(legacy_key, retained_all)
+        sm = retained_all['score_markets']
+        self.assertEqual(sm['btts']['total_fixtures'], 3)
+        self.assertEqual(sm['btts']['requested'], 2)
+        self.assertEqual(sm['btts']['available'], 1)
+        self.assertEqual(sm['btts']['stale_over_60m'], 1)
+        self.assertEqual(sm['btts']['not_requested'], 1)
+        self.assertEqual(sm['btts']['dual_sharp_book_count'], 1)
+
+        self.assertEqual(sm['alternate_totals']['total_fixtures'], 3)
+        self.assertEqual(sm['alternate_totals']['requested'], 1)
+        self.assertEqual(sm['alternate_totals']['available'], 1)
+        self.assertEqual(sm['alternate_totals']['dual_sharp_book_count'], 1)
+        self.assertEqual(sm['alternate_totals']['not_requested'], 2)
+
+        self.assertEqual(sm['correct_score']['total_fixtures'], 3)
+        self.assertEqual(sm['correct_score']['requested'], 1)
+        self.assertEqual(sm['correct_score']['available'], 0)
+        self.assertEqual(sm['correct_score']['stale_over_60m'], 1)
+        self.assertEqual(sm['correct_score']['not_requested'], 2)
+
+    def test_audit_counts_failed_archive_attempts_as_requested_missing_receipt(self):
+        # Fixture 1: TEAM_RUNS event_odds btts,alternate_totals with NATIVE_SOURCE_HASH_MISMATCH
+        # Fixture 2: LEAGUE_RUNS extra_odds btts,alternate_totals with MISSING_NATIVE_RESPONSE_FILE
+        # Fixture 3: LEAGUE_RUNS api-football odds with NATIVE_SOURCE_HASH_MISMATCH
+        f1, f2, f3 = fixture(1), fixture(2), fixture(3)
+        t1, t2 = target(f1), target(f2)
+
+        # 1) TEAM_RUNS hash mismatch for btts,alternate_totals
+        run_team = self.root / TEAM_RUNS / 'bad-hash-team'
+        ev1_file = t1['provider_match_id'] + '.json'
+        write_json(run_team / ev1_file, raw_event(t1, prices=True))
+        write_json(run_team / 'targets.json', [t1])
+        write_json(run_team / 'requests.json', [{
+            'source_file': ev1_file,
+            'source_sha256': '0' * 64,  # triggers NATIVE_SOURCE_HASH_MISMATCH
+            'source_url': (
+                f"https://api.the-odds-api.com/v4/sports/{t1['sport_key']}"
+                f"/events/{t1['provider_match_id']}/odds?markets=btts,alternate_totals&oddsFormat=decimal"
+            ),
+            'match_id': f1['match_id'],
+            'provider_match_id': t1['provider_match_id'],
+            'requested_at': REQUESTED,
+            'captured_at': CAPTURED,
+            'http_status': 200,
+            'status': 'OK',
+        }])
+
+        # 2) LEAGUE_RUNS extra_odds missing file for btts,alternate_totals
+        run_league = self.root / LEAGUE_RUNS / 'missing-extra-file'
+        board2 = schedule_board([t2])
+        write_json(run_league / 'market-channel.json', {
+            'status': 'VALIDATED', 'created_at': '2026-12-07T18:41Z', 'eligible_fixture_count': 1,
+        })
+        write_json(run_league / 'source-metadata.json', {
+            'identity': {
+                'file': 'identity.json', 'sha256': write_json(run_league / 'identity.json', board2),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            },
+            'odds': {
+                'file': 'odds.json', 'sha256': write_json(run_league / 'odds.json', [raw_event(t2, prices=True)]),
+                'url': 'https://api.the-odds-api.com/v4/sports/soccer_epl/odds/?markets=h2h,totals&oddsFormat=decimal',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            },
+            'extra_odds': [{
+                'file': f"extra-{t2['provider_match_id']}.json",  # intentionally not written -> MISSING_NATIVE_RESPONSE_FILE
+                'sha256': 'a' * 64,
+                'url': (
+                    f"https://api.the-odds-api.com/v4/sports/soccer_epl/events/{t2['provider_match_id']}"
+                    "/odds?bookmakers=pinnacle,betfair_ex_uk&markets=btts,alternate_totals&oddsFormat=decimal"
+                ),
+                'match_id': f2['match_id'],
+                'provider_match_id': t2['provider_match_id'],
+                'requested_at': REQUESTED,
+                'captured_at': '2026-12-07T18:42Z',
+                'http_status': 200,
+                'status': 'OK',
+            }],
+        })
+
+        # 3) LEAGUE_RUNS api-football odds hash mismatch
+        run_af = self.root / LEAGUE_RUNS / '20261207-eng.1-live-1840Z-apifootball-badhash'
+        board3 = schedule_board([f3])
+        af_events = {
+            'get': 'fixtures', 'errors': [],
+            'response': [{
+                'fixture': {'id': 30003, 'date': KICKOFF, 'status': {'short': 'NS'}},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026, 'round': 'Regular Season - 15'},
+                'teams': {'home': {'name': f3['home']}, 'away': {'name': f3['away']}},
+            }],
+        }
+        write_json(run_af / 'odds-30003.json', {'get': 'odds', 'errors': [], 'response': []})
+        write_json(run_af / 'market-channel.json', {
+            'schema': 'WCPP-MARKET-CHANNEL-1', 'status': 'VALIDATED', 'created_at': '2026-12-07T18:41Z',
+            'provider': 'api-football', 'competition': 'eng.1', 'league_id': 39, 'eligible_fixture_count': 1,
+        })
+        write_json(run_af / 'source-metadata.json', {
+            'identity': {
+                'file': 'identity.json', 'sha256': write_json(run_af / 'identity.json', board3),
+                'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            },
+            'events': {
+                'file': 'events.json', 'sha256': write_json(run_af / 'events.json', af_events),
+                'url': 'https://v3.football.api-sports.io/fixtures?date=2026-12-07',
+                'requested_at': REQUESTED, 'captured_at': CAPTURED,
+            },
+            'odds': [{
+                'file': 'odds-30003.json',
+                'sha256': 'f' * 64,  # triggers NATIVE_SOURCE_HASH_MISMATCH
+                'url': 'https://v3.football.api-sports.io/odds?fixture=30003',
+                'requested_at': REQUESTED,
+                'captured_at': CAPTURED,
+            }],
+        })
+
+        fx_file = self.root / 'failed_archive_fixtures.json'
+        write_json(fx_file, {'fixtures': [f1, f2, f3]})
+        report = audit(data_root=self.root, fixture_paths=[fx_file], include_details=True)
+
+        self.assertEqual(report['status'], 'OK')
+        cohort = report['cohorts']['fixture_files']
+        retained_sm = cohort['modes']['retained_at_cutoff']['all']['score_markets']
+        self.assertEqual(retained_sm['btts']['requested'], 3)
+        self.assertEqual(retained_sm['btts']['available'], 0)
+        self.assertEqual(retained_sm['btts']['missing_receipt'], 3)
+        self.assertEqual(retained_sm['btts']['not_requested'], 0)
+        self.assertEqual(retained_sm['btts']['reasons'], {'MISSING_RECEIPT': 3})
+
+        self.assertEqual(retained_sm['alternate_totals']['requested'], 2)
+        self.assertEqual(retained_sm['alternate_totals']['missing_receipt'], 2)
+        self.assertEqual(retained_sm['alternate_totals']['not_requested'], 1)
+        self.assertEqual(retained_sm['alternate_totals']['reasons'], {'MISSING_RECEIPT': 2, 'NOT_REQUESTED': 1})
+
+        self.assertEqual(retained_sm['correct_score']['requested'], 1)
+        self.assertEqual(retained_sm['correct_score']['missing_receipt'], 1)
+        self.assertEqual(retained_sm['correct_score']['not_requested'], 2)
+        self.assertEqual(retained_sm['correct_score']['reasons'], {'MISSING_RECEIPT': 1, 'NOT_REQUESTED': 2})
+
+        # Mode isolation: attached mode has no attached failed receipts, so remains NOT_REQUESTED
+        attached_sm = cohort['modes']['attached']['all']['score_markets']
+        for key in ('btts', 'alternate_totals', 'correct_score'):
+            self.assertEqual(attached_sm[key]['requested'], 0)
+            self.assertEqual(attached_sm[key]['not_requested'], 3)
+
+        # Fixture-level details verify requested=True and reason='MISSING_RECEIPT'
+        by_id = {row['match_id']: row['modes']['retained_at_cutoff']['score_markets'] for row in cohort['fixtures']}
+        for mid in (f1['match_id'], f2['match_id']):
+            self.assertTrue(by_id[mid]['btts']['requested'])
+            self.assertEqual(by_id[mid]['btts']['reason'], 'MISSING_RECEIPT')
+            self.assertTrue(by_id[mid]['alternate_totals']['requested'])
+            self.assertEqual(by_id[mid]['alternate_totals']['reason'], 'MISSING_RECEIPT')
+        self.assertTrue(by_id[f3['match_id']]['correct_score']['requested'])
+        self.assertEqual(by_id[f3['match_id']]['correct_score']['reason'], 'MISSING_RECEIPT')
+        self.assertTrue(by_id[f3['match_id']]['btts']['requested'])
+        self.assertEqual(by_id[f3['match_id']]['btts']['reason'], 'MISSING_RECEIPT')
+
 
 if __name__ == '__main__':
     unittest.main()

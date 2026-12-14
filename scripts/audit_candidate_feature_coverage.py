@@ -30,6 +30,7 @@ from runtime.research.candidate_archive_inputs import (
 from runtime.research.candidate_elo import load_espn_result_history, prematch_elo
 from runtime.research.candidate_market_features import _identity_board, market_features
 from runtime.research.freeze_archive_review import iter_freeze_records, verify_freeze_file
+from runtime.research.score_market_features import SCORE_MARKET_KEYS, score_market_features
 
 
 ISSUED = Path('forecasts/issued-analyses')
@@ -47,6 +48,8 @@ COHORTS = {
                             'Cutoff is one microsecond before kickoff.',
     'native_league_targets': 'All distinct in-scope ESPN scheduled fixtures from readable league channel boards. '
                              'Cutoff is one microsecond before kickoff.',
+    'native_api_football_targets': 'All distinct in-scope ESPN scheduled fixtures from readable API-Football '
+                                   'channel boards. Cutoff is one microsecond before kickoff.',
 }
 DOCS = {
     'provider': 'The Odds API',
@@ -57,10 +60,17 @@ DOCS = {
     },
     'additional': {
         'candidate_keys': ['team_totals', 'alternate_team_totals', 'alternate_spreads'],
+        'score_market_keys': ['btts', 'alternate_totals'],
         'endpoint': '/v4/sports/{sport}/events/{eventId}/odds',
         'availability': 'Selected bookmakers and sports. Soccer league, region and bookmaker availability varies.',
         'sources': ['https://the-odds-api.com/sports-odds-data/betting-markets.html#additional-markets',
                     'https://the-odds-api.com/liveapi/guides/v4/#get-event-odds'],
+    },
+    'secondary_api_football': {
+        'provider': 'API-Football v3',
+        'endpoint': '/odds?fixture={fixture_id}',
+        'parsed_markets': ['correct_score', 'btts', 'exact_goals', 'team_totals'],
+        'freshness_contract': 'Strict 60-minute limit on genuine upstream response[].update clock.',
     },
     'recent_market_discovery': {
         'endpoint': '/v4/sports/{sport}/events/{eventId}/markets',
@@ -161,9 +171,17 @@ def _portable_fixture(fixture, evidence_root):
     for key in ('identity_evidence', 'provider_event_evidence'):
         if key in copy:
             copy[key] = proof(copy[key])
-    for key in ('candidate_market_captures', 'elo_history'):
+    for key in ('candidate_market_captures', 'score_market_captures', 'elo_history'):
         if isinstance(copy.get(key), list):
-            copy[key] = [proof(value) for value in copy[key]]
+            items = []
+            for value in copy[key]:
+                resolved = proof(value)
+                if isinstance(resolved, dict):
+                    for nested in ('identity_evidence', 'provider_event_evidence'):
+                        if nested in resolved:
+                            resolved = dict(resolved, **{nested: proof(resolved[nested])})
+                items.append(resolved)
+            copy[key] = items
     if isinstance(copy.get('quote_source_evidence'), dict):
         copy['quote_source_evidence'] = {key: proof(value) for key, value in copy['quote_source_evidence'].items()}
     for key in ('market_snapshots', 'total_quote'):
@@ -285,11 +303,101 @@ def _market_outcomes(fixture):
     return markets, historical
 
 
-def _outcomes(fixture, attempts, history, market_results):
+_SCORE_ATTEMPT_MISSING_RECEIPT_STATUSES = frozenset({
+    'NATIVE_SOURCE_HASH_MISMATCH',
+    'MISSING_NATIVE_RESPONSE_FILE',
+    'INVALID_NATIVE_RECEIPT_BINDING',
+    'INELIGIBLE_NATIVE_SOURCE_STATUS',
+    'NATIVE_SOURCE_SIZE_LIMIT',
+    'INVALID_EVENT_REQUEST_CLOCK',
+    'INVALID_EVENT_RESPONSE',
+    'INVALID_LEAGUE_REQUEST_CLOCK',
+    'INVALID_LEAGUE_RESPONSE',
+    'INVALID_API_FOOTBALL_REQUEST_CLOCK',
+    'INVALID_API_FOOTBALL_RESPONSE',
+    'INVALID_ATTACHED_RESPONSE',
+    'EXTRA_MARKET_REQUEST_TIMEOUT',
+    'EXTRA_MARKET_HTTP_ERROR',
+    'EXTRA_MARKET_REQUEST_FAILED',
+})
+_SCORE_ATTEMPT_IDENTITY_CONFLICT_STATUSES = frozenset({
+    'INVALID_EVENT_REQUEST_BINDING',
+    'UNBOUND_ATTACHED_RESPONSE',
+})
+_SCORE_ATTEMPT_CLOCK_ERROR_STATUSES = frozenset({
+    'INVALID_EVENT_REQUEST_CLOCK',
+    'INVALID_LEAGUE_REQUEST_CLOCK',
+    'INVALID_API_FOOTBALL_REQUEST_CLOCK',
+})
+
+
+def _attempt_score_market_fallback(key, attempts, cutoff):
+    """Map unmounted failed archive/attached MarketAttempts within cutoff to score-market reason codes."""
+    if not cutoff or not attempts:
+        return None, None
+    missing_provider = None
+    conflict_provider = None
+    for attempt in attempts:
+        if key not in attempt.markets:
+            continue
+        req_time = _time(attempt.requested_at)
+        avail_time = attempt.available_at
+        if req_time is not None:
+            if req_time > cutoff:
+                continue
+            if (attempt.status not in _SCORE_ATTEMPT_CLOCK_ERROR_STATUSES
+                    and avail_time is not None and avail_time > cutoff):
+                continue
+        else:
+            if avail_time is None or avail_time > cutoff:
+                continue
+        provider = 'api-football' if attempt.source == 'api_football_odds' else 'the-odds-api'
+        if attempt.status in _SCORE_ATTEMPT_MISSING_RECEIPT_STATUSES:
+            if missing_provider is None:
+                missing_provider = provider
+        elif attempt.status in _SCORE_ATTEMPT_IDENTITY_CONFLICT_STATUSES:
+            if conflict_provider is None:
+                conflict_provider = provider
+    if missing_provider is not None:
+        return 'MISSING_RECEIPT', missing_provider
+    if conflict_provider is not None:
+        return 'IDENTITY_CONFLICT', conflict_provider
+    return None, None
+
+
+def _score_market_outcomes(parsed, *, attempts=(), cutoff=None):
+    rows = {}
+    for key in SCORE_MARKET_KEYS:
+        section = parsed[key]
+        status = section['status']
+        reason = section.get('reason')
+        source_provider = section.get('source_provider')
+        if status == 'UNAVAILABLE' and reason == 'NOT_REQUESTED':
+            fb_reason, fb_provider = _attempt_score_market_fallback(key, attempts, cutoff)
+            if fb_reason is not None:
+                reason = fb_reason
+                source_provider = fb_provider
+        rows[key] = {
+            'status': status,
+            'reason': reason,
+            'requested': status == 'AVAILABLE' or reason != 'NOT_REQUESTED',
+            'source_provider': source_provider,
+            'has_dual_sharp_books': bool(section.get('has_dual_sharp_books')),
+            'sharp_book_count': int(section.get('sharp_book_count', 0)),
+            'one_sided_only_count': int(section.get('one_sided_only_count', 0)),
+            'monotonicity_ok': section.get('monotonicity_ok') if key == 'alternate_totals' else None,
+            'has_dual_book_shared_cell': section.get('has_dual_book_shared_cell') if key == 'correct_score' else None,
+        }
+    return rows
+
+
+def _outcomes(fixture, attempts, history, market_results, score_parsed):
     markets, historical = market_results
     elo_fixture = dict(fixture, elo_history=history) if history is not None and 'elo_history' not in fixture else fixture
     rows = {}
-    request_status = _request_evidence(attempts, fixture_cutoff(fixture))
+    cutoff = fixture_cutoff(fixture)
+    request_status = _request_evidence(attempts, cutoff)
+    score_results = _score_market_outcomes(score_parsed, attempts=attempts, cutoff=cutoff)
     for name, keys in FEATURES.items():
         row = markets[name] if keys else prematch_elo(elo_fixture)
         archive = historical[name] if keys else row
@@ -301,7 +409,7 @@ def _outcomes(fixture, attempts, history, market_results):
             'historical_retained_keys': sorted({quote['market_key'] for quote in archive.get('quotes', [])}),
             'rejections': (row.get('evidence') or {}).get('rejections', {}),
         }
-    return rows, request_status
+    return rows, request_status, score_results
 
 
 def _mode_summary(rows):
@@ -331,10 +439,40 @@ def _mode_summary(rows):
             'usable_retained_pair': usable, 'usable_rate': usable / total if total else None,
             'historical_retained_pair': historical, 'historical_asof_rate': historical / total if total else None,
         }
+    score_markets = {}
+    for sm_key in SCORE_MARKET_KEYS:
+        sm_rows = [row[2][sm_key] for row in rows]
+        requested = sum(r['requested'] for r in sm_rows)
+        available = sum(r['status'] == 'AVAILABLE' for r in sm_rows)
+        stale_over_60m = sum(r['reason'] == 'STALE_OVER_60M' for r in sm_rows)
+        one_sided_only = sum(r['reason'] == 'ONE_SIDED_ONLY' for r in sm_rows)
+        identity_conflict = sum(r['reason'] == 'IDENTITY_CONFLICT' for r in sm_rows)
+        missing_receipt = sum(r['reason'] == 'MISSING_RECEIPT' for r in sm_rows)
+        market_not_open = sum(r['reason'] == 'MARKET_NOT_OPEN' for r in sm_rows)
+        not_requested = sum(r['reason'] == 'NOT_REQUESTED' for r in sm_rows)
+        dual_sharp = sum(r['status'] == 'AVAILABLE' and r['has_dual_sharp_books'] for r in sm_rows)
+        score_markets[sm_key] = {
+            'total_fixtures': total,
+            'requested': requested,
+            'requested_rate': requested / total if total else None,
+            'available': available,
+            'available_rate': available / total if total else None,
+            'stale_over_60m': stale_over_60m,
+            'one_sided_only': one_sided_only,
+            'identity_conflict': identity_conflict,
+            'missing_receipt': missing_receipt,
+            'market_not_open': market_not_open,
+            'not_requested': not_requested,
+            'dual_sharp_book_count': dual_sharp,
+            'dual_sharp_book_rate': dual_sharp / total if total else None,
+            'reasons': dict(sorted(Counter(r['reason'] or r['status'] for r in sm_rows).items())),
+            'source_providers': dict(sorted(Counter(r['source_provider'] for r in sm_rows if r['source_provider']).items())),
+        }
     return {
         'denominator': total, 'features': features, 'native_key_rates': keys,
         'native_key_evidence': {key: dict(sorted(Counter(row[1][key]['status'] for row in rows).items()))
                                 for key in MARKET_KEYS},
+        'score_markets': score_markets,
     }
 
 
@@ -356,22 +494,35 @@ def _cohort_summary(fixtures, native, history, *, include_details, evidence_root
         identity_conflicts.update(conflicts)
         available = supplement_fixture(fixture, native)
         available_markets = _market_outcomes(available)
-        cases = {'retained_at_cutoff': (available, attached + retained, history, available_markets)}
+        available_score_parsed = score_market_features(available)
+        cases = {'retained_at_cutoff': (available, attached + retained, history, available_markets, available_score_parsed)}
         if native_source:
             source_attempts = [attempt for attempt in retained if attempt.source == native_source]
             source_fixture = supplement_fixture(fixture, native, sources={native_source})
-            cases['source_at_cutoff'] = (source_fixture, source_attempts, history,
-                                         available_markets if source_fixture == available else _market_outcomes(source_fixture))
+            same = source_fixture == available
+            cases['source_at_cutoff'] = (
+                source_fixture, source_attempts, history,
+                available_markets if same else _market_outcomes(source_fixture),
+                available_score_parsed if same else score_market_features(source_fixture),
+            )
         else:
-            cases['attached'] = (fixture, attached, None,
-                                 available_markets if fixture == available else _market_outcomes(fixture))
+            same = fixture == available
+            cases['attached'] = (
+                fixture, attached, None,
+                available_markets if same else _market_outcomes(fixture),
+                available_score_parsed if same else score_market_features(fixture),
+            )
         row = {'match_id': fixture.get('match_id'), 'competition': _competition(fixture),
                'cutoff_at': fixture.get('cutoff_at'), 'native_identity_conflicts': conflicts, 'modes': {}}
-        for mode, (candidate, attempts, elo_history, market_results) in cases.items():
-            outcome = _outcomes(candidate, attempts, elo_history, market_results)
+        for mode, (candidate, attempts, elo_history, market_results, score_parsed) in cases.items():
+            outcome = _outcomes(candidate, attempts, elo_history, market_results, score_parsed)
             modes[mode].append((row['competition'], outcome))
             if include_details:
-                row['modes'][mode] = {'features': outcome[0], 'native_key_evidence': outcome[1]}
+                row['modes'][mode] = {
+                    'features': outcome[0],
+                    'native_key_evidence': outcome[1],
+                    'score_markets': outcome[2],
+                }
         if include_details:
             details.append(row)
     report = {'denominator': len(fixtures), 'fixtures_with_post_cutoff_matched_receipts': dict(post_cutoff),
@@ -427,7 +578,11 @@ def audit(*, data_root=None, freeze_root=None, fixture_paths=(), market_paths=()
     if fixture_paths:
         rows, files = _read_fixture_files([Path(path) for path in fixture_paths], problems)
         cohorts['fixture_files'] = (rows, {'files_scanned': files})
-    for collection, source in (('native_event_targets', 'event_odds'), ('native_league_targets', 'league_odds')):
+    for collection, source in (
+        ('native_event_targets', 'event_odds'),
+        ('native_league_targets', 'league_odds'),
+        ('native_api_football_targets', 'api_football_odds'),
+    ):
         if native.targets.get(source):
             cohorts[collection] = (list(native.targets[source].values()),
                                    {'source': source, 'registered_input_rows': native.registered_rows[source]})
