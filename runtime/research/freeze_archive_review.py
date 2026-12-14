@@ -1519,6 +1519,31 @@ def _bucket_breakdown(rows, key_fn, *, require_formal_kpi=True):
     }
 
 
+WDL_HIGH_CONFIDENCE_THRESHOLD = 0.55
+
+
+def _predicted_wdl_probability(status, pred_wdl, wdl_probs):
+    """Extract finite probability for the predicted 1X2 outcome, or None if unavailable."""
+    if status != 'AVAILABLE' or pred_wdl not in ('home', 'draw', 'away') or not isinstance(wdl_probs, dict):
+        return None
+    raw = wdl_probs.get(pred_wdl)
+    if type(raw) not in (int, float) or not math.isfinite(raw):
+        return None
+    prob = float(raw)
+    if not (0.0 <= prob <= 1.0):
+        return None
+    return prob
+
+
+def _wdl_confidence_tier(status, predicted_wdl_prob, upset_alert_level):
+    """Classify match into read-only WDL confidence x upset-alert tier."""
+    if status != 'AVAILABLE' or predicted_wdl_prob is None:
+        return 'unknown'
+    if predicted_wdl_prob >= WDL_HIGH_CONFIDENCE_THRESHOLD:
+        return 'high_conf_upset_alert' if upset_alert_level == 'high' else 'high_conf_clean'
+    return 'low_conf_tossup'
+
+
 def _extract_favorite_side(payload, upset):
     fav = upset.get('favorite_side')
     if fav in ('home', 'away'):
@@ -1692,6 +1717,8 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
     )
 
     wdl_probs = picks.get('wdl_probabilities') or {}
+    pred_wdl_prob = _predicted_wdl_probability(status, pred_wdl, wdl_probs)
+    wdl_conf_tier = _wdl_confidence_tier(status, pred_wdl_prob, up_level)
     fwt = picks.get('full_win_total') or {}
     raw_line = fwt.get('line')
     total_line = None if _is_abstain_value(raw_line) else raw_line
@@ -1763,6 +1790,8 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         'predicted_top3': top3,
         'predicted_consensus_top3': cons_top3,
         'predicted_wdl': pred_wdl,
+        'predicted_wdl_probability': pred_wdl_prob,
+        'wdl_confidence_tier': wdl_conf_tier,
         'predicted_total_line': total_line,
         'predicted_total_direction': total_dir,
         'settled': False,
@@ -2043,6 +2072,7 @@ def _evaluate_review(
             'competition': _bucket_breakdown(rows, lambda r: r['competition']),
             'high_scoring_alert': _bucket_breakdown(rows, lambda r: r['high_scoring_alert_level']),
             'upset_alert': _bucket_breakdown(rows, lambda r: r['upset_alert_level']),
+            'wdl_confidence_tier': _bucket_breakdown(rows, lambda r: r['wdl_confidence_tier']),
         },
         'matches': rows,
     }
@@ -2187,6 +2217,7 @@ def render_markdown(report):
         ('competition', '分联赛 (`competition`)'),
         ('high_scoring_alert', '大比分/打穿预警 (`high_scoring_alert`)'),
         ('upset_alert', '冷门预警 (`upset_alert`)'),
+        ('wdl_confidence_tier', '胜平负置信度×冷门预警分层 (`wdl_confidence_tier`)'),
     ]
     for key, title in bucket_titles:
         lines.extend([
