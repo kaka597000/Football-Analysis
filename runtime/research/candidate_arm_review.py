@@ -6,12 +6,15 @@ import re
 from .alert_aware_top3 import valid_top3
 from .analysis_freeze import DEFAULT_TRACK, digest
 from .candidate_arms import (
-    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, VERSION, _probabilities_match, draw_aware_wdl,
-    frozen_total_objective, source_provenance, validate_candidate_baseline, validate_candidate_feature_matrix,
+    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, TOP1_RERANK_ARM, VERSION,
+    _probabilities_match, draw_aware_wdl, frozen_total_objective, source_provenance,
+    validate_candidate_baseline, validate_candidate_feature_matrix,
 )
 from .candidate_elo import validate_frozen_elo_evidence
 from .candidate_market_features import market_features
 from .score_distribution_audit import parse_score
+from .score_market_features import score_market_features
+from .top1_rerank import rerank_top1_candidates
 
 try:
     from runtime.sharp_consensus_kernel import top_three_scores
@@ -162,6 +165,43 @@ def _bound_picks(name, data, picks, baseline, context):
             and all(_probabilities_match(settlements[side], expected)
                     for side, expected in expected_settlements.items())
             and all(picks[key] == baseline[key] for key in ('primary', 'top3', 'total_direction'))
+        )
+    if name == TOP1_RERANK_ARM:
+        settlements = data.get('total_settlements')
+        expected_settlements = context['total_settlements']
+        if not (
+            picks['matrix_sha256'] == matrix_hash
+            and data.get('matrix_basis') == 'C1'
+            and isinstance(picks['top3'], list) and len(picks['top3']) == 3
+            and set(picks['top3']) == set(baseline['top3'])
+            and picks['primary'] == picks['top3'][0]
+            and picks['top3'][1:] == [s for s in baseline['top3'] if s != picks['primary']]
+            and all(picks[key] == baseline[key] for key in ('wdl', 'total_direction'))
+            and _probabilities_match(data.get('wdl_probabilities'), context['wdl_probabilities'])
+            and isinstance(settlements, dict) and settlements.keys() == expected_settlements.keys()
+            and all(_probabilities_match(settlements[side], expected)
+                    for side, expected in expected_settlements.items())
+            and isinstance(data.get('rerank_applied'), bool)
+            and isinstance(data.get('changed_primary'), bool)
+            and data['changed_primary'] == (picks['primary'] != baseline['primary'])
+            and data['rerank_applied'] is data['changed_primary']
+        ):
+            return False
+        if 'score_market_features' not in context:
+            context['score_market_features'] = score_market_features(context['fixture'])
+        try:
+            replayed = rerank_top1_candidates(
+                context['matrix'], baseline['top3'], context['score_market_features'],
+            )
+        except (KeyError, TypeError, ValueError, OverflowError):
+            return False
+        return (
+            replayed.get('eligible') is True
+            and replayed['primary'] == picks['primary']
+            and replayed['top3'] == picks['top3']
+            and replayed['rerank_applied'] is data['rerank_applied']
+            and replayed['signals_used'] == data.get('signals_used')
+            and replayed['candidate_scores'] == data.get('candidate_scores')
         )
     return False
 
@@ -350,11 +390,28 @@ def _arm_summary(matches, name, batch_count, rate):
     statuses = Counter(arm['status'] for arm in arms)
     results = Counter((arm['status'], match['result']['state']) for arm, match in zip(arms, matches))
     forward_count = sum(match['forward_pairable'] and arm['status'] == 'AVAILABLE' for arm, match in zip(arms, matches))
+    changed_primary_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and match['arms'][name]['picks']['primary'] != match['arms'][BASELINE_ARM]['picks']['primary']
+    )
+    changed_primary_settled_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and match['forward_pairable']
+        and match['result']['state'] == 'SETTLED'
+        and match['arms'][name]['picks']['primary'] != match['arms'][BASELINE_ARM]['picks']['primary']
+    )
     return {
         'lifecycle_status': 'RETIRED' if name in RETIRED_SHADOW_ARMS else 'ACTIVE',
         **{f'{key.lower()}_count': statuses[key] for key in _STATUSES},
         'available_cohort_coverage': rate(statuses['AVAILABLE'], len(matches)),
         'available_batch_coverage': rate(statuses['AVAILABLE'], batch_count),
+        'changed_primary_count': changed_primary_count,
+        'changed_primary_settled_count': changed_primary_settled_count,
+        'changed_primary_rate': rate(changed_primary_count, statuses['AVAILABLE']),
         'forward_pairable_count': forward_count,
         'source_blocked_count': statuses['AVAILABLE'] - forward_count,
         'settled_count': results['AVAILABLE', 'SETTLED'],

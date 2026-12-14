@@ -185,11 +185,11 @@ class CandidatePublicationTests(unittest.TestCase):
         receipt = {'captured_at': captured, 'url': capture['url'], 'quoted_at': market['last_update'],
                    'origin_cutoff_at': captured, 'origin_created_at': fixture['cutoff_at']}
         cases = (
-            ('valid', {}, captured, {'C_Elo'}),
-            ('nested_quote', {'quoted_at': late}, captured, {'C_Elo', 'C_TT', 'C_AH'}),
+            ('valid', {}, captured, {'C_Elo', 'F_top1_rerank'}),
+            ('nested_quote', {'quoted_at': late}, captured, {'C_Elo', 'C_TT', 'C_AH', 'F_top1_rerank'}),
             ('nested_origin', {'origin_created_at': late, 'origin_channel_created_at': late},
-             captured, {'C_Elo', 'C_TT', 'C_AH'}),
-            ('market_capture', {}, late, {'C_Elo', 'C_TT'}),
+             captured, {'C_Elo', 'C_TT', 'C_AH', 'F_top1_rerank'}),
+            ('market_capture', {}, late, {'C_Elo', 'C_TT', 'F_top1_rerank'}),
         )
         base = prediction_service.run(fixture)
         source = {'commit': 'a' * 40, 'status': 'GIT_IDENTIFIED', 'worktree_dirty': False}
@@ -352,11 +352,11 @@ class CandidatePublicationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             work = Path(directory)
             direct = dict(fixture, candidate_market_captures=[capture])
-            self._check_review_pairs(work / 'direct', direct, {'C_Elo'})
+            self._check_review_pairs(work / 'direct', direct, {'C_Elo', 'F_top1_rerank'})
             _, captures, _ = next(case for case in status_cases(capture) if case[0] == 'mixed_live_ah')
             _, _, data = write_clock_case(work / 'archive' / 'input', fixture, captures, 'archive')
             prepared = prepare_candidate_fixture(fixture, data)
-            self._check_review_pairs(work / 'archive', prepared, {'C_AH', 'C_Elo'})
+            self._check_review_pairs(work / 'archive', prepared, {'C_AH', 'C_Elo', 'F_top1_rerank'})
 
     def _check_review_pairs(self, work, fixture, fallbacks):
         source = {'commit': 'a' * 40, 'status': 'GIT_IDENTIFIED', 'worktree_dirty': False}
