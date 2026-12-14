@@ -383,6 +383,29 @@ def _extra_league_odds(run, index, channel, extra_odds, board_proof, board_captu
         if (not endpoint or not endpoint['event'] or endpoint['event'] != event_id
                 or endpoint['sport'] != sport_key):
             status = 'INVALID_EVENT_REQUEST_BINDING'
+        elif row.get('status') == 'FAILED':
+            failure = row.get('failure') if isinstance(row.get('failure'), dict) else {}
+            category = str(failure.get('category') or '').strip().upper()
+            if category == 'TIMEOUT':
+                status = 'EXTRA_MARKET_REQUEST_TIMEOUT'
+            elif isinstance(row.get('http_status'), int) or isinstance(failure.get('http_status'), int):
+                status = 'EXTRA_MARKET_HTTP_ERROR'
+            else:
+                status = 'EXTRA_MARKET_REQUEST_FAILED'
+            if not markets and isinstance(row.get('markets'), list):
+                markets = tuple(sorted(m.strip().casefold() for m in row['markets'] if isinstance(m, str) and m.strip()))
+            index.add(match_id, MarketAttempt(
+                'extra_event_odds',
+                url,
+                row.get('requested_at'),
+                None,
+                markets,
+                status,
+                (),
+                None,
+                schedule_captured_at=board_capture,
+            ))
+            continue
         elif (captured is None or captured < board_capture
               or channel.get('quote_time_inferred_from_capture')):
             status = 'INVALID_EVENT_REQUEST_CLOCK'

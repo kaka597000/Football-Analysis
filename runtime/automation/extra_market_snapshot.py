@@ -279,6 +279,7 @@ def collect_extra_markets(out, *, sport_key, identity_mappings, api_key, markets
     receipts = []
     failures = []
     attempted = 0
+    collected_count = 0
     stopped_reason = None
     skipped_after_stop = 0
     total_last = 0
@@ -288,6 +289,10 @@ def collect_extra_markets(out, *, sport_key, identity_mappings, api_key, markets
     for idx, (match_id, event_id) in enumerate(targets):
         attempted += 1
         target_file = out / f'extra-{event_id}.json'
+        public_event_url, _, _, _ = build_extra_event_url(
+            sport_key, event_id, resolved_markets, bookmakers=resolved_books, regions=resolved_regions,
+        )
+        attempted_at = datetime.now(timezone.utc).isoformat()
         try:
             receipt = fetch_fn(
                 sport_key,
@@ -300,6 +305,7 @@ def collect_extra_markets(out, *, sport_key, identity_mappings, api_key, markets
                 regions=resolved_regions,
             )
             receipts.append(receipt)
+            collected_count += 1
             if isinstance(receipt.get('x_requests_last'), int):
                 total_last += receipt['x_requests_last']
                 observed_last = True
@@ -307,13 +313,28 @@ def collect_extra_markets(out, *, sport_key, identity_mappings, api_key, markets
                 last_remaining = receipt['x_requests_remaining']
         except Exception as exc:
             failure = classify_failure(exc)
+            http_status = failure.get('http_status')
+            failed_receipt = {
+                'status': 'FAILED',
+                'url': public_event_url,
+                'provider_match_id': event_id,
+                'sport_key': sport_key,
+                'markets': list(resolved_markets),
+                'bookmakers': list(resolved_books) if resolved_books is not None else None,
+                'regions': list(resolved_regions) if resolved_regions is not None else None,
+                'requested_at': attempted_at,
+                'http_status': http_status,
+                'failure': failure,
+            }
+            if isinstance(match_id, str) and match_id.strip():
+                failed_receipt['match_id'] = match_id.strip()
+            receipts.append(failed_receipt)
             entry = {
                 'match_id': match_id,
                 'provider_match_id': event_id,
                 'failure': failure,
             }
             failures.append(entry)
-            http_status = failure.get('http_status')
             if http_status in SERVICE_STOP_HTTP_STATUSES:
                 stopped_reason = f'ODDS_API_HTTP_{http_status}'
                 skipped_after_stop = len(targets) - (idx + 1)
@@ -323,9 +344,9 @@ def collect_extra_markets(out, *, sport_key, identity_mappings, api_key, markets
         status = 'STOPPED_UPSTREAM_LIMIT'
     elif not targets:
         status = 'NO_MATCHED_EVENTS'
-    elif receipts and not failures:
+    elif collected_count and not failures:
         status = 'COLLECTED'
-    elif receipts:
+    elif collected_count:
         status = 'PARTIAL'
     else:
         status = 'COLLECTION_FAILED'
@@ -336,7 +357,8 @@ def collect_extra_markets(out, *, sport_key, identity_mappings, api_key, markets
         'bookmakers': list(resolved_books) if resolved_books is not None else None,
         'regions': list(resolved_regions) if resolved_regions is not None else None,
         'attempted_events': attempted,
-        'collected_events': len(receipts),
+        'collected_events': collected_count,
+        'failed_events': len(failures),
         'skipped_after_service_stop': skipped_after_stop,
         'stopped_reason': stopped_reason,
         'total_requests_last': total_last if observed_last else None,

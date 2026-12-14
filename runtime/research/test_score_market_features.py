@@ -732,6 +732,192 @@ assert 'scipy' not in sys.modules
         self.assertEqual(res_unrel_first['btts']['status'], 'AVAILABLE')
         self.assertEqual(res_unrel_first, res_target_first)
 
+    def test_bookmaker_proxy_time_metadata_rejected_for_api_football_and_odds_api(self):
+        # 1) API-Football bookmaker carrying quote_time_inferred_from_capture=True MUST be rejected across all markets
+        events_payload = {
+            'get': 'fixtures', 'errors': [],
+            'response': [{
+                'fixture': {'id': 1557511, 'date': KICKOFF, 'status': {'short': 'NS'}},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026, 'round': 'Regular Season - 16'},
+                'teams': {'home': {'name': 'Arsenal'}, 'away': {'name': 'Chelsea'}},
+            }],
+        }
+        ev_raw = json.dumps(events_payload, sort_keys=True)
+        ev_proof = {
+            'url': 'https://v3.football.api-sports.io/fixtures?date=2026-12-20',
+            'sha256': hashlib.sha256(ev_raw.encode('utf-8')).hexdigest(),
+            'payload': ev_raw,
+            'requested_at': REQUESTED,
+            'captured_at': CAPTURED,
+        }
+        af_proxy_odds = {
+            'get': 'odds', 'errors': [],
+            'response': [{
+                'fixture': {'id': 1557511, 'date': KICKOFF},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026},
+                'update': FRESH_UPDATE,
+                'bookmakers': [{
+                    'id': 4, 'name': 'Pinnacle',
+                    'quote_time_inferred_from_capture': True,
+                    'bets': [
+                        {'id': 8, 'name': 'Both Teams Score', 'values': [
+                            {'value': 'Yes', 'odd': '1.85'}, {'value': 'No', 'odd': '2.02'},
+                        ]},
+                        {'id': 10, 'name': 'Exact Score', 'values': [
+                            {'value': '1:0', 'odd': '7.20'}, {'value': '2:1', 'odd': '8.40'},
+                        ]},
+                        {'id': 16, 'name': 'Total - Home', 'values': [
+                            {'value': 'Over 1.5', 'odd': '1.78'}, {'value': 'Under 1.5', 'odd': '2.08'},
+                        ]},
+                        {'id': 38, 'name': 'Exact Goals Number', 'values': [
+                            {'value': '0', 'odd': '11.0'}, {'value': '1', 'odd': '4.75'},
+                        ]},
+                    ],
+                }],
+            }],
+        }
+        af_raw = json.dumps(af_proxy_odds, sort_keys=True)
+        af_capture = {
+            'provider': 'api-football',
+            'match_id': 'espn:920001',
+            'provider_match_id': '1557511',
+            'url': 'https://v3.football.api-sports.io/odds?fixture=1557511',
+            'sha256': hashlib.sha256(af_raw.encode('utf-8')).hexdigest(),
+            'payload': af_raw,
+            'requested_at': REQUESTED,
+            'captured_at': CAPTURED,
+            'provider_event_evidence': ev_proof,
+        }
+        res_af = score_market_features(dict(_base_fixture(), score_market_captures=[af_capture]))
+        self.assertEqual(res_af['btts']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_af['btts']['reason'], 'MISSING_RECEIPT')
+        self.assertEqual(res_af['correct_score']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_af['correct_score']['reason'], 'MISSING_RECEIPT')
+        self.assertEqual(res_af['api_football_secondary']['team_totals']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_af['api_football_secondary']['team_totals']['reason'], 'MISSING_RECEIPT')
+        self.assertEqual(res_af['api_football_secondary']['exact_goals']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_af['api_football_secondary']['exact_goals']['reason'], 'MISSING_RECEIPT')
+
+        # 2) The Odds API bookmaker-level and market-level proxy markers MUST also be rejected
+        for level in ('bookmaker', 'market'):
+            with self.subTest(odds_api_proxy_level=level):
+                book = {
+                    'key': 'pinnacle',
+                    'markets': [
+                        {'key': 'btts', 'last_update': FRESH_UPDATE, 'outcomes': [
+                            {'name': 'Yes', 'price': 1.85}, {'name': 'No', 'price': 2.02},
+                        ]},
+                        {'key': 'alternate_totals', 'last_update': FRESH_UPDATE, 'outcomes': [
+                            {'name': 'Over', 'point': 2.5, 'price': 1.92},
+                            {'name': 'Under', 'point': 2.5, 'price': 1.98},
+                        ]},
+                    ],
+                }
+                if level == 'bookmaker':
+                    book['quote_time_inferred_from_capture'] = True
+                else:
+                    for m in book['markets']:
+                        m['quote_time_inferred_from_capture'] = True
+                ev = {
+                    'id': 'ev_proxy_bk',
+                    'sport_key': 'soccer_epl',
+                    'home_team': 'Arsenal',
+                    'away_team': 'Chelsea',
+                    'commence_time': KICKOFF,
+                    'bookmakers': [book],
+                }
+                res_odds = score_market_features(dict(_base_fixture(), candidate_market_captures=[_odds_capture(ev)]))
+                self.assertEqual(res_odds['btts']['status'], 'UNAVAILABLE')
+                self.assertEqual(res_odds['btts']['reason'], 'MISSING_RECEIPT')
+                self.assertEqual(res_odds['alternate_totals']['status'], 'UNAVAILABLE')
+                self.assertEqual(res_odds['alternate_totals']['reason'], 'MISSING_RECEIPT')
+
+    def test_post_verification_dedup_prevents_incomplete_attachment_from_masking_valid_capture(self):
+        # 1) API-Football: incomplete capture (no provider_event_evidence) with IDENTICAL (url, sha, captured_at)
+        # placed BEFORE a complete archived capture MUST NOT mask the valid capture in either order.
+        events_payload = {
+            'get': 'fixtures', 'errors': [],
+            'response': [{
+                'fixture': {'id': 1557511, 'date': KICKOFF, 'status': {'short': 'NS'}},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026, 'round': 'Regular Season - 16'},
+                'teams': {'home': {'name': 'Arsenal'}, 'away': {'name': 'Chelsea'}},
+            }],
+        }
+        ev_raw = json.dumps(events_payload, sort_keys=True)
+        ev_proof = {
+            'url': 'https://v3.football.api-sports.io/fixtures?date=2026-12-20',
+            'sha256': hashlib.sha256(ev_raw.encode('utf-8')).hexdigest(),
+            'payload': ev_raw,
+            'requested_at': REQUESTED,
+            'captured_at': CAPTURED,
+        }
+        odds_payload = {
+            'get': 'odds', 'errors': [],
+            'response': [{
+                'fixture': {'id': 1557511, 'date': KICKOFF},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026},
+                'update': FRESH_UPDATE,
+                'bookmakers': [{
+                    'id': 4, 'name': 'Pinnacle',
+                    'bets': [
+                        {'id': 8, 'name': 'Both Teams Score', 'values': [
+                            {'value': 'Yes', 'odd': '1.85'}, {'value': 'No', 'odd': '2.02'},
+                        ]},
+                        {'id': 10, 'name': 'Exact Score', 'values': [
+                            {'value': '1:0', 'odd': '7.20'}, {'value': '2:1', 'odd': '8.40'},
+                        ]},
+                    ],
+                }],
+            }],
+        }
+        raw = json.dumps(odds_payload, sort_keys=True)
+        sha = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+        incomplete = {
+            'provider': 'api-football',
+            'match_id': 'espn:920001',
+            'provider_match_id': '1557511',
+            'url': 'https://v3.football.api-sports.io/odds?fixture=1557511',
+            'sha256': sha,
+            'payload': raw,
+            'requested_at': REQUESTED,
+            'captured_at': CAPTURED,
+            # Intentionally missing provider_event_evidence!
+        }
+        complete = dict(incomplete, provider_event_evidence=ev_proof)
+
+        res_inc_first = score_market_features(dict(_base_fixture(), score_market_captures=[incomplete, complete]))
+        res_cmp_first = score_market_features(dict(_base_fixture(), score_market_captures=[complete, incomplete]))
+        self.assertEqual(res_inc_first['correct_score']['status'], 'AVAILABLE')
+        self.assertEqual(res_inc_first['btts']['status'], 'AVAILABLE')
+        self.assertEqual(res_cmp_first['correct_score']['status'], 'AVAILABLE')
+        self.assertEqual(res_cmp_first['btts']['status'], 'AVAILABLE')
+        self.assertEqual(res_inc_first['correct_score']['per_book_quote_counts'],
+                         res_cmp_first['correct_score']['per_book_quote_counts'])
+        self.assertEqual(res_inc_first['btts']['p_yes'], res_cmp_first['btts']['p_yes'])
+
+        # 2) The Odds API: incomplete receipt (missing payload) before complete capture MUST NOT mask valid capture
+        ev = {
+            'id': 'ev_dedup',
+            'sport_key': 'soccer_epl',
+            'home_team': 'Arsenal',
+            'away_team': 'Chelsea',
+            'commence_time': KICKOFF,
+            'bookmakers': [{
+                'key': 'pinnacle',
+                'markets': [{
+                    'key': 'btts', 'last_update': FRESH_UPDATE,
+                    'outcomes': [{'name': 'Yes', 'price': 1.85}, {'name': 'No', 'price': 2.02}],
+                }],
+            }],
+        }
+        odds_complete = _odds_capture(ev, markets='btts')
+        odds_incomplete = {k: v for k, v in odds_complete.items() if k != 'payload'}
+        o_inc_first = score_market_features(dict(_base_fixture(), candidate_market_captures=[odds_incomplete, odds_complete]))
+        o_cmp_first = score_market_features(dict(_base_fixture(), candidate_market_captures=[odds_complete, odds_incomplete]))
+        self.assertEqual(o_inc_first['btts']['status'], 'AVAILABLE')
+        self.assertEqual(o_cmp_first['btts']['status'], 'AVAILABLE')
+        self.assertEqual(o_inc_first['btts']['p_yes'], o_cmp_first['btts']['p_yes'])
+
 
 if __name__ == '__main__':
     unittest.main()

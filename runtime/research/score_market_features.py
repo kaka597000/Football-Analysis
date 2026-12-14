@@ -456,6 +456,10 @@ def _parse_odds_api_btts_and_alt_totals(captures, cutoff, max_age):
             bookmaker = raw_bk_key.strip().casefold()
             book_meta = {k: v for k, v in book.items() if k != 'markets'}
             if has_proxy_time_metadata(book_meta):
+                if 'btts' in req_markets:
+                    btts_missing_clock_count += 1
+                if 'alternate_totals' in req_markets:
+                    alt_missing_clock_count += 1
                 continue
             if 'last_update' in book:
                 try:
@@ -672,7 +676,7 @@ def _parse_odds_api_btts_and_alt_totals(captures, cutoff, max_age):
 
 
 def _iter_api_football_sources(fixture, retained):
-    seen_keys = set()
+    """Yield all candidate API-Football receipts; deduplication happens strictly post-verification."""
     for key in ('score_market_captures', 'candidate_market_captures'):
         captures = fixture.get(key)
         if isinstance(captures, list):
@@ -680,19 +684,13 @@ def _iter_api_football_sources(fixture, retained):
                 if isinstance(item, dict):
                     url = item.get('source_url', item.get('url'))
                     if normalize_host(url) == API_FOOTBALL_HOST or item.get('provider') == 'api-football':
-                        sig = (str(url), str(item.get('sha256', item.get('source_sha256'))), str(item.get('captured_at')))
-                        if sig not in seen_keys:
-                            seen_keys.add(sig)
-                            yield item
+                        yield item
     for sha, proof in retained.items():
         if not isinstance(proof, dict):
             continue
         url = proof.get('url', proof.get('source_url'))
         if normalize_host(url) == API_FOOTBALL_HOST and '/odds' in urlsplit(str(url or '')).path:
-            sig = (str(url), str(sha), str(proof.get('captured_at', proof.get('query_time'))))
-            if sig not in seen_keys:
-                seen_keys.add(sig)
-                yield dict(proof, sha256=sha)
+            yield dict(proof, sha256=sha)
 
 
 def _fixtures_response_contains_event(data, target_fid):
@@ -854,12 +852,18 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
         for book in entry.get('bookmakers') or ():
             if not isinstance(book, dict):
                 continue
+            if has_proxy_time_metadata(book):
+                missing_clock_count += 1
+                continue
             raw_name = book.get('name')
             if not isinstance(raw_name, str) or not raw_name.strip():
                 continue
             bookmaker = canonical_bookmaker(raw_name).strip().casefold()
             for bet in book.get('bets') or ():
-                if not isinstance(bet, dict) or has_proxy_time_metadata(bet):
+                if not isinstance(bet, dict):
+                    continue
+                if has_proxy_time_metadata(bet):
+                    missing_clock_count += 1
                     continue
                 bid = bet.get('id')
                 bname = str(bet.get('name') or '').strip().casefold()
@@ -1391,16 +1395,18 @@ def score_market_features(fixture, *, max_age=MAXIMUM_QUOTE_AGE):
         odds_failures['IDENTITY_CONFLICT'] += 1
         odds_captures = {}
 
-    # 2. Verify API-Football captures (secondary read-only source)
-    af_captures = []
+    # 2. Verify API-Football captures (secondary read-only source); deduplicate strictly post-verification
+    af_captures_by_key = {}
     af_failures = Counter()
     if competition in COMPETITION_TO_API_FOOTBALL_LEAGUE_ID:
         for item in _iter_api_football_sources(fixture, retained):
             verified, fail_reason = _verify_api_football_capture(fixture, item, retained, cutoff, loaded)
             if verified is not None:
-                af_captures.append(verified)
+                af_key = verified[:4]  # (captured_at, url, sha, fid)
+                af_captures_by_key.setdefault(af_key, verified)
             elif fail_reason is not None:
                 af_failures[fail_reason] += 1
+    af_captures = list(af_captures_by_key.values())
 
     af_event_conflict = len({row[3] for row in af_captures}) > 1
     if af_event_conflict:
