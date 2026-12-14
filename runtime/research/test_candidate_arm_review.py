@@ -14,7 +14,9 @@ import numpy as np
 from runtime import prediction_service
 from runtime.sharp_consensus_kernel import SHAPE, score_picks, top_three_scores
 from runtime.research import analysis_freeze, freeze_archive_review
-from runtime.research.candidate_arms import BASELINE_ARM, DRAW_AWARE_ARM, VERSION, build_candidate_arms
+from runtime.research.candidate_arms import (
+    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, VERSION, build_candidate_arms,
+)
 from runtime.research.test_candidate_elo import event, scoreboard
 from runtime.research.test_candidate_market_features import _book, _capture, _market, _team_outcomes
 from runtime.research.test_first_display_evidence import make_display_receipts
@@ -477,6 +479,81 @@ class CandidateArmReviewTests(unittest.TestCase):
         forged_report = freeze_archive_review.evaluate_freezes(forged_root, {'espn:7101': _ft('espn:7101', 1, 0)})
         forged_arm = forged_report['market_diagnostics']['candidate_arms']['matches'][0]['arms'][BASELINE_ARM]
         self.assertEqual(forged_arm['status'], 'INVALID')
+
+    def test_retired_shadow_arms_keep_historical_compatibility_and_markdown_ordering(self):
+        self.assertEqual(RETIRED_SHADOW_ARMS, frozenset({'B_c2b_primary', 'C_AH'}))
+        for retired in RETIRED_SHADOW_ARMS:
+            self.assertIn(retired, ARM_IDS)
+
+        # Mix a modern 7-arm freeze and a legacy 6-arm freeze (no E_draw_aware_wdl, no selected_direction).
+        modern_fx = _fixture('espn:7201', line=2.5, native=True)
+        modern_payload = _prediction(modern_fx)
+        self.freeze(modern_fx, modern_payload)
+
+        legacy_fx = _fixture('espn:7202', line=2.5, native=True)
+        legacy_payload = _prediction(legacy_fx)
+        for holder in (legacy_payload, legacy_payload['model']):
+            holder['full_win_total'].pop('selected_direction', None)
+            holder['full_win_total'].pop('direction_objective', None)
+        legacy_payload['candidate_arms'] = build_candidate_arms(legacy_payload, legacy_fx)
+        legacy_payload['candidate_arms']['arms'].pop(DRAW_AWARE_ARM)
+        self.freeze(legacy_fx, legacy_payload)
+
+        results = {'espn:7201': _ft('espn:7201', 2, 1), 'espn:7202': _ft('espn:7202', 1, 1)}
+        report = freeze_archive_review.evaluate_freezes(self.root, results)
+        section = report['market_diagnostics']['candidate_arms']
+
+        # Both historical and new freezes remain fully validated (zero regression for retired arms).
+        for match in section['matches']:
+            self.assertEqual(match['status'], 'AVAILABLE')
+            self.assertEqual(match['arms']['B_c2b_primary']['status'], 'AVAILABLE')
+            self.assertEqual(match['arms']['C_AH']['status'], 'FALLBACK')
+
+        expected_active = (BASELINE_ARM, 'C_TT', 'C_Elo', 'D_top3_concentrated', DRAW_AWARE_ARM)
+        expected_retired = ('B_c2b_primary', 'C_AH')
+        for cohort in section['cohorts'].values():
+            arms = cohort['arms']
+            self.assertEqual(tuple(arms.keys()), ARM_IDS)
+            for name in expected_active:
+                self.assertEqual(arms[name]['lifecycle_status'], 'ACTIVE', name)
+            for name in expected_retired:
+                self.assertEqual(arms[name]['lifecycle_status'], 'RETIRED', name)
+
+        full_arms = section['cohorts']['full_batch']['arms']
+        self.assertEqual(full_arms['B_c2b_primary']['available_count'], 2)
+        self.assertEqual(full_arms['B_c2b_primary']['metrics']['top1']['paired_count'], 2)
+        self.assertEqual(full_arms['C_AH']['fallback_count'], 2)
+
+        markdown = freeze_archive_review.render_markdown(report)
+        section_start = markdown.index('### 首次模型冻结候选臂同场复盘')
+        cand_md = markdown[section_start:]
+
+        # Extract the three candidate-arm tables (status, paired metrics, Asian total outcomes)
+        # and verify ACTIVE arms appear before RETIRED arms with explicit （已退役） labels.
+        status_header = '| 分组 | 冻结臂 | 可用 / 回退 / 不可用 / 缺失 / 无效 | 可用中已结算 / 待结算 / 赛果未通过 | 回退中已结算 / 待结算 / 赛果未通过 |'
+        status_block = cand_md.split(status_header, 1)[1].split('\n\n', 1)[0].splitlines()[2:]
+        status_rows = [
+            line.split('|')[2].strip()
+            for line in status_block
+            if line.startswith('| 全批 | ')
+        ]
+        expected_labels = [
+            *(f'`{name}`' for name in expected_active),
+            *(f'`{name}`（已退役）' for name in expected_retired),
+        ]
+        self.assertEqual(status_rows, expected_labels)
+
+        top1_metric_rows = [
+            line.split('|')[2].strip()
+            for line in cand_md.splitlines()
+            if line.startswith('| 全批 | ') and ' | Top1 | ' in line
+        ]
+        self.assertEqual(top1_metric_rows, expected_labels)
+
+        total_header = '| 全批实盘配对 | 有效结算 / 非走盘 | A（全赢 / 半赢 / 走盘 / 半输 / 全输） | 候选（同序） |'
+        total_block = cand_md.split(total_header, 1)[1].splitlines()[2:]
+        total_rows = [line.split('|')[1].strip() for line in total_block if line.startswith('| ')]
+        self.assertEqual(total_rows[:len(expected_labels)], expected_labels)
 
 
 if __name__ == '__main__':

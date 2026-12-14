@@ -6,7 +6,7 @@ import re
 from .alert_aware_top3 import valid_top3
 from .analysis_freeze import DEFAULT_TRACK, digest
 from .candidate_arms import (
-    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, VERSION, _probabilities_match, draw_aware_wdl,
+    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, VERSION, _probabilities_match, draw_aware_wdl,
     frozen_total_objective, source_provenance, validate_candidate_baseline, validate_candidate_feature_matrix,
 )
 from .candidate_elo import validate_frozen_elo_evidence
@@ -351,6 +351,7 @@ def _arm_summary(matches, name, batch_count, rate):
     results = Counter((arm['status'], match['result']['state']) for arm, match in zip(arms, matches))
     forward_count = sum(match['forward_pairable'] and arm['status'] == 'AVAILABLE' for arm, match in zip(arms, matches))
     return {
+        'lifecycle_status': 'RETIRED' if name in RETIRED_SHADOW_ARMS else 'ACTIVE',
         **{f'{key.lower()}_count': statuses[key] for key in _STATUSES},
         'available_cohort_coverage': rate(statuses['AVAILABLE'], len(matches)),
         'available_batch_coverage': rate(statuses['AVAILABLE'], batch_count),
@@ -417,6 +418,21 @@ def _markdown_rate(stats, field, fmt_pct):
     return f"{stats[f'{field}_hits']}/{count}（{fmt_pct(stats[f'{field}_rate'])}）{ci_text}"
 
 
+def _is_retired(name, arm):
+    if isinstance(arm, dict) and 'lifecycle_status' in arm:
+        return arm['lifecycle_status'] == 'RETIRED'
+    return name in RETIRED_SHADOW_ARMS
+
+
+def _ordered_arm_items(arms):
+    """Order ACTIVE arms first (preserving ARM_IDS order), followed by RETIRED arms."""
+    return sorted(arms.items(), key=lambda pair: 1 if _is_retired(pair[0], pair[1]) else 0)
+
+
+def _arm_label(name, arm):
+    return f'`{name}`（已退役）' if _is_retired(name, arm) else f'`{name}`'
+
+
 def candidate_arms_markdown(section, fmt_pct):
     """Render batch coverage and same-match rates for genuinely available arms."""
     if not section['batch_count']:
@@ -428,7 +444,8 @@ def candidate_arms_markdown(section, fmt_pct):
         '',
         '同场对照取首次通过赛前冻结及报价核验的 Sharp 模型，使用同一份认证的 90 分钟赛果。'
         '命中率和 Wilson 95% 区间使用来源版本核验通过的原生可用臂。'
-        '实盘大小球全赢率以配对的非走盘场次为分母，半赢保留在分母内。',
+        '实盘大小球全赢率以配对的非走盘场次为分母，半赢保留在分母内。'
+        '活跃臂（`ACTIVE`）排在前列，已证伪退役臂标注`（已退役）`并保留完整审计统计。',
         '',
         '| 分组 | 场次 / 已结算 / 待结算 / 赛果未通过 | 首次合格模型 / 已绑定候选 / 前向可配对 | 缺模型 / 模型弃权 |',
         '| --- | --- | --- | --- |',
@@ -447,10 +464,10 @@ def candidate_arms_markdown(section, fmt_pct):
         '| --- | --- | --- | --- | --- |',
     ])
     for key in groups:
-        for name, arm in cohorts[key]['arms'].items():
+        for name, arm in _ordered_arm_items(cohorts[key]['arms']):
             status_counts = ' / '.join(str(arm[f'{status.lower()}_count']) for status in _STATUSES)
             lines.append(
-                f"| {_COHORTS[key]} | `{name}` | {status_counts} | {arm['settled_count']} / {arm['pending_count']} "
+                f"| {_COHORTS[key]} | {_arm_label(name, arm)} | {status_counts} | {arm['settled_count']} / {arm['pending_count']} "
                 f"/ {arm['rejected_result_count']} | {arm['fallback_settled_count']} / {arm['fallback_pending_count']} "
                 f"/ {arm['fallback_rejected_result_count']} |"
             )
@@ -463,7 +480,7 @@ def candidate_arms_markdown(section, fmt_pct):
     ])
     for key in groups:
         group = cohorts[key]
-        for name, arm in group['arms'].items():
+        for name, arm in _ordered_arm_items(group['arms']):
             metrics = _METRICS if key == 'full_batch' else ('top1', 'top3')
             for metric in metrics:
                 stats = arm['metrics'][metric]
@@ -474,7 +491,7 @@ def candidate_arms_markdown(section, fmt_pct):
                     coverage += f"（走盘 {stats['push_count']}）"
                 net = '待累积' if stats['net_gain'] is None else f"{stats['net_gain']:+d}"
                 lines.append(
-                    f"| {_COHORTS[key]} | `{name}` | {_METRICS[metric]} | {coverage} "
+                    f"| {_COHORTS[key]} | {_arm_label(name, arm)} | {_METRICS[metric]} | {coverage} "
                     f"| {_markdown_rate(stats, 'baseline', fmt_pct)} | {_markdown_rate(stats, 'candidate', fmt_pct)} "
                     f"| {stats['gained_count']} / {stats['lost_count']} / {net} |"
                 )
@@ -483,11 +500,11 @@ def candidate_arms_markdown(section, fmt_pct):
         '| 全批实盘配对 | 有效结算 / 非走盘 | A（全赢 / 半赢 / 走盘 / 半输 / 全输） | 候选（同序） |',
         '| --- | --- | --- | --- |',
     ])
-    for name, arm in cohorts['full_batch']['arms'].items():
+    for name, arm in _ordered_arm_items(cohorts['full_batch']['arms']):
         totals = arm['metrics']['asian_total']
         base, candidate = (
             ' / '.join(str(totals[f'{side}_outcomes'][outcome]) for outcome in _OUTCOMES)
             for side in ('baseline', 'candidate')
         )
-        lines.append(f"| `{name}` | {totals['quote_settled_count']} / {totals['paired_count']} | {base} | {candidate} |")
+        lines.append(f"| {_arm_label(name, arm)} | {totals['quote_settled_count']} / {totals['paired_count']} | {base} | {candidate} |")
     return lines
