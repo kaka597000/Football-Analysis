@@ -400,6 +400,88 @@ class MatchAlertsTests(unittest.TestCase):
         self.assertEqual(hs_legacy['signals_detail']['selected_direction'], 'over')
         self.assertEqual(hs_legacy['signals_detail']['strict_full_win_direction'], 'over')
 
+    def test_selection_focus_tiers_boundaries_combinations_and_read_only_isolation(self):
+        # Fixtures to cleanly drive upset_alert levels (none / watch / high) via sharp-soft divergence.
+        def div_fixture(soft_h2h):
+            return {
+                'match_id': 'espn:777001',
+                'competition': 'eng.1',
+                'stage': 'regular',
+                'cutoff_at': '2026-11-30T12:45:00Z',
+                'kickoff_at': '2026-11-30T14:00:00Z',
+                'market_snapshots': [
+                    _snapshot('Pinnacle', '1x2', {'home': 1.72, 'draw': 3.90, 'away': 5.00}),
+                    _snapshot('Betfair Exchange', '1x2', {'home': 1.74, 'draw': 3.95, 'away': 5.10}),
+                    _snapshot('DraftKings', '1x2', soft_h2h),
+                ],
+            }
+
+        fx_up_none = {}
+        fx_up_watch = div_fixture({'home': 1.66, 'draw': 4.00, 'away': 5.20})   # ~-1.8% divergence -> big5 watch
+        fx_up_high = div_fixture({'home': 1.48, 'draw': 4.30, 'away': 6.00})    # ~-9.2% divergence -> big5 high
+
+        # Moderate (HS=none), moderate high-line (HS=watch), and strong total (HS=high) base predictions.
+        pred_hs_none = _base_prediction(1.35, 1.15, line=2.5, direction='under')
+        pred_hs_watch = _base_prediction(1.80, 1.45, line=3.0, direction='over')
+        pred_hs_high = _base_prediction(2.20, 1.70, line=3.5, direction='over')
+
+        cases = (
+            # (label, base_pred, wdl, wdl_probs, fixture, exp_up, exp_hs, exp_wdl_focus, exp_score_focus, exp_dims)
+            ('strong_core_boundary_065_hs_none', pred_hs_none, 'home',
+             {'home': 0.65, 'draw': 0.20, 'away': 0.15}, fx_up_none,
+             'none', 'none', 'strong_core', 'core_top3', ['wdl', 'top3']),
+            ('strong_core_up_watch_hs_watch', pred_hs_watch, 'home',
+             {'home': 0.68, 'draw': 0.18, 'away': 0.14}, fx_up_watch,
+             'watch', 'watch', 'strong_core', 'core_top3', ['wdl', 'top3']),
+            ('strong_core_hs_high', pred_hs_high, 'home',
+             {'home': 0.70, 'draw': 0.18, 'away': 0.12}, fx_up_none,
+             'none', 'high', 'strong_core', 'caution_high_scoring', ['wdl']),
+            ('core_lower_boundary_055_hs_none', pred_hs_none, 'home',
+             {'home': 0.55, 'draw': 0.25, 'away': 0.20}, fx_up_none,
+             'none', 'none', 'core', 'core_top3', ['wdl', 'top3']),
+            ('core_upper_boundary_below_065_hs_high', pred_hs_high, 'home',
+             {'home': 0.649999, 'draw': 0.200001, 'away': 0.15}, fx_up_none,
+             'none', 'high', 'core', 'caution_high_scoring', ['wdl']),
+            ('caution_upset_from_strong_core_hs_none', pred_hs_none, 'home',
+             {'home': 0.70, 'draw': 0.18, 'away': 0.12}, fx_up_high,
+             'high', 'none', 'caution_upset', 'core_top3', ['top3']),
+            ('caution_upset_at_055_hs_high_falls_back_to_total', pred_hs_high, 'home',
+             {'home': 0.55, 'draw': 0.25, 'away': 0.20}, fx_up_high,
+             'high', 'high', 'caution_upset', 'caution_high_scoring', ['total']),
+            ('skip_tossup_below_055_hs_none', pred_hs_none, 'home',
+             {'home': 0.549999, 'draw': 0.250001, 'away': 0.20}, fx_up_none,
+             'none', 'none', 'skip_tossup', 'core_top3', ['top3', 'total']),
+            ('skip_tossup_hs_high', pred_hs_high, 'away',
+             {'home': 0.30, 'draw': 0.22, 'away': 0.48}, fx_up_none,
+             'none', 'high', 'skip_tossup', 'caution_high_scoring', ['total']),
+        )
+
+        for label, base, wdl, probs, fx, exp_up, exp_hs, exp_wf, exp_ef, exp_dims in cases:
+            with self.subTest(case=label):
+                pred = copy.deepcopy(base)
+                pred['wdl'] = wdl
+                pred['wdl_probabilities'] = dict(probs)
+                before_pred = copy.deepcopy(pred)
+                out = analyze(pred, fixture=fx)
+                self.assertEqual(pred, before_pred)
+                self.assertFalse(out['prediction_modified'])
+                self.assertEqual(out['upset_alert']['level'], exp_up)
+                self.assertEqual(out['high_scoring_alert']['level'], exp_hs)
+                sf = out['selection_focus']
+                self.assertEqual(sf['status'], 'AVAILABLE')
+                self.assertEqual(sf['wdl_focus'], exp_wf)
+                self.assertEqual(sf['exact_score_focus'], exp_ef)
+                self.assertEqual(sf['recommended_dimensions'], exp_dims)
+                self.assertEqual(sf['predicted_wdl'], wdl)
+                self.assertAlmostEqual(sf['predicted_wdl_probability'], probs[wdl], places=12)
+
+        # Unavailable / ABSTAIN prediction returns UNAVAILABLE selection_focus with empty recommended_dimensions.
+        abstained = analyze({'status': 'ABSTAIN', 'matrix': None, 'primary': None}, fixture={})
+        self.assertEqual(
+            abstained['selection_focus'],
+            {'status': 'UNAVAILABLE', 'reason': 'MODEL_ABSTAIN', 'recommended_dimensions': []},
+        )
+
     def test_blowout_risk_and_top_blowout_scores(self):
         # Heavy home favorite (lh=2.8, la=0.5 -> fav win > 0.80, p_margin_ge_3 > 0.35)
         pred = _base_prediction(2.8, 0.5, line=3.5, direction='under')
