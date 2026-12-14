@@ -12,4 +12,4 @@ runtime/research/market_movement.py已接入默认predict_active输出market_mov
 
 验证：353项测试执行，无失败；私有原配方历史资产集成组因缺历史文件跳过。新增检查覆盖跨机构/盘线不比较、无时点/未来报价拒绝，以及无首发情景可记录但重大风险仍阻断。未验证未来命中率提升。
 
-兼容性修正：新阵容规则在research/lineup_evidence.py独立分析层执行；哈希锁定的v4/decision_audit.py保持原工件版本。旧模型的完整性诊断仍按原契约报告，新情景审查不替它伪造数值就绪。真实工件加载和矩阵一致性必须单独验证。
+现役口径说明：仓库已统一收敛为现役单模型 `WCPP-SHARP-KERNEL-1` 的赛前非首发盘口主线口径，不再依赖旧 `v4/decision_audit.py` 或旧独立阵容兼容模块（原 `research/lineup_evidence.py` 已从主仓移除，历史实现可从 Git 归档标签查阅）。赛前水位变化由 `runtime/research/market_movement.py` 与 `runtime/research/verified_favorite_drift.py` 只读提供，不修改核心矩阵与主线签发。

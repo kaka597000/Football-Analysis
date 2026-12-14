@@ -80,7 +80,7 @@ GitHub实际调度可能延迟；额度耗尽、仓库设置或平台故障可�
 代理核查仓库为private，将已独立验证SHA256的seed和明确scopes上传；不覆盖已有不同种子。将模板的`__WCPP_CODE_REF__`替换为已推送的完整源码commit，安装为私有`.github/workflows/unattended.yml`。
 （历史步骤）当时先关闭旧公开仓库的unattended workflow，避免重复定时；不影响公开Python测试CI。手动dispatch collect、确认远端成功并在私有runs查到状态；再针对旧锁定提交 dispatch train，核查候选、诊断和私有提交。两者成功后登记DEPLOYED。
 私有状态checkout明确指定`ref: main`，让排队任务读取前一任务刚保存的状态；不能用dispatch时的旧event SHA，否则即使串行也可能产生非快进推送失败。禁止force push解决此类问题。
-`scripts/setup_unattended.py`和旧zip保留为原公开执行/部署密钥方案的历史备用，当前方案不使用它们，不要求用户在任何电脑登录或安装。
+原公开执行/部署密钥方案的旧 `setup_unattended.py` 脚本与旧 zip 均已停用并从主仓移除（历史记录留存于 Git 历史与归档标签中），当前方案不使用它们，不要求用户在任何电脑登录或安装。
 
 ## 历史停止、失败和恢复记录（2026-10-30）
 
