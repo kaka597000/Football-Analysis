@@ -539,6 +539,199 @@ assert 'scipy' not in sys.modules
         )
         self.assertEqual(completed.returncode, 0, completed.stderr)
 
+    def test_multi_snapshot_selects_latest_by_upstream_update_order_independently(self):
+        # 1) API-Football: two fresh snapshots with different upstream update times (40m lag vs 10m lag)
+        events_payload = {
+            'get': 'fixtures', 'errors': [],
+            'response': [{
+                'fixture': {'id': 1557511, 'date': KICKOFF, 'status': {'short': 'NS'}},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026, 'round': 'Regular Season - 16'},
+                'teams': {'home': {'name': 'Arsenal'}, 'away': {'name': 'Chelsea'}},
+            }],
+        }
+        ev_raw = json.dumps(events_payload, sort_keys=True)
+        ev_proof = {
+            'url': 'https://v3.football.api-sports.io/fixtures?date=2026-12-20',
+            'sha256': hashlib.sha256(ev_raw.encode('utf-8')).hexdigest(),
+            'payload': ev_raw,
+            'requested_at': '2026-12-20T18:24:00Z',
+            'captured_at': '2026-12-20T18:25:00Z',
+        }
+
+        def make_af_capture(update_iso, captured_iso, yes_odd, no_odd, cs_cells, eg_labels, tt_over, tt_under):
+            odds_payload = {
+                'get': 'odds', 'errors': [],
+                'response': [{
+                    'fixture': {'id': 1557511, 'date': KICKOFF},
+                    'league': {'id': 39, 'name': 'Premier League', 'season': 2026},
+                    'update': update_iso,
+                    'bookmakers': [{
+                        'id': 4, 'name': 'Pinnacle',
+                        'bets': [
+                            {'id': 8, 'name': 'Both Teams Score', 'values': [
+                                {'value': 'Yes', 'odd': str(yes_odd)}, {'value': 'No', 'odd': str(no_odd)},
+                            ]},
+                            {'id': 10, 'name': 'Exact Score', 'values': [
+                                {'value': score, 'odd': str(odd)} for score, odd in cs_cells
+                            ]},
+                            {'id': 38, 'name': 'Exact Goals Number', 'values': [
+                                {'value': lbl, 'odd': str(odd)} for lbl, odd in eg_labels
+                            ]},
+                            {'id': 16, 'name': 'Total - Home', 'values': [
+                                {'value': 'Over 1.5', 'odd': str(tt_over)},
+                                {'value': 'Under 1.5', 'odd': str(tt_under)},
+                            ]},
+                        ],
+                    }],
+                }],
+            }
+            raw = json.dumps(odds_payload, sort_keys=True)
+            return {
+                'provider': 'api-football',
+                'match_id': 'espn:920001',
+                'provider_match_id': '1557511',
+                'url': 'https://v3.football.api-sports.io/odds?fixture=1557511',
+                'sha256': hashlib.sha256(raw.encode('utf-8')).hexdigest(),
+                'payload': raw,
+                'requested_at': captured_iso,
+                'captured_at': captured_iso,
+                'provider_event_evidence': ev_proof,
+            }
+
+        older_af = make_af_capture(
+            '2026-12-20T18:20:00Z', '2026-12-20T18:25:00Z',
+            2.10, 1.78,
+            [('1:0', 7.5), ('1:1', 6.5)],
+            [('0', 11.0), ('1', 5.0), ('more 1', 1.3)],
+            2.05, 1.80,
+        )
+        newer_af = make_af_capture(
+            '2026-12-20T18:50:00Z', '2026-12-20T18:55:00Z',
+            1.80, 2.08,
+            [('1:0', 7.2), ('1:1', 6.8), ('2:1', 8.4), ('2:0', 9.0)],
+            [('0', 12.0), ('1', 4.8), ('2', 3.5), ('3', 4.1), ('more 3', 3.1)],
+            1.75, 2.12,
+        )
+        res_old_first = score_market_features(dict(_base_fixture(), score_market_captures=[older_af, newer_af]))
+        res_new_first = score_market_features(dict(_base_fixture(), score_market_captures=[newer_af, older_af]))
+        self.assertEqual(res_old_first, res_new_first)
+
+        # Must strictly pick the newer 18:50Z snapshot (10.0m lag) and ignore 40.0m lag of overwritten snapshot
+        expected_p_yes, _, _ = power_devig_2way(1.80, 2.08)
+        self.assertAlmostEqual(res_new_first['btts']['p_yes'], expected_p_yes, places=5)
+        self.assertEqual(res_new_first['btts']['lag_minutes'], {'min': 10.0, 'median': 10.0, 'max': 10.0})
+        self.assertEqual(res_new_first['correct_score']['per_book_quote_counts'], {'pinnacle': 4})
+        self.assertEqual(res_new_first['correct_score']['lag_minutes'], {'min': 10.0, 'median': 10.0, 'max': 10.0})
+        self.assertEqual(res_new_first['api_football_secondary']['exact_goals']['per_book_quote_counts'], {'pinnacle': 5})
+        self.assertEqual(res_new_first['api_football_secondary']['exact_goals']['lag_minutes'], {'min': 10.0, 'median': 10.0, 'max': 10.0})
+        expected_tt_over, _, _ = power_devig_2way(1.75, 2.12)
+        self.assertAlmostEqual(res_new_first['api_football_secondary']['team_totals']['quotes'][0]['p_over'], expected_tt_over, places=5)
+        self.assertEqual(res_new_first['api_football_secondary']['team_totals']['lag_minutes'], {'min': 10.0, 'median': 10.0, 'max': 10.0})
+
+        # 2) The Odds API: two fresh snapshots with different last_update times -> order-independent latest selection
+        def make_odds_event(lu_iso, yes_odd, no_odd, over_odd, under_odd):
+            return {
+                'id': 'ev_multi',
+                'sport_key': 'soccer_epl',
+                'home_team': 'Arsenal',
+                'away_team': 'Chelsea',
+                'commence_time': KICKOFF,
+                'bookmakers': [{
+                    'key': 'pinnacle',
+                    'markets': [
+                        {'key': 'btts', 'last_update': lu_iso, 'outcomes': [
+                            {'name': 'Yes', 'price': yes_odd}, {'name': 'No', 'price': no_odd},
+                        ]},
+                        {'key': 'alternate_totals', 'last_update': lu_iso, 'outcomes': [
+                            {'name': 'Over', 'point': 2.5, 'price': over_odd},
+                            {'name': 'Under', 'point': 2.5, 'price': under_odd},
+                        ]},
+                    ],
+                }],
+            }
+
+        older_odds = _odds_capture(
+            make_odds_event('2026-12-20T18:25:00Z', 2.05, 1.82, 2.04, 1.84),
+            captured='2026-12-20T18:30:00Z', requested='2026-12-20T18:29:50Z',
+        )
+        newer_odds = _odds_capture(
+            make_odds_event('2026-12-20T18:52:00Z', 1.82, 2.06, 1.88, 2.02),
+            captured='2026-12-20T18:55:00Z', requested='2026-12-20T18:54:50Z',
+        )
+        o_old_first = score_market_features(dict(_base_fixture(), candidate_market_captures=[older_odds, newer_odds]))
+        o_new_first = score_market_features(dict(_base_fixture(), candidate_market_captures=[newer_odds, older_odds]))
+        self.assertEqual(o_old_first, o_new_first)
+        exp_o_yes, _, _ = power_devig_2way(1.82, 2.06)
+        exp_o_over, _, _ = power_devig_2way(1.88, 2.02)
+        self.assertAlmostEqual(o_new_first['btts']['p_yes'], exp_o_yes, places=5)
+        self.assertEqual(o_new_first['btts']['lag_minutes'], {'min': 8.0, 'median': 8.0, 'max': 8.0})
+        self.assertAlmostEqual(o_new_first['alternate_totals']['lines'][0]['p_over'], exp_o_over, places=5)
+        self.assertEqual(o_new_first['alternate_totals']['lag_minutes'], {'min': 8.0, 'median': 8.0, 'max': 8.0})
+
+    def test_api_football_selects_target_fixtures_response_regardless_of_order(self):
+        unrelated_fixtures = {
+            'get': 'fixtures', 'errors': [],
+            'response': [{
+                'fixture': {'id': 9999999, 'date': KICKOFF, 'status': {'short': 'NS'}},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026, 'round': 'Regular Season - 16'},
+                'teams': {'home': {'name': 'Liverpool'}, 'away': {'name': 'Everton'}},
+            }],
+        }
+        target_fixtures = {
+            'get': 'fixtures', 'errors': [],
+            'response': [{
+                'fixture': {'id': 1557511, 'date': KICKOFF, 'status': {'short': 'NS'}},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026, 'round': 'Regular Season - 16'},
+                'teams': {'home': {'name': 'Arsenal'}, 'away': {'name': 'Chelsea'}},
+            }],
+        }
+        odds_payload = {
+            'get': 'odds', 'errors': [],
+            'response': [{
+                'fixture': {'id': 1557511, 'date': KICKOFF},
+                'league': {'id': 39, 'name': 'Premier League', 'season': 2026},
+                'update': FRESH_UPDATE,
+                'bookmakers': [{
+                    'id': 4, 'name': 'Pinnacle',
+                    'bets': [
+                        {'id': 8, 'name': 'Both Teams Score', 'values': [
+                            {'value': 'Yes', 'odd': '1.85'}, {'value': 'No', 'odd': '2.02'},
+                        ]},
+                        {'id': 10, 'name': 'Exact Score', 'values': [
+                            {'value': '1:0', 'odd': '7.20'}, {'value': '2:1', 'odd': '8.40'},
+                        ]},
+                    ],
+                }],
+            }],
+        }
+
+        def make_proof(url, payload_obj):
+            raw = json.dumps(payload_obj, sort_keys=True)
+            sha = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+            return sha, {'url': url, 'sha256': sha, 'payload': raw, 'requested_at': REQUESTED, 'captured_at': CAPTURED}
+
+        unrel_sha, unrel_proof = make_proof('https://v3.football.api-sports.io/fixtures?date=2026-12-19', unrelated_fixtures)
+        target_sha, target_proof = make_proof('https://v3.football.api-sports.io/fixtures?date=2026-12-20', target_fixtures)
+        odds_sha, odds_proof = make_proof('https://v3.football.api-sports.io/odds?fixture=1557511', odds_payload)
+        odds_capture = dict(odds_proof, provider='api-football', match_id='espn:920001', provider_match_id='1557511')
+
+        # Unrelated /fixtures BEFORE target /fixtures, and reverse order -> both MUST return AVAILABLE identically
+        fx_unrel_first = dict(
+            _base_fixture(),
+            score_market_captures=[odds_capture],
+            quote_source_evidence={unrel_sha: unrel_proof, target_sha: target_proof},
+        )
+        fx_target_first = dict(
+            _base_fixture(),
+            score_market_captures=[odds_capture],
+            quote_source_evidence={target_sha: target_proof, unrel_sha: unrel_proof},
+        )
+        res_unrel_first = score_market_features(fx_unrel_first)
+        res_target_first = score_market_features(fx_target_first)
+        self.assertEqual(res_unrel_first['correct_score']['status'], 'AVAILABLE')
+        self.assertEqual(res_unrel_first['btts']['status'], 'AVAILABLE')
+        self.assertEqual(res_unrel_first, res_target_first)
+
 
 if __name__ == '__main__':
     unittest.main()

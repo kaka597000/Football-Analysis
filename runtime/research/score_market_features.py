@@ -634,12 +634,23 @@ def _parse_odds_api_btts_and_alt_totals(captures, cutoff, max_age):
                             alt_fresh_rows.append(row)
 
     # Deduplicate latest valid fresh row per (bookmaker) for BTTS and (bookmaker, line) for alternate_totals
+    # Rank strictly by genuine upstream quote datetime, then capture datetime, then sha256 (order-independent).
     btts_by_book = {}
-    for row in sorted(btts_fresh_rows, key=lambda r: (r['quoted_at'], r['captured_at'], r['source_sha256'])):
+    for row in sorted(
+        btts_fresh_rows,
+        key=lambda r: (aware(r['quoted_at']).astimezone(timezone.utc), aware(r['captured_at']).astimezone(timezone.utc), r['source_sha256']),
+    ):
         btts_by_book[row['bookmaker']] = row
     alt_by_book_line = {}
-    for row in sorted(alt_fresh_rows, key=lambda r: (r['quoted_at'], r['captured_at'], r['source_sha256'])):
+    for row in sorted(
+        alt_fresh_rows,
+        key=lambda r: (aware(r['quoted_at']).astimezone(timezone.utc), aware(r['captured_at']).astimezone(timezone.utc), r['source_sha256']),
+    ):
         alt_by_book_line[(row['bookmaker'], row['line'])] = row
+    alt_rejected_sorted = sorted(
+        alt_rejected_lines,
+        key=lambda r: (r['bookmaker'], r['line'], aware(r['quoted_at']).astimezone(timezone.utc), tuple(r['present_sides'])),
+    )
 
     return {
         'btts': {
@@ -653,8 +664,8 @@ def _parse_odds_api_btts_and_alt_totals(captures, cutoff, max_age):
             'requested': alt_requested,
             'quotes': [alt_by_book_line[k] for k in sorted(alt_by_book_line)],
             'stale_count': len(alt_stale_rows),
-            'rejected_lines': alt_rejected_lines,
-            'one_sided_only_count': len(alt_rejected_lines),
+            'rejected_lines': alt_rejected_sorted,
+            'one_sided_only_count': len(alt_rejected_sorted),
             'missing_clock_count': alt_missing_clock_count,
         },
     }
@@ -684,7 +695,18 @@ def _iter_api_football_sources(fixture, retained):
                 yield dict(proof, sha256=sha)
 
 
-def _api_football_events_response(fixture, item, retained, cutoff, loaded):
+def _fixtures_response_contains_event(data, target_fid):
+    if target_fid is None:
+        return False
+    for entry in data.get('response') or ():
+        if (isinstance(entry, dict) and isinstance(entry.get('fixture'), dict)
+                and _api_football_event_id(entry['fixture'].get('id')) == target_fid):
+            return True
+    return False
+
+
+def _api_football_events_responses(fixture, item, retained, cutoff, loaded, *, target_fid=None):
+    """Collect all eligible /fixtures responses, prioritizing those containing target_fid."""
     candidates = []
     for container in (item, fixture):
         for key in ('provider_event_evidence', 'event_evidence'):
@@ -696,11 +718,16 @@ def _api_football_events_response(fixture, item, retained, cutoff, loaded):
             url = proof.get('url', proof.get('source_url'))
             if normalize_host(url) == API_FOOTBALL_HOST and '/fixtures' in urlsplit(str(url or '')).path:
                 candidates.append(dict(proof, sha256=sha))
+    matching_target = []
+    other_valid = []
+    seen_shas = set()
     for proof in candidates:
         try:
             url = proof.get('url', proof.get('source_url'))
             sha = proof.get('sha256', proof.get('source_sha256'))
             if not isinstance(url, str) or not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+                continue
+            if sha in seen_shas:
                 continue
             public_url(url)
             parsed_url = urlsplit(url)
@@ -712,10 +739,14 @@ def _api_football_events_response(fixture, item, retained, cutoff, loaded):
             retained_capture_time(dict(proof, sha256=sha, url=url), cutoff=cutoff)
             data = _read_verified_raw(proof, sha, loaded)
             if isinstance(data, dict) and isinstance(data.get('response'), list) and not _api_football_has_errors(data):
-                return data
+                seen_shas.add(sha)
+                if _fixtures_response_contains_event(data, target_fid):
+                    matching_target.append(data)
+                else:
+                    other_valid.append(data)
         except _INVALID_INPUT:
             continue
-    return None
+    return matching_target if matching_target else other_valid
 
 
 def _verify_api_football_capture(fixture, item, retained, cutoff, loaded):
@@ -750,8 +781,8 @@ def _verify_api_football_capture(fixture, item, retained, cutoff, loaded):
     except _INVALID_INPUT:
         return None, 'MISSING_RECEIPT'
 
-    events_payload = _api_football_events_response(fixture, item, retained, cutoff, loaded)
-    if events_payload is None:
+    events_payloads = _api_football_events_responses(fixture, item, retained, cutoff, loaded, target_fid=fid)
+    if not events_payloads:
         return None, 'MISSING_RECEIPT'
     board = _identity_board(fixture, item, retained, cutoff, loaded)
 
@@ -760,7 +791,7 @@ def _verify_api_football_capture(fixture, item, retained, cutoff, loaded):
         synthetic = {'get': 'odds', 'errors': [], 'response': [{'fixture': {'id': int(fid)}, 'bookmakers': []}]}
         binding = verify_raw_event_binding(
             fixture, {'provider_match_id': fid}, synthetic, API_FOOTBALL_HOST,
-            extra_events=[events_payload], identity_board=board,
+            extra_events=events_payloads, identity_board=board,
         )
         if binding['status'] != 'CONFIRMED':
             return None, 'IDENTITY_CONFLICT'
@@ -768,7 +799,7 @@ def _verify_api_football_capture(fixture, item, retained, cutoff, loaded):
 
     binding = verify_raw_event_binding(
         fixture, {'provider_match_id': fid}, response, API_FOOTBALL_HOST,
-        extra_events=[events_payload], identity_board=board,
+        extra_events=events_payloads, identity_board=board,
     )
     if binding['status'] != 'CONFIRMED':
         return None, 'IDENTITY_CONFLICT'
@@ -783,19 +814,19 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
     requested = bool(af_captures)
     missing_clock_count = 0
 
-    cs_fresh = {}      # bookmaker -> {score: odd}
-    cs_fresh_lags = []
+    # Store (rank_tuple, raw_lag, payload) keyed per bookmaker / (bookmaker, side, line)
+    # where rank_tuple = (quoted_at_utc, captured_at_utc, sha) guarantees order-independent selection of latest quote.
+    cs_best = {}       # bookmaker -> (rank, lag_minutes, payload)
     cs_stale_count = 0
 
-    btts_fresh = {}    # bookmaker -> row
+    btts_best = {}     # bookmaker -> (rank, row)
     btts_stale_count = 0
     btts_one_sided_count = 0
 
-    eg_fresh = {}      # bookmaker -> {label: odd}
-    eg_fresh_lags = []
+    eg_best = {}       # bookmaker -> (rank, lag_minutes, payload)
     eg_stale_count = 0
 
-    tt_fresh = {}      # (bookmaker, side, line) -> row
+    tt_best = {}       # (bookmaker, side, line) -> (rank, row)
     tt_stale_count = 0
     tt_one_sided_count = 0
 
@@ -816,6 +847,7 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
             missing_clock_count += 1
             continue
 
+        rank = (quoted_at, captured_at, sha)
         lag_minutes = (cutoff - quoted_at).total_seconds() / 60.0
         is_stale = max_age is not None and (cutoff - quoted_at) > max_age
 
@@ -851,16 +883,15 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
                     if clean_cells:
                         if is_stale:
                             cs_stale_count += 1
-                        else:
-                            cs_fresh[bookmaker] = {
+                        elif bookmaker not in cs_best or rank > cs_best[bookmaker][0]:
+                            cs_best[bookmaker] = (rank, lag_minutes, {
                                 'cells': clean_cells,
                                 'quoted_at': quoted_at.isoformat(),
                                 'captured_at': captured_at.isoformat(),
                                 'lag_minutes': round(lag_minutes, 3),
                                 'source_sha256': sha,
                                 'source_url': url,
-                            }
-                            cs_fresh_lags.append(lag_minutes)
+                            })
 
                 # 2. Both Teams Score (bet id 8 / 'Both Teams Score')
                 elif bid == 8 or bname == 'both teams score':
@@ -881,11 +912,11 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
                         continue
                     if is_stale:
                         btts_stale_count += 1
-                    else:
+                    elif bookmaker not in btts_best or rank > btts_best[bookmaker][0]:
                         y_odd = next(iter(sides['yes']))
                         n_odd = next(iter(sides['no']))
                         p_yes, p_no, overround = power_devig_2way(y_odd, n_odd)
-                        btts_fresh[bookmaker] = {
+                        btts_best[bookmaker] = (rank, {
                             'bookmaker': bookmaker,
                             'sharp_family': sharp_bookmaker_family(bookmaker),
                             'provider': 'api-football',
@@ -900,7 +931,7 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
                             'provider_match_id': fid,
                             'source_sha256': sha,
                             'source_url': url,
-                        }
+                        })
 
                 # 3. Exact Goals Number (bet id 38 / 'Exact Goals Number')
                 elif bid == 38 or bname == 'exact goals number':
@@ -916,13 +947,14 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
                     if clean_labels:
                         if is_stale:
                             eg_stale_count += 1
-                        else:
-                            eg_fresh[bookmaker] = {
+                        elif bookmaker not in eg_best or rank > eg_best[bookmaker][0]:
+                            eg_best[bookmaker] = (rank, lag_minutes, {
                                 'labels': clean_labels,
                                 'lag_minutes': round(lag_minutes, 3),
                                 'quoted_at': quoted_at.isoformat(),
-                            }
-                            eg_fresh_lags.append(lag_minutes)
+                                'captured_at': captured_at.isoformat(),
+                                'source_sha256': sha,
+                            })
 
                 # 4. Team Totals (bet id 16 'Total - Home', bet id 17 'Total - Away')
                 elif bid in (16, 17) or bname in ('total - home', 'total - away'):
@@ -950,25 +982,32 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
                         if is_stale:
                             tt_stale_count += 1
                         else:
-                            o_odd = next(iter(sides['over']))
-                            u_odd = next(iter(sides['under']))
-                            p_over, p_under, overround = power_devig_2way(o_odd, u_odd)
-                            tt_fresh[(bookmaker, side_name, line_val)] = {
-                                'bookmaker': bookmaker,
-                                'sharp_family': sharp_bookmaker_family(bookmaker),
-                                'provider': 'api-football',
-                                'team': side_name,
-                                'line': line_val,
-                                'decimal_odds': {'over': o_odd, 'under': u_odd},
-                                'p_over': round(p_over, 6),
-                                'p_under': round(p_under, 6),
-                                'overround': round(overround, 6),
-                                'quoted_at': quoted_at.isoformat(),
-                                'captured_at': captured_at.isoformat(),
-                                'lag_minutes': round(lag_minutes, 3),
-                                'source_sha256': sha,
-                                'source_url': url,
-                            }
+                            tt_key = (bookmaker, side_name, line_val)
+                            if tt_key not in tt_best or rank > tt_best[tt_key][0]:
+                                o_odd = next(iter(sides['over']))
+                                u_odd = next(iter(sides['under']))
+                                p_over, p_under, overround = power_devig_2way(o_odd, u_odd)
+                                tt_best[tt_key] = (rank, {
+                                    'bookmaker': bookmaker,
+                                    'sharp_family': sharp_bookmaker_family(bookmaker),
+                                    'provider': 'api-football',
+                                    'team': side_name,
+                                    'line': line_val,
+                                    'decimal_odds': {'over': o_odd, 'under': u_odd},
+                                    'p_over': round(p_over, 6),
+                                    'p_under': round(p_under, 6),
+                                    'overround': round(overround, 6),
+                                    'quoted_at': quoted_at.isoformat(),
+                                    'captured_at': captured_at.isoformat(),
+                                    'lag_minutes': round(lag_minutes, 3),
+                                    'source_sha256': sha,
+                                    'source_url': url,
+                                })
+
+    cs_fresh = {k: cs_best[k][2] for k in sorted(cs_best)}
+    cs_fresh_lags = [cs_best[k][1] for k in sorted(cs_best)]
+    eg_fresh = {k: eg_best[k][2] for k in sorted(eg_best)}
+    eg_fresh_lags = [eg_best[k][1] for k in sorted(eg_best)]
 
     return {
         'requested': requested,
@@ -979,7 +1018,7 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
             'stale_count': cs_stale_count,
         },
         'btts': {
-            'quotes': [btts_fresh[k] for k in sorted(btts_fresh)],
+            'quotes': [btts_best[k][1] for k in sorted(btts_best)],
             'stale_count': btts_stale_count,
             'one_sided_only_count': btts_one_sided_count,
         },
@@ -989,7 +1028,7 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
             'stale_count': eg_stale_count,
         },
         'team_totals': {
-            'quotes': [tt_fresh[k] for k in sorted(tt_fresh)],
+            'quotes': [tt_best[k][1] for k in sorted(tt_best)],
             'stale_count': tt_stale_count,
             'one_sided_only_count': tt_one_sided_count,
         },

@@ -303,18 +303,82 @@ def _market_outcomes(fixture):
     return markets, historical
 
 
-def _score_market_outcomes(fixture):
-    parsed = score_market_features(fixture)
+_SCORE_ATTEMPT_MISSING_RECEIPT_STATUSES = frozenset({
+    'NATIVE_SOURCE_HASH_MISMATCH',
+    'MISSING_NATIVE_RESPONSE_FILE',
+    'INVALID_NATIVE_RECEIPT_BINDING',
+    'INELIGIBLE_NATIVE_SOURCE_STATUS',
+    'NATIVE_SOURCE_SIZE_LIMIT',
+    'INVALID_EVENT_REQUEST_CLOCK',
+    'INVALID_EVENT_RESPONSE',
+    'INVALID_LEAGUE_REQUEST_CLOCK',
+    'INVALID_LEAGUE_RESPONSE',
+    'INVALID_API_FOOTBALL_REQUEST_CLOCK',
+    'INVALID_API_FOOTBALL_RESPONSE',
+    'INVALID_ATTACHED_RESPONSE',
+})
+_SCORE_ATTEMPT_IDENTITY_CONFLICT_STATUSES = frozenset({
+    'INVALID_EVENT_REQUEST_BINDING',
+    'UNBOUND_ATTACHED_RESPONSE',
+})
+_SCORE_ATTEMPT_CLOCK_ERROR_STATUSES = frozenset({
+    'INVALID_EVENT_REQUEST_CLOCK',
+    'INVALID_LEAGUE_REQUEST_CLOCK',
+    'INVALID_API_FOOTBALL_REQUEST_CLOCK',
+})
+
+
+def _attempt_score_market_fallback(key, attempts, cutoff):
+    """Map unmounted failed archive/attached MarketAttempts within cutoff to score-market reason codes."""
+    if not cutoff or not attempts:
+        return None, None
+    missing_provider = None
+    conflict_provider = None
+    for attempt in attempts:
+        if key not in attempt.markets:
+            continue
+        req_time = _time(attempt.requested_at)
+        avail_time = attempt.available_at
+        if req_time is not None:
+            if req_time > cutoff:
+                continue
+            if (attempt.status not in _SCORE_ATTEMPT_CLOCK_ERROR_STATUSES
+                    and avail_time is not None and avail_time > cutoff):
+                continue
+        else:
+            if avail_time is None or avail_time > cutoff:
+                continue
+        provider = 'api-football' if attempt.source == 'api_football_odds' else 'the-odds-api'
+        if attempt.status in _SCORE_ATTEMPT_MISSING_RECEIPT_STATUSES:
+            if missing_provider is None:
+                missing_provider = provider
+        elif attempt.status in _SCORE_ATTEMPT_IDENTITY_CONFLICT_STATUSES:
+            if conflict_provider is None:
+                conflict_provider = provider
+    if missing_provider is not None:
+        return 'MISSING_RECEIPT', missing_provider
+    if conflict_provider is not None:
+        return 'IDENTITY_CONFLICT', conflict_provider
+    return None, None
+
+
+def _score_market_outcomes(parsed, *, attempts=(), cutoff=None):
     rows = {}
     for key in SCORE_MARKET_KEYS:
         section = parsed[key]
         status = section['status']
         reason = section.get('reason')
+        source_provider = section.get('source_provider')
+        if status == 'UNAVAILABLE' and reason == 'NOT_REQUESTED':
+            fb_reason, fb_provider = _attempt_score_market_fallback(key, attempts, cutoff)
+            if fb_reason is not None:
+                reason = fb_reason
+                source_provider = fb_provider
         rows[key] = {
             'status': status,
             'reason': reason,
             'requested': status == 'AVAILABLE' or reason != 'NOT_REQUESTED',
-            'source_provider': section.get('source_provider'),
+            'source_provider': source_provider,
             'has_dual_sharp_books': bool(section.get('has_dual_sharp_books')),
             'sharp_book_count': int(section.get('sharp_book_count', 0)),
             'one_sided_only_count': int(section.get('one_sided_only_count', 0)),
@@ -324,11 +388,13 @@ def _score_market_outcomes(fixture):
     return rows
 
 
-def _outcomes(fixture, attempts, history, market_results, score_results):
+def _outcomes(fixture, attempts, history, market_results, score_parsed):
     markets, historical = market_results
     elo_fixture = dict(fixture, elo_history=history) if history is not None and 'elo_history' not in fixture else fixture
     rows = {}
-    request_status = _request_evidence(attempts, fixture_cutoff(fixture))
+    cutoff = fixture_cutoff(fixture)
+    request_status = _request_evidence(attempts, cutoff)
+    score_results = _score_market_outcomes(score_parsed, attempts=attempts, cutoff=cutoff)
     for name, keys in FEATURES.items():
         row = markets[name] if keys else prematch_elo(elo_fixture)
         archive = historical[name] if keys else row
@@ -425,8 +491,8 @@ def _cohort_summary(fixtures, native, history, *, include_details, evidence_root
         identity_conflicts.update(conflicts)
         available = supplement_fixture(fixture, native)
         available_markets = _market_outcomes(available)
-        available_scores = _score_market_outcomes(available)
-        cases = {'retained_at_cutoff': (available, attached + retained, history, available_markets, available_scores)}
+        available_score_parsed = score_market_features(available)
+        cases = {'retained_at_cutoff': (available, attached + retained, history, available_markets, available_score_parsed)}
         if native_source:
             source_attempts = [attempt for attempt in retained if attempt.source == native_source]
             source_fixture = supplement_fixture(fixture, native, sources={native_source})
@@ -434,19 +500,19 @@ def _cohort_summary(fixtures, native, history, *, include_details, evidence_root
             cases['source_at_cutoff'] = (
                 source_fixture, source_attempts, history,
                 available_markets if same else _market_outcomes(source_fixture),
-                available_scores if same else _score_market_outcomes(source_fixture),
+                available_score_parsed if same else score_market_features(source_fixture),
             )
         else:
             same = fixture == available
             cases['attached'] = (
                 fixture, attached, None,
                 available_markets if same else _market_outcomes(fixture),
-                available_scores if same else _score_market_outcomes(fixture),
+                available_score_parsed if same else score_market_features(fixture),
             )
         row = {'match_id': fixture.get('match_id'), 'competition': _competition(fixture),
                'cutoff_at': fixture.get('cutoff_at'), 'native_identity_conflicts': conflicts, 'modes': {}}
-        for mode, (candidate, attempts, elo_history, market_results, score_results) in cases.items():
-            outcome = _outcomes(candidate, attempts, elo_history, market_results, score_results)
+        for mode, (candidate, attempts, elo_history, market_results, score_parsed) in cases.items():
+            outcome = _outcomes(candidate, attempts, elo_history, market_results, score_parsed)
             modes[mode].append((row['competition'], outcome))
             if include_details:
                 row['modes'][mode] = {
