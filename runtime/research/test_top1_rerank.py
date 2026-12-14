@@ -10,7 +10,7 @@ import numpy as np
 
 from runtime import prediction_service
 from runtime.research.candidate_arms import (
-    ARM_IDS, BASELINE_ARM, TOP1_RERANK_ARM, build_candidate_arms,
+    ARM_IDS, BASELINE_ARM, TOP1_RERANK_ARM, TOP3_EXPANSION_ARM, build_candidate_arms,
 )
 from runtime.research.test_candidate_arm_review import _fixture as _live_certified_fixture
 from runtime.research.top1_rerank import (
@@ -328,7 +328,7 @@ class Top1RerankUnitTests(unittest.TestCase):
                         out_base['candidate_arms']['arms'][arm_id][k],
                         (arm_id, k),
                     )
-            elif arm_id != TOP1_RERANK_ARM:
+            elif arm_id not in (TOP1_RERANK_ARM, TOP3_EXPANSION_ARM):
                 self.assertEqual(
                     out_enriched['candidate_arms']['arms'][arm_id],
                     out_base['candidate_arms']['arms'][arm_id],

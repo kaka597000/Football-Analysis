@@ -31,6 +31,7 @@ PORTABLE_MODULES = [
     'research.test_candidate_history',
     'research.test_score_market_features',
     'research.test_top1_rerank',
+    'research.test_top3_matrix_expansion',
     'research.test_upset_alert_calibration',
     'research.test_review_evidence_dimensions',
     'research.test_published_freeze_reference',

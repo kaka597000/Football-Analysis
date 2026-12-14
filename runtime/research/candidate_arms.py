@@ -46,6 +46,11 @@ from .top1_rerank import (
     TOP1_RERANK_ARM,
     build_top1_rerank_arm,
 )
+from .top3_matrix_expansion import (
+    MATRIX_BASIS as TOP3_EXPANSION_MATRIX_BASIS,
+    TOP3_EXPANSION_ARM,
+    build_top3_expansion_arm,
+)
 
 
 VERSION = 'WCPP-CANDIDATE-ARMS-1'
@@ -53,7 +58,7 @@ BASELINE_ARM = 'A_baseline'
 DRAW_AWARE_ARM = 'E_draw_aware_wdl'
 ARM_IDS = (
     BASELINE_ARM, 'B_c2b_primary', 'C_TT', 'C_AH', 'C_Elo',
-    'D_top3_concentrated', DRAW_AWARE_ARM, TOP1_RERANK_ARM,
+    'D_top3_concentrated', DRAW_AWARE_ARM, TOP1_RERANK_ARM, TOP3_EXPANSION_ARM,
 )
 RETIRED_SHADOW_ARMS = frozenset({'B_c2b_primary', 'C_AH'})
 MARKET_LOG_WEIGHT_CAP = 0.25
@@ -467,5 +472,13 @@ def build_candidate_arms(output, fixture):
         'D_top3_concentrated': concentrated,
         DRAW_AWARE_ARM: _draw_aware_arm(baseline),
         TOP1_RERANK_ARM: build_top1_rerank_arm(baseline, matrix, score_markets, fallback_fn=_fallback),
+        TOP3_EXPANSION_ARM: build_top3_expansion_arm(
+            baseline,
+            matrix,
+            score_markets,
+            team_totals=market.get('team_totals'),
+            total_objective=total_objective,
+            fallback_fn=_fallback,
+        ),
     }
     return dict(envelope, status='AVAILABLE', reason=None, arms=arms)
