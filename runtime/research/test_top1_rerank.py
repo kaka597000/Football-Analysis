@@ -19,6 +19,7 @@ from runtime.research.top1_rerank import (
     MIN_RERANK_LOG_MARGIN,
     SIGNAL_TILT_CAP,
     SIGNAL_WEIGHT,
+    _bookmaker_family,
     rerank_top1_candidates,
 )
 from runtime.sharp_consensus_kernel import SHAPE
@@ -89,12 +90,14 @@ class Top1RerankUnitTests(unittest.TestCase):
                 'bilateral_line_count': 2,
                 'lag_minutes': {'min': 2.0, 'median': 2.5, 'max': 3.0},
                 'lines': [
-                    {'line': 1.5, 'p_over': 0.88, 'p_under': 0.12, 'book_count': 2},
-                    {'line': 2.5, 'p_over': 0.68, 'p_under': 0.32, 'book_count': 2},
+                    {'line': 1.5, 'p_over': 0.88, 'p_under': 0.12, 'book_count': 2, 'books': ['betfair_ex_uk', 'pinnacle']},
+                    {'line': 2.5, 'p_over': 0.68, 'p_under': 0.32, 'book_count': 2, 'books': ['betfair_ex_uk', 'pinnacle']},
                 ],
                 'quotes': [
-                    {'bookmaker': 'pinnacle', 'line': 2.5, 'source_sha256': 'a' * 64},
-                    {'bookmaker': 'betfair_ex_uk', 'line': 2.5, 'source_sha256': 'a' * 64},
+                    {'bookmaker': 'pinnacle', 'line': 1.5, 'p_over': 0.87, 'p_under': 0.13, 'source_sha256': 'a' * 64},
+                    {'bookmaker': 'betfair_ex_uk', 'line': 1.5, 'p_over': 0.89, 'p_under': 0.11, 'source_sha256': 'a' * 64},
+                    {'bookmaker': 'pinnacle', 'line': 2.5, 'p_over': 0.67, 'p_under': 0.33, 'source_sha256': 'a' * 64},
+                    {'bookmaker': 'betfair_ex_uk', 'line': 2.5, 'p_over': 0.69, 'p_under': 0.31, 'source_sha256': 'a' * 64},
                 ],
             },
             'correct_score': {'status': 'UNAVAILABLE', 'reason': 'NOT_REQUESTED', 'book_count': 0},
@@ -355,6 +358,170 @@ class Top1RerankUnitTests(unittest.TestCase):
         self.assertEqual(f_base['status'], 'FALLBACK')
         self.assertEqual(f_base['fallback_arm'], BASELINE_ARM)
         self.assertEqual(f_base['reason'], 'NO_ELIGIBLE_SCORE_MARKET_SIGNALS')
+
+    def test_single_family_multi_channel_rejected_and_dual_independent_families_accepted(self):
+        # 1) Verify _bookmaker_family collapses sharp & regional channels to one family
+        for bk in ('betfair', 'betfair_ex_uk', 'betfair_ex_eu', 'betfair_sb_uk', 'Betfair Exchange'):
+            self.assertEqual(_bookmaker_family(bk), 'betfair', bk)
+        self.assertEqual(_bookmaker_family('unibet_uk'), 'unibet')
+        self.assertEqual(_bookmaker_family('unibet_eu'), 'unibet')
+        self.assertEqual(_bookmaker_family('williamhill_us'), 'williamhill')
+        self.assertEqual(_bookmaker_family('pinnacle'), 'pinnacle')
+
+        # 2) End-to-end: betfair_ex_uk + betfair_ex_eu ONLY (same Betfair family) MUST FALLBACK
+        base = _live_certified_fixture(
+            'espn:950002', line=2.5,
+            h2h={'home': 1.92, 'draw': 3.55, 'away': 4.15},
+        )
+        out_base = prediction_service.run(base)
+        s0 = out_base['decoupled_top3'][0]
+        h0, a0 = map(int, s0.split('-'))
+        s0_btts = (h0 >= 1 and a0 >= 1)
+        yes_odd, no_odd = (3.40, 1.32) if s0_btts else (1.30, 3.60)
+        over_odd, under_odd = (3.30, 1.34) if (h0 + a0) >= 2 else (1.32, 3.45)
+
+        ev_id = base['market_snapshots'][0]['provider_match_id']
+        q_time = base['market_snapshots'][0]['quoted_at']
+
+        def _make_two_book_fixture(book_a, book_b):
+            ev = {
+                'id': ev_id, 'sport_key': 'soccer_epl',
+                'home_team': base['home'], 'away_team': base['away'],
+                'commence_time': base['kickoff_at'],
+                'bookmakers': [
+                    {
+                        'key': book_a,
+                        'markets': [
+                            {'key': 'btts', 'last_update': q_time, 'outcomes': [
+                                {'name': 'Yes', 'price': yes_odd}, {'name': 'No', 'price': no_odd},
+                            ]},
+                            {'key': 'alternate_totals', 'last_update': q_time, 'outcomes': [
+                                {'name': 'Over', 'point': 1.5, 'price': over_odd},
+                                {'name': 'Under', 'point': 1.5, 'price': under_odd},
+                                {'name': 'Over', 'point': 2.5, 'price': over_odd},
+                                {'name': 'Under', 'point': 2.5, 'price': under_odd},
+                            ]},
+                        ],
+                    },
+                    {
+                        'key': book_b,
+                        'markets': [
+                            {'key': 'btts', 'last_update': q_time, 'outcomes': [
+                                {'name': 'Yes', 'price': yes_odd + 0.02}, {'name': 'No', 'price': no_odd + 0.02},
+                            ]},
+                            {'key': 'alternate_totals', 'last_update': q_time, 'outcomes': [
+                                {'name': 'Over', 'point': 1.5, 'price': over_odd + 0.02},
+                                {'name': 'Under', 'point': 1.5, 'price': under_odd + 0.02},
+                                {'name': 'Over', 'point': 2.5, 'price': over_odd + 0.02},
+                                {'name': 'Under', 'point': 2.5, 'price': under_odd + 0.02},
+                            ]},
+                        ],
+                    },
+                ],
+            }
+            fx = deepcopy(base)
+            fx['candidate_market_captures'] = [_odds_capture(base, ev)]
+            return fx
+
+        # Same-family channels (betfair_ex_uk + betfair_ex_eu, or unibet_uk + unibet_eu) MUST FALLBACK
+        for bk_a, bk_b in (('betfair_ex_uk', 'betfair_ex_eu'), ('unibet_uk', 'unibet_eu')):
+            with self.subTest(same_family=(bk_a, bk_b)):
+                out_same = prediction_service.run(_make_two_book_fixture(bk_a, bk_b))
+                f_same = out_same['candidate_arms']['arms'][TOP1_RERANK_ARM]
+                self.assertEqual(f_same['status'], 'FALLBACK')
+                self.assertEqual(f_same['reason'], 'INSUFFICIENT_BOOKMAKERS')
+                self.assertEqual(f_same['fallback_arm'], BASELINE_ARM)
+                self.assertEqual(f_same['primary'], out_base['primary'])
+
+        # Dual independent families (pinnacle + betfair_ex_uk) MUST pass and apply rerank
+        out_dual = prediction_service.run(_make_two_book_fixture('pinnacle', 'betfair_ex_uk'))
+        f_dual = out_dual['candidate_arms']['arms'][TOP1_RERANK_ARM]
+        self.assertEqual(f_dual['status'], 'AVAILABLE')
+        self.assertEqual(f_dual['signals_used'], ['alternate_totals', 'btts'])
+        self.assertTrue(f_dual['rerank_applied'])
+        self.assertNotEqual(f_dual['primary'], out_base['primary'])
+
+        # 3) correct_score single-family (betfair_ex_uk + betfair_ex_eu) rejected;
+        #    multi-channel Betfair + Pinnacle collapses Betfair to 1 family before dispersion/median.
+        matrix = _synthetic_matrix()
+        matrix[2, 1] = matrix[1, 0] * 0.96
+        matrix /= matrix.sum()
+        top3 = ['1-0', '2-1', '1-1']
+        cs_single_fam = {
+            'btts': {'status': 'UNAVAILABLE', 'reason': 'NOT_REQUESTED'},
+            'alternate_totals': {'status': 'UNAVAILABLE', 'reason': 'NOT_REQUESTED'},
+            'correct_score': {
+                'status': 'AVAILABLE', 'reason': None, 'book_count': 2,
+                'book_cell_odds': {
+                    'betfair_ex_uk': {'quoted_at': '2026-12-20T18:50:00+00:00', 'cells': {'1:0': 9.0, '2:1': 6.0}},
+                    'betfair_ex_eu': {'quoted_at': '2026-12-20T18:50:00+00:00', 'cells': {'1:0': 9.1, '2:1': 6.1}},
+                },
+            },
+        }
+        res_cs_single = rerank_top1_candidates(matrix, top3, cs_single_fam)
+        self.assertFalse(res_cs_single['eligible'])
+        self.assertEqual(res_cs_single['reason'], 'INSUFFICIENT_BOOKMAKERS')
+
+        cs_multi_bf_plus_pin = deepcopy(cs_single_fam)
+        cs_multi_bf_plus_pin['correct_score']['book_count'] = 3
+        cs_multi_bf_plus_pin['correct_score']['book_cell_odds']['pinnacle'] = {
+            'quoted_at': '2026-12-20T18:50:00+00:00', 'cells': {'1:0': 8.9, '2:1': 6.0},
+        }
+        res_cs_dual = rerank_top1_candidates(matrix, top3, cs_multi_bf_plus_pin)
+        self.assertTrue(res_cs_dual['eligible'])
+        self.assertEqual(res_cs_dual['signals_used'], ['correct_score'])
+        cs_cand = res_cs_dual['evidence']['signal_details']['correct_score']['per_candidate']['2-1']
+        self.assertEqual(cs_cand['bookmaker_family_count'], 2)
+        self.assertEqual(cs_cand['bookmaker_families'], ['betfair', 'pinnacle'])
+
+    def test_alternate_totals_per_line_family_gating_excludes_single_family_lines(self):
+        matrix = _synthetic_matrix()
+        top3 = ['1-0', '2-1', '1-1']
+
+        # Line 1.5 has ONLY betfair_ex_uk + betfair_ex_eu (same family 'betfair') with extreme opposite odds (p_over=0.05)
+        # Line 2.5 has pinnacle + betfair_ex_uk (2 independent families) with strong high-scoring odds (p_over=0.72)
+        mixed_alt = {
+            'btts': {'status': 'UNAVAILABLE', 'reason': 'NOT_REQUESTED'},
+            'correct_score': {'status': 'UNAVAILABLE', 'reason': 'NOT_REQUESTED'},
+            'alternate_totals': {
+                'status': 'AVAILABLE',
+                'reason': None,
+                'source_provider': 'the-odds-api',
+                'qualified_book_count': 3,
+                'sharp_book_count': 2,
+                'monotonicity_ok': True,
+                'bilateral_line_count': 2,
+                'lines': [
+                    {'line': 1.5, 'p_over': 0.05, 'p_under': 0.95, 'book_count': 2,
+                     'books': ['betfair_ex_eu', 'betfair_ex_uk']},
+                    {'line': 2.5, 'p_over': 0.72, 'p_under': 0.28, 'book_count': 2,
+                     'books': ['betfair_ex_uk', 'pinnacle']},
+                ],
+                'quotes': [
+                    {'bookmaker': 'betfair_ex_uk', 'line': 1.5, 'p_over': 0.05, 'p_under': 0.95},
+                    {'bookmaker': 'betfair_ex_eu', 'line': 1.5, 'p_over': 0.05, 'p_under': 0.95},
+                    {'bookmaker': 'pinnacle', 'line': 2.5, 'p_over': 0.71, 'p_under': 0.29},
+                    {'bookmaker': 'betfair_ex_uk', 'line': 2.5, 'p_over': 0.73, 'p_under': 0.27},
+                ],
+            },
+        }
+        # Control with ONLY line 2.5 (pinnacle + betfair_ex_uk)
+        only_25_alt = deepcopy(mixed_alt)
+        only_25_alt['alternate_totals']['lines'] = [only_25_alt['alternate_totals']['lines'][1]]
+        only_25_alt['alternate_totals']['quotes'] = only_25_alt['alternate_totals']['quotes'][2:]
+
+        res_mixed = rerank_top1_candidates(matrix, top3, mixed_alt)
+        res_only_25 = rerank_top1_candidates(matrix, top3, only_25_alt)
+
+        self.assertTrue(res_mixed['eligible'])
+        self.assertEqual(res_mixed['signals_used'], ['alternate_totals'])
+        alt_detail = res_mixed['evidence']['signal_details']['alternate_totals']
+        self.assertEqual(alt_detail['dual_book_lines'], [2.5])
+        self.assertEqual(alt_detail['skipped_single_family_lines'], [1.5])
+        # Output scores & picks MUST be identical to computing on line 2.5 alone (line 1.5 completely excluded!)
+        self.assertEqual(res_mixed['candidate_scores'], res_only_25['candidate_scores'])
+        self.assertEqual(res_mixed['primary'], res_only_25['primary'])
+        self.assertEqual(res_mixed['top3'], res_only_25['top3'])
 
 
 if __name__ == '__main__':

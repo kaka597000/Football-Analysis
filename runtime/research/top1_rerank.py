@@ -8,15 +8,23 @@ Strictly orthogonal shadow arm (F_top1_rerank):
   qualified bookmakers per participating signal; falls back cleanly to A_baseline
   when no signal meets the admission threshold.
 """
+from collections import defaultdict
 from copy import deepcopy
 import json
 import math
+import re
 import statistics
 
 import numpy as np
 
+try:
+    from runtime.quote_contract import canonical_bookmaker
+except ModuleNotFoundError:
+    from quote_contract import canonical_bookmaker
+
 from .alert_aware_top3 import valid_top3
 from .score_distribution_audit import parse_score
+from .score_market_features import sharp_bookmaker_family
 
 
 TOP1_RERANK_ARM = 'F_top1_rerank'
@@ -27,6 +35,25 @@ MIN_RERANK_LOG_MARGIN = 0.05
 CORRECT_SCORE_MAX_DISPERSION = 0.35
 PROBABILITY_FLOOR = 1e-12
 MARGIN_TOLERANCE = 1e-12
+_REGIONAL_CHANNEL_SUFFIX_RE = re.compile(
+    r'(?:(?:[_\-\s]+)(?:ex|sb|exchange|sportsbook))?'
+    r'(?:[_\-\s]+)(?:uk|eu|us2?|au|ie|fr|de|es|it|se|nl)$',
+    re.IGNORECASE,
+)
+
+
+def _bookmaker_family(bookmaker):
+    """Collapse multi-region/multi-channel bookmaker keys to one independent bookmaker family."""
+    if not isinstance(bookmaker, str) or not bookmaker.strip():
+        return None
+    sharp = sharp_bookmaker_family(bookmaker)
+    if sharp is not None:
+        return sharp
+    norm = canonical_bookmaker(bookmaker).strip().casefold()
+    if not norm:
+        norm = bookmaker.strip().casefold()
+    stripped = _REGIONAL_CHANNEL_SUFFIX_RE.sub('', norm).strip(' _-')
+    return stripped or norm
 
 
 def _finite(value):
@@ -87,14 +114,35 @@ def _evaluate_btts_signal(matrix, coords, top3_parsed, btts):
         return None, reason if isinstance(reason, str) and reason else 'FEATURE_UNAVAILABLE', None
     book_count = btts.get('qualified_book_count')
     quotes = btts.get('quotes')
-    distinct_books = {
-        q['bookmaker'] for q in quotes if isinstance(q, dict) and isinstance(q.get('bookmaker'), str)
-    } if isinstance(quotes, list) else set()
+    by_family = defaultdict(list)
+    if isinstance(quotes, list):
+        for q in quotes:
+            if not isinstance(q, dict):
+                continue
+            fam = _bookmaker_family(q.get('bookmaker'))
+            if fam is None:
+                continue
+            p_y = q.get('p_yes')
+            by_family[fam].append(float(p_y) if _finite(p_y) and 0.0 < p_y < 1.0 else None)
     if (not isinstance(book_count, int) or isinstance(book_count, bool)
-            or book_count < MIN_BOOKMAKER_COUNT or len(distinct_books) < MIN_BOOKMAKER_COUNT):
-        return None, 'INSUFFICIENT_BOOKMAKERS', {'bookmaker_count': len(distinct_books)}
-    p_mkt_yes = btts.get('p_yes')
-    p_mkt_no = btts.get('p_no')
+            or book_count < MIN_BOOKMAKER_COUNT or len(by_family) < MIN_BOOKMAKER_COUNT):
+        return None, 'INSUFFICIENT_BOOKMAKERS', {
+            'bookmaker_family_count': len(by_family),
+            'bookmaker_families': sorted(by_family),
+        }
+
+    # Family-level aggregation prevents one multi-channel brand from double-weighting consensus
+    fam_p_yes = []
+    for fam, vals in sorted(by_family.items()):
+        valid_vals = [v for v in vals if v is not None]
+        if valid_vals:
+            fam_p_yes.append(float(statistics.median(valid_vals)))
+    if len(fam_p_yes) == len(by_family):
+        p_mkt_yes = float(statistics.median(fam_p_yes))
+        p_mkt_no = 1.0 - p_mkt_yes
+    else:
+        p_mkt_yes = btts.get('p_yes')
+        p_mkt_no = btts.get('p_no')
     if not (_finite(p_mkt_yes) and _finite(p_mkt_no) and 0.0 < p_mkt_yes < 1.0 and 0.0 < p_mkt_no < 1.0):
         return None, 'INVALID_SIGNAL_VALUES', None
 
@@ -110,7 +158,9 @@ def _evaluate_btts_signal(matrix, coords, top3_parsed, btts):
         ratio = (p_mkt_yes / p_c1_yes) if is_btts else (p_mkt_no / p_c1_no)
         tilts[score_str] = _clip(math.log(ratio))
     detail = {
-        'bookmaker_count': len(distinct_books),
+        'bookmaker_count': len(by_family),
+        'bookmaker_family_count': len(by_family),
+        'bookmaker_families': sorted(by_family),
         'p_mkt_yes': round(float(p_mkt_yes), 6),
         'p_c1_yes': round(p_c1_yes, 6),
     }
@@ -126,7 +176,7 @@ def _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, alt):
         return None, reason if isinstance(reason, str) and reason else 'FEATURE_UNAVAILABLE', None
     book_count = alt.get('qualified_book_count')
     if not isinstance(book_count, int) or isinstance(book_count, bool) or book_count < MIN_BOOKMAKER_COUNT:
-        return None, 'INSUFFICIENT_BOOKMAKERS', {'bookmaker_count': int(book_count) if isinstance(book_count, int) else 0}
+        return None, 'INSUFFICIENT_BOOKMAKERS', {'bookmaker_family_count': 0}
     if alt.get('monotonicity_ok') is False:
         return None, 'MONOTONICITY_VIOLATION', None
 
@@ -134,22 +184,80 @@ def _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, alt):
     if not isinstance(lines, list) or not lines:
         return None, 'NO_VALID_LINES', None
 
+    # Build per-line family map from verified quotes (and line-level book lists)
+    quotes_by_line = defaultdict(lambda: defaultdict(list))
+    market_families = set()
+    raw_quotes = alt.get('quotes')
+    if isinstance(raw_quotes, list):
+        for q in raw_quotes:
+            if not isinstance(q, dict):
+                continue
+            fam = _bookmaker_family(q.get('bookmaker'))
+            lv = q.get('line')
+            if fam is None:
+                continue
+            market_families.add(fam)
+            if _finite(lv) and lv > 0 and (4.0 * float(lv)).is_integer():
+                p_ov = q.get('p_over')
+                quotes_by_line[float(lv)][fam].append(
+                    float(p_ov) if _finite(p_ov) and 0.0 < p_ov < 1.0 else None
+                )
+    for entry in lines:
+        if isinstance(entry, dict) and isinstance(entry.get('books'), list):
+            for bk in entry['books']:
+                fam = _bookmaker_family(bk)
+                if fam is not None:
+                    market_families.add(fam)
+
+    if len(market_families) < MIN_BOOKMAKER_COUNT:
+        return None, 'INSUFFICIENT_BOOKMAKERS', {
+            'bookmaker_family_count': len(market_families),
+            'bookmaker_families': sorted(market_families),
+        }
+
     home_idx, away_idx = coords
     total_goals = home_idx + away_idx
     dual_lines = []
+    skipped_single_family_lines = []
     for entry in lines:
         if not isinstance(entry, dict):
             continue
-        ln_books = entry.get('book_count')
         line_val = entry.get('line')
         p_over = entry.get('p_over')
         p_under = entry.get('p_under')
-        if (not isinstance(ln_books, int) or isinstance(ln_books, bool) or ln_books < MIN_BOOKMAKER_COUNT
-                or not _finite(line_val) or line_val <= 0 or not (4.0 * float(line_val)).is_integer()
+        if (not _finite(line_val) or line_val <= 0 or not (4.0 * float(line_val)).is_integer()
                 or not _finite(p_over) or not _finite(p_under)
                 or not (0.0 < p_over < 1.0) or not (0.0 < p_under < 1.0)):
             continue
         lv = float(line_val)
+
+        # Strictly require >= 2 independent bookmaker families on THIS specific line
+        fam_map = quotes_by_line.get(lv)
+        line_families = set(fam_map.keys()) if fam_map else set()
+        if isinstance(entry.get('books'), list):
+            for bk in entry['books']:
+                fam = _bookmaker_family(bk)
+                if fam is not None:
+                    line_families.add(fam)
+        if len(line_families) < MIN_BOOKMAKER_COUNT:
+            skipped_single_family_lines.append(lv)
+            continue
+
+        # Deduplicate multi-channel brands per family when per-quote p_over is available
+        if fam_map and len(fam_map) >= MIN_BOOKMAKER_COUNT:
+            fam_overs = []
+            for fam, vals in sorted(fam_map.items()):
+                valid_vals = [v for v in vals if v is not None]
+                if valid_vals:
+                    fam_overs.append(float(statistics.median(valid_vals)))
+            if len(fam_overs) == len(fam_map):
+                p_mkt_over = float(statistics.median(fam_overs))
+                p_mkt_under = 1.0 - p_mkt_over
+            else:
+                p_mkt_over, p_mkt_under = float(p_over), float(p_under)
+        else:
+            p_mkt_over, p_mkt_under = float(p_over), float(p_under)
+
         legs = (lv,) if (lv * 2.0).is_integer() else (lv - 0.25, lv + 0.25)
         net_stake = sum(np.sign(total_goals - leg) for leg in legs) / len(legs)
         win_stake = float(np.sum(matrix * np.maximum(net_stake, 0.0)))
@@ -160,16 +268,20 @@ def _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, alt):
         p_c1_under = 1.0 - p_c1_over
         if p_c1_over <= PROBABILITY_FLOOR or p_c1_under <= PROBABILITY_FLOOR:
             continue
-        dual_lines.append((lv, legs, float(p_over), float(p_under), p_c1_over, p_c1_under))
+        dual_lines.append((lv, legs, p_mkt_over, p_mkt_under, p_c1_over, p_c1_under, sorted(line_families)))
 
     if not dual_lines:
-        return None, 'INSUFFICIENT_DUAL_BOOK_LINES', {'total_lines': len(lines)}
+        return None, 'INSUFFICIENT_DUAL_BOOK_LINES', {
+            'total_lines': len(lines),
+            'bookmaker_family_count': len(market_families),
+            'skipped_single_family_lines': skipped_single_family_lines,
+        }
 
     tilts = {}
     for score_str, (h, a) in top3_parsed:
         g = h + a
         contribs = []
-        for _lv, legs, p_mkt_over, p_mkt_under, p_c1_over, p_c1_under in dual_lines:
+        for _lv, legs, p_mkt_over, p_mkt_under, p_c1_over, p_c1_under, _fams in dual_lines:
             cell_stake = sum(math.copysign(1.0, g - leg) if g != leg else 0.0 for leg in legs) / len(legs)
             if cell_stake > 0.0:
                 contribs.append(cell_stake * math.log(p_mkt_over / p_c1_over))
@@ -181,9 +293,12 @@ def _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, alt):
         tilts[score_str] = _clip(mean_val)
 
     detail = {
-        'bookmaker_count': book_count,
+        'bookmaker_count': len(market_families),
+        'bookmaker_family_count': len(market_families),
+        'bookmaker_families': sorted(market_families),
         'dual_book_lines': [item[0] for item in dual_lines],
         'dual_book_line_count': len(dual_lines),
+        'skipped_single_family_lines': skipped_single_family_lines,
     }
     return tilts, None, detail
 
@@ -197,10 +312,16 @@ def _evaluate_correct_score_signal(matrix, top3_parsed, cs):
         return None, reason if isinstance(reason, str) and reason else 'FEATURE_UNAVAILABLE', None
     book_count = cs.get('book_count')
     book_cell_odds = cs.get('book_cell_odds')
+    all_families = {
+        _bookmaker_family(bk) for bk in (book_cell_odds or {}) if _bookmaker_family(bk) is not None
+    } if isinstance(book_cell_odds, dict) else set()
     if (not isinstance(book_count, int) or isinstance(book_count, bool)
             or book_count < MIN_BOOKMAKER_COUNT or not isinstance(book_cell_odds, dict)
-            or len(book_cell_odds) < MIN_BOOKMAKER_COUNT):
-        return None, 'INSUFFICIENT_BOOKMAKERS', {'bookmaker_count': len(book_cell_odds) if isinstance(book_cell_odds, dict) else 0}
+            or len(all_families) < MIN_BOOKMAKER_COUNT):
+        return None, 'INSUFFICIENT_BOOKMAKERS', {
+            'bookmaker_family_count': len(all_families),
+            'bookmaker_families': sorted(all_families),
+        }
 
     s0_str, (h0, a0) = top3_parsed[0]
     p_c1_s0 = float(matrix[h0, a0])
@@ -222,10 +343,10 @@ def _evaluate_correct_score_signal(matrix, top3_parsed, cs):
             candidate_skip_reasons.append('DEGENERATE_C1_CANDIDATE')
             continue
         c1_log_ratio = math.log(p_c1_sk / p_c1_s0)
-        book_deltas = []
-        contributing_books = []
+        deltas_by_family = defaultdict(list)
         for bk, bk_info in sorted(book_cell_odds.items()):
-            if not isinstance(bk_info, dict):
+            fam = _bookmaker_family(bk)
+            if fam is None or not isinstance(bk_info, dict):
                 continue
             cells = bk_info.get('cells')
             if not isinstance(cells, dict):
@@ -235,39 +356,43 @@ def _evaluate_correct_score_signal(matrix, top3_parsed, cs):
             if _finite(odd_s0) and _finite(odd_sk) and odd_s0 > 1.0 and odd_sk > 1.0:
                 # Same bookmaker, same verified snapshot update clock -> no full-grid normalization!
                 delta = math.log(float(odd_s0) / float(odd_sk)) - c1_log_ratio
-                book_deltas.append(delta)
-                contributing_books.append(bk)
-        if len(book_deltas) < MIN_BOOKMAKER_COUNT:
+                deltas_by_family[fam].append(delta)
+
+        # Collapse multi-channel quotes within each family by intra-family median first
+        contributing_families = sorted(deltas_by_family)
+        family_deltas = [float(statistics.median(deltas_by_family[fam])) for fam in contributing_families]
+        if len(family_deltas) < MIN_BOOKMAKER_COUNT:
             tilts[sk_str] = 0.0
             per_candidate[sk_str] = {
                 'status': 'SKIPPED',
                 'reason': 'INSUFFICIENT_SHARED_BOOKS',
-                'book_count': len(book_deltas),
+                'bookmaker_family_count': len(family_deltas),
+                'bookmaker_families': contributing_families,
             }
             candidate_skip_reasons.append('INSUFFICIENT_SHARED_BOOKS')
             continue
 
-        dispersion = max(book_deltas) - min(book_deltas)
+        dispersion = max(family_deltas) - min(family_deltas)
         if dispersion > CORRECT_SCORE_MAX_DISPERSION + MARGIN_TOLERANCE:
             tilts[sk_str] = 0.0
             per_candidate[sk_str] = {
                 'status': 'SKIPPED',
                 'reason': 'HIGH_BOOKMAKER_DISPERSION',
-                'book_count': len(book_deltas),
-                'books': contributing_books,
+                'bookmaker_family_count': len(family_deltas),
+                'bookmaker_families': contributing_families,
                 'dispersion': round(dispersion, 6),
                 'max_dispersion': CORRECT_SCORE_MAX_DISPERSION,
             }
             candidate_skip_reasons.append('HIGH_BOOKMAKER_DISPERSION')
             continue
 
-        med = float(statistics.median(book_deltas))
+        med = float(statistics.median(family_deltas))
         tilts[sk_str] = _clip(med)
         used_any = True
         per_candidate[sk_str] = {
             'status': 'USED',
-            'book_count': len(book_deltas),
-            'books': contributing_books,
+            'bookmaker_family_count': len(family_deltas),
+            'bookmaker_families': contributing_families,
             'raw_median_delta': round(med, 6),
             'clipped_tilt': round(tilts[sk_str], 6),
             'dispersion': round(dispersion, 6),
@@ -281,7 +406,12 @@ def _evaluate_correct_score_signal(matrix, top3_parsed, cs):
         )
         return None, reason, {'per_candidate': per_candidate}
 
-    return tilts, None, {'bookmaker_count': book_count, 'per_candidate': per_candidate}
+    return tilts, None, {
+        'bookmaker_count': len(all_families),
+        'bookmaker_family_count': len(all_families),
+        'bookmaker_families': sorted(all_families),
+        'per_candidate': per_candidate,
+    }
 
 
 def _select_fallback_reason(skipped_signals):
