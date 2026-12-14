@@ -23,6 +23,7 @@ try:
     from runtime.research.candidate_market_contract import (
         ODDS_HOST, native_odds_request, require_eligible_source_status, source_receipt_matches,
     )
+    from runtime.research.score_market_features import score_market_features
     from runtime.sharp_consensus_kernel import MAXIMUM_QUOTE_AGE
 except ModuleNotFoundError:
     from quote_contract import (
@@ -33,6 +34,7 @@ except ModuleNotFoundError:
     from research.candidate_market_contract import (
         ODDS_HOST, native_odds_request, require_eligible_source_status, source_receipt_matches,
     )
+    from research.score_market_features import score_market_features
     from sharp_consensus_kernel import MAXIMUM_QUOTE_AGE
 
 

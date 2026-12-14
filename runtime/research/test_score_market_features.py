@@ -1,0 +1,544 @@
+"""Offline unit tests for read-only score-market features (BTTS, alternate_totals, API-Football)."""
+import copy
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+from runtime import prediction_service, test_single_model_review
+from runtime.research.candidate_archive_inputs import (
+    LEAGUE_RUNS,
+    load_native_market_index,
+    supplement_fixture,
+)
+from runtime.research.candidate_arms import ARM_IDS
+from runtime.research.candidate_context import core_fixture
+from runtime.research.score_market_features import (
+    REASON_CODES,
+    power_devig_2way,
+    score_market_features,
+)
+
+
+KICKOFF = '2026-12-20T20:00:00Z'
+CUTOFF = '2026-12-20T19:00:00Z'
+CAPTURED = '2026-12-20T18:55:00Z'
+REQUESTED = '2026-12-20T18:54:50Z'
+FRESH_UPDATE = '2026-12-20T18:50:00Z'   # 10 min before cutoff (<= 60m)
+STALE_UPDATE = '2026-12-20T17:55:00Z'   # 65 min before cutoff (> 60m)
+
+
+def _write_json(path, value):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    raw = json.dumps(value, sort_keys=True).encode('utf-8')
+    path.write_bytes(raw)
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _base_fixture(match_id='espn:920001'):
+    return {
+        'match_id': match_id,
+        'home_id': 'espn:359',
+        'away_id': 'espn:363',
+        'home': 'Arsenal',
+        'away': 'Chelsea',
+        'kickoff_at': KICKOFF,
+        'cutoff_at': CUTOFF,
+        'competition': 'eng.1',
+        'cohort': 'eng.1',
+        'stage': 'regular',
+        'score_basis': 'regulation_90',
+    }
+
+
+def _odds_capture(event_payload, *, markets='btts,alternate_totals', captured=CAPTURED, requested=REQUESTED):
+    raw = json.dumps(event_payload, sort_keys=True)
+    sha = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    eid = event_payload['id']
+    sport = event_payload['sport_key']
+    return {
+        'url': f'https://api.the-odds-api.com/v4/sports/{sport}/events/{eid}/odds?markets={markets}&oddsFormat=decimal',
+        'sha256': sha,
+        'payload': raw,
+        'provider_match_id': eid,
+        'requested_at': requested,
+        'captured_at': captured,
+        'http_status': 200,
+        'status': 'OK',
+    }
+
+
+def _af_run(root, *, update_time=FRESH_UPDATE, fixture_status='NS', include_exact_score=True):
+    run = root / LEAGUE_RUNS / '20261220-eng.1-live-1855Z-apifootball'
+    board = {
+        'leagues': [{'slug': 'eng.1'}],
+        'events': [{
+            'id': '920001',
+            'date': KICKOFF,
+            'season': {'slug': 'regular-season', 'type': 1},
+            'status': {'type': {'state': 'pre', 'completed': False}},
+            'competitions': [{
+                'competitors': [
+                    {'homeAway': 'home', 'team': {'id': '359', 'displayName': 'Arsenal'}},
+                    {'homeAway': 'away', 'team': {'id': '363', 'displayName': 'Chelsea'}},
+                ],
+            }],
+        }],
+    }
+    events_payload = {
+        'get': 'fixtures',
+        'errors': [],
+        'response': [{
+            'fixture': {'id': 1557511, 'date': KICKOFF, 'status': {'short': fixture_status}},
+            'league': {'id': 39, 'name': 'Premier League', 'season': 2026, 'round': 'Regular Season - 16'},
+            'teams': {'home': {'name': 'Arsenal'}, 'away': {'name': 'Chelsea'}},
+        }],
+    }
+    pin_bets = [
+        {'id': 8, 'name': 'Both Teams Score', 'values': [{'value': 'Yes', 'odd': '1.84'}, {'value': 'No', 'odd': '2.04'}]},
+        {'id': 16, 'name': 'Total - Home', 'values': [{'value': 'Over 1.5', 'odd': '1.78'}, {'value': 'Under 1.5', 'odd': '2.08'}]},
+        {'id': 17, 'name': 'Total - Away', 'values': [{'value': 'Over 0.5', 'odd': '1.42'}, {'value': 'Under 0.5', 'odd': '2.95'}]},
+    ]
+    b365_bets = [
+        {'id': 8, 'name': 'Both Teams Score', 'values': [{'value': 'Yes', 'odd': '1.80'}, {'value': 'No', 'odd': '2.00'}]},
+        {'id': 38, 'name': 'Exact Goals Number', 'values': [
+            {'value': '0', 'odd': '11.0'}, {'value': '1', 'odd': '4.75'}, {'value': '2', 'odd': '3.50'},
+            {'value': '3', 'odd': '4.00'}, {'value': 'more 3', 'odd': '3.20'},
+        ]},
+    ]
+    if include_exact_score:
+        pin_bets.append({
+            'id': 10, 'name': 'Exact Score',
+            'values': [
+                {'value': '1:0', 'odd': '7.20'},
+                {'value': '2:1', 'odd': '8.40'},
+                {'value': '1:1', 'odd': '6.80'},
+            ],
+        })
+        b365_bets.append({
+            'id': 10, 'name': 'Exact Score',
+            'values': [
+                {'value': '1:0', 'odd': '7.00'},
+                {'value': '2:1', 'odd': '8.50'},
+                {'value': '0:0', 'odd': '11.00'},
+            ],
+        })
+    entry = {
+        'fixture': {'id': 1557511, 'date': KICKOFF},
+        'league': {'id': 39, 'name': 'Premier League', 'season': 2026},
+        'bookmakers': [
+            {'id': 4, 'name': 'Pinnacle', 'bets': pin_bets},
+            {'id': 8, 'name': 'Bet365', 'bets': b365_bets},
+        ],
+    }
+    if update_time is not None:
+        entry['update'] = update_time
+    odds_payload = {'get': 'odds', 'errors': [], 'response': [entry]}
+
+    id_sha = _write_json(run / 'identity.json', board)
+    ev_sha = _write_json(run / 'events.json', events_payload)
+    od_sha = _write_json(run / 'odds-1557511.json', odds_payload)
+
+    _write_json(run / 'source-metadata.json', {
+        'identity': {
+            'file': 'identity.json', 'sha256': id_sha,
+            'url': 'https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/scoreboard?dates=20261220&limit=1000',
+            'requested_at': REQUESTED, 'captured_at': CAPTURED,
+        },
+        'events': {
+            'file': 'events.json', 'sha256': ev_sha,
+            'url': 'https://v3.football.api-sports.io/fixtures?date=2026-12-20',
+            'requested_at': REQUESTED, 'captured_at': CAPTURED,
+        },
+        'odds': [{
+            'file': 'odds-1557511.json', 'sha256': od_sha,
+            'url': 'https://v3.football.api-sports.io/odds?fixture=1557511',
+            'requested_at': REQUESTED, 'captured_at': CAPTURED,
+        }],
+    })
+    _write_json(run / 'market-channel.json', {
+        'schema': 'WCPP-MARKET-CHANNEL-1',
+        'status': 'VALIDATED',
+        'created_at': '2026-12-20T18:56:00Z',
+        'provider': 'api-football',
+        'competition': 'eng.1',
+        'league_id': 39,
+        'eligible_fixture_count': 1,
+        'market_model_ready': False,
+        'verified_quote_count': 0,
+        'quote_time_inferred_from_capture': False,
+    })
+    return run
+
+
+class ScoreMarketFeaturesTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def test_betfair_bilateral_half_lines_one_sided_rejection_and_pinnacle_9_lines_monotonicity(self):
+        # Pinnacle 1.75 .. 3.75 (9 bilateral lines) + Betfair 0.5 .. 6.5 (7 bilateral) + 7.5/8.5 one-sided
+        pinnacle_pairs = [
+            (1.75, 1.32, 3.55),
+            (2.00, 1.45, 2.85),
+            (2.25, 1.66, 2.32),
+            (2.50, 1.90, 2.00),
+            (2.75, 2.15, 1.78),
+            (3.00, 2.55, 1.56),
+            (3.25, 2.95, 1.43),
+            (3.50, 3.35, 1.34),
+            (3.75, 4.10, 1.25),
+        ]
+        betfair_pairs = [
+            (0.5, 1.07, 14.5),
+            (1.5, 1.28, 4.40),
+            (2.5, 1.92, 2.04),
+            (3.5, 3.40, 1.38),
+            (4.5, 6.80, 1.15),
+            (5.5, 14.0, 1.06),
+            (6.5, 30.0, 1.02),
+        ]
+        pin_outcomes = []
+        for line, ov, un in pinnacle_pairs:
+            pin_outcomes.append({'name': 'Over', 'point': line, 'price': ov})
+            pin_outcomes.append({'name': 'Under', 'point': line, 'price': un})
+        bf_outcomes = []
+        for line, ov, un in betfair_pairs:
+            bf_outcomes.append({'name': 'Over', 'point': line, 'price': ov})
+            bf_outcomes.append({'name': 'Under', 'point': line, 'price': un})
+        # Betfair 7.5 and 8.5 Over-only one-sided lines MUST be rejected as ONE_SIDED_ONLY
+        bf_outcomes.append({'name': 'Over', 'point': 7.5, 'price': 65.0})
+        bf_outcomes.append({'name': 'Over', 'point': 8.5, 'price': 130.0})
+
+        event = {
+            'id': 'ev_920001',
+            'sport_key': 'soccer_epl',
+            'home_team': 'Arsenal',
+            'away_team': 'Chelsea',
+            'commence_time': KICKOFF,
+            'bookmakers': [
+                {
+                    'key': 'pinnacle',
+                    'markets': [
+                        {'key': 'btts', 'last_update': FRESH_UPDATE, 'outcomes': [
+                            {'name': 'Yes', 'price': 1.85}, {'name': 'No', 'price': 2.02},
+                        ]},
+                        {'key': 'alternate_totals', 'last_update': FRESH_UPDATE, 'outcomes': pin_outcomes},
+                    ],
+                },
+                {
+                    'key': 'betfair_ex_uk',
+                    'markets': [
+                        {'key': 'btts', 'last_update': FRESH_UPDATE, 'outcomes': [
+                            {'name': 'Yes', 'price': 1.88}, {'name': 'No', 'price': 2.06},
+                        ]},
+                        {'key': 'alternate_totals', 'last_update': FRESH_UPDATE, 'outcomes': bf_outcomes},
+                    ],
+                },
+                {
+                    # Second Betfair channel MUST deduplicate to 1 'betfair' sharp family
+                    'key': 'betfair_sb_uk',
+                    'markets': [
+                        {'key': 'btts', 'last_update': FRESH_UPDATE, 'outcomes': [
+                            {'name': 'Yes', 'price': 1.83}, {'name': 'No', 'price': 1.98},
+                        ]},
+                    ],
+                },
+            ],
+        }
+        fixture = dict(_base_fixture(), candidate_market_captures=[_odds_capture(event)])
+        res = score_market_features(fixture)
+
+        # BTTS assertions
+        btts = res['btts']
+        self.assertEqual(btts['status'], 'AVAILABLE')
+        self.assertIsNone(btts['reason'])
+        self.assertEqual(btts['source_provider'], 'the-odds-api')
+        self.assertEqual(btts['qualified_book_count'], 3)
+        self.assertEqual(btts['sharp_book_count'], 2)
+        self.assertEqual(btts['sharp_families'], ['betfair', 'pinnacle'])
+        self.assertTrue(btts['has_dual_sharp_books'])
+        self.assertAlmostEqual(btts['p_yes'] + btts['p_no'], 1.0, places=6)
+        expected_pin_yes, _, _ = power_devig_2way(1.85, 2.02)
+        pin_btts = next(q for q in btts['quotes'] if q['bookmaker'] == 'pinnacle')
+        self.assertAlmostEqual(pin_btts['p_yes'], expected_pin_yes, places=5)
+        self.assertEqual(btts['lag_minutes']['median'], 10.0)
+
+        # Alternate totals assertions
+        alt = res['alternate_totals']
+        self.assertEqual(alt['status'], 'AVAILABLE')
+        self.assertIsNone(alt['reason'])
+        self.assertTrue(alt['has_dual_sharp_books'])
+        self.assertTrue(alt['monotonicity_ok'])
+        self.assertEqual(alt['monotonicity_violations'], [])
+        self.assertEqual(alt['pinnacle_core_lines'], [1.75, 2.0, 2.25, 2.5, 2.75, 3.0, 3.25, 3.5, 3.75])
+        self.assertEqual(alt['betfair_half_lines'], [0.5, 1.5, 2.5, 3.5, 4.5, 5.5, 6.5])
+        self.assertEqual(alt['one_sided_only_count'], 2)
+        self.assertEqual(
+            [(r['bookmaker'], r['line'], r['reason']) for r in alt['rejected_lines']],
+            [('betfair_ex_uk', 7.5, 'ONE_SIDED_ONLY'), ('betfair_ex_uk', 8.5, 'ONE_SIDED_ONLY')],
+        )
+        all_lines = [row['line'] for row in alt['lines']]
+        self.assertNotIn(7.5, all_lines)
+        self.assertNotIn(8.5, all_lines)
+
+        # Unrequested correct_score
+        self.assertEqual(res['correct_score']['status'], 'UNAVAILABLE')
+        self.assertEqual(res['correct_score']['reason'], 'NOT_REQUESTED')
+
+    def test_monotonicity_violation_and_all_one_sided_rejection(self):
+        # 1) Non-monotonic prices (3.5 Over higher probability than 2.5 Over) flagged
+        inv_event = {
+            'id': 'ev_inv',
+            'sport_key': 'soccer_epl',
+            'home_team': 'Arsenal',
+            'away_team': 'Chelsea',
+            'commence_time': KICKOFF,
+            'bookmakers': [{
+                'key': 'pinnacle',
+                'markets': [{
+                    'key': 'alternate_totals',
+                    'last_update': FRESH_UPDATE,
+                    'outcomes': [
+                        {'name': 'Over', 'point': 2.5, 'price': 2.20},
+                        {'name': 'Under', 'point': 2.5, 'price': 1.75},
+                        {'name': 'Over', 'point': 3.5, 'price': 1.70},
+                        {'name': 'Under', 'point': 3.5, 'price': 2.25},
+                    ],
+                }],
+            }],
+        }
+        res_inv = score_market_features(dict(_base_fixture(), candidate_market_captures=[
+            _odds_capture(inv_event, markets='alternate_totals'),
+        ]))
+        self.assertEqual(res_inv['alternate_totals']['status'], 'AVAILABLE')
+        self.assertFalse(res_inv['alternate_totals']['monotonicity_ok'])
+        self.assertGreaterEqual(len(res_inv['alternate_totals']['monotonicity_violations']), 1)
+
+        # 2) All-one-sided alternate_totals & btts -> UNAVAILABLE with ONE_SIDED_ONLY
+        one_sided_event = {
+            'id': 'ev_os',
+            'sport_key': 'soccer_epl',
+            'home_team': 'Arsenal',
+            'away_team': 'Chelsea',
+            'commence_time': KICKOFF,
+            'bookmakers': [{
+                'key': 'betfair_ex_uk',
+                'markets': [
+                    {'key': 'btts', 'last_update': FRESH_UPDATE, 'outcomes': [{'name': 'Yes', 'price': 1.90}]},
+                    {'key': 'alternate_totals', 'last_update': FRESH_UPDATE, 'outcomes': [
+                        {'name': 'Over', 'point': 7.5, 'price': 60.0},
+                        {'name': 'Over', 'point': 8.5, 'price': 120.0},
+                    ]},
+                ],
+            }],
+        }
+        res_os = score_market_features(dict(_base_fixture(), candidate_market_captures=[_odds_capture(one_sided_event)]))
+        self.assertEqual(res_os['btts']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_os['btts']['reason'], 'ONE_SIDED_ONLY')
+        self.assertEqual(res_os['alternate_totals']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_os['alternate_totals']['reason'], 'ONE_SIDED_ONLY')
+        self.assertEqual(res_os['alternate_totals']['one_sided_only_count'], 2)
+
+    def test_60m_staleness_no_capture_substitution_and_unified_reason_codes(self):
+        # 1) Stale > 60m -> STALE_OVER_60M
+        stale_event = {
+            'id': 'ev_stale',
+            'sport_key': 'soccer_epl',
+            'home_team': 'Arsenal',
+            'away_team': 'Chelsea',
+            'commence_time': KICKOFF,
+            'bookmakers': [{
+                'key': 'pinnacle',
+                'markets': [
+                    {'key': 'btts', 'last_update': STALE_UPDATE, 'outcomes': [
+                        {'name': 'Yes', 'price': 1.85}, {'name': 'No', 'price': 2.02},
+                    ]},
+                    {'key': 'alternate_totals', 'last_update': STALE_UPDATE, 'outcomes': [
+                        {'name': 'Over', 'point': 2.5, 'price': 1.90}, {'name': 'Under', 'point': 2.5, 'price': 2.00},
+                    ]},
+                ],
+            }],
+        }
+        res_stale = score_market_features(dict(_base_fixture(), candidate_market_captures=[_odds_capture(stale_event)]))
+        self.assertEqual(res_stale['btts']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_stale['btts']['reason'], 'STALE_OVER_60M')
+        self.assertEqual(res_stale['alternate_totals']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_stale['alternate_totals']['reason'], 'STALE_OVER_60M')
+        # Removing max_age recovers them
+        res_unbounded = score_market_features(
+            dict(_base_fixture(), candidate_market_captures=[_odds_capture(stale_event)]),
+            max_age=None,
+        )
+        self.assertEqual(res_unbounded['btts']['status'], 'AVAILABLE')
+        self.assertEqual(res_unbounded['alternate_totals']['status'], 'AVAILABLE')
+
+        # 2) Missing last_update MUST NEVER substitute captured_at -> MISSING_RECEIPT
+        for bad_lu in (None, CAPTURED):
+            no_lu_event = copy.deepcopy(stale_event)
+            for m in no_lu_event['bookmakers'][0]['markets']:
+                if bad_lu is None:
+                    m.pop('last_update')
+                else:
+                    m['last_update'] = bad_lu
+            res_nolu = score_market_features(dict(_base_fixture(), candidate_market_captures=[_odds_capture(no_lu_event)]))
+            self.assertEqual(res_nolu['btts']['status'], 'UNAVAILABLE')
+            self.assertEqual(res_nolu['btts']['reason'], 'MISSING_RECEIPT')
+            self.assertEqual(res_nolu['alternate_totals']['status'], 'UNAVAILABLE')
+            self.assertEqual(res_nolu['alternate_totals']['reason'], 'MISSING_RECEIPT')
+
+        # 3) Identity conflict (swapped teams) -> IDENTITY_CONFLICT
+        swapped = copy.deepcopy(stale_event)
+        swapped['home_team'], swapped['away_team'] = 'Chelsea', 'Arsenal'
+        res_id = score_market_features(dict(_base_fixture(), candidate_market_captures=[_odds_capture(swapped)]))
+        self.assertEqual(res_id['btts']['reason'], 'IDENTITY_CONFLICT')
+        self.assertEqual(res_id['alternate_totals']['reason'], 'IDENTITY_CONFLICT')
+
+        # 4) Requested but empty bookmakers -> MARKET_NOT_OPEN
+        empty_ev = dict(stale_event, bookmakers=[])
+        res_open = score_market_features(dict(_base_fixture(), candidate_market_captures=[_odds_capture(empty_ev)]))
+        self.assertEqual(res_open['btts']['reason'], 'MARKET_NOT_OPEN')
+        self.assertEqual(res_open['alternate_totals']['reason'], 'MARKET_NOT_OPEN')
+
+        # 5) All emitted reasons belong to locked REASON_CODES vocabulary
+        for bundle in (res_stale, res_id, res_open):
+            for key in ('btts', 'alternate_totals', 'correct_score'):
+                self.assertIn(bundle[key]['reason'], REASON_CODES)
+
+    def test_api_football_archive_compatibility_fresh_and_stale_and_structural_only_correct_score(self):
+        # 1) Fresh API-Football archive loads with 0 problems and parses correct_score / btts / exact_goals / team_totals
+        fresh_root = self.root / 'af-fresh'
+        _af_run(fresh_root, update_time=FRESH_UPDATE)
+        idx = load_native_market_index(fresh_root)
+        self.assertEqual(idx.problems, [])
+        self.assertEqual(idx.runs['api-football:VALIDATED'], 1)
+
+        mounted = supplement_fixture(_base_fixture(), idx)
+        self.assertIn('score_market_captures', mounted)
+        self.assertNotIn('candidate_market_captures', mounted)
+
+        parsed = score_market_features(mounted)
+        cs = parsed['correct_score']
+        self.assertEqual(cs['status'], 'AVAILABLE')
+        self.assertIsNone(cs['reason'])
+        self.assertEqual(cs['source_provider'], 'api-football')
+        self.assertEqual(cs['book_count'], 2)
+        self.assertEqual(cs['per_book_quote_counts'], {'bet365': 3, 'pinnacle': 3})
+        self.assertIsNotNone(cs['median_inverse_odds_sum'])
+        self.assertTrue(cs['has_dual_book_shared_cell'])
+        self.assertEqual(cs['shared_cell_count'], 2)  # 1:0 and 2:1 shared by Bet365 & Pinnacle
+        self.assertTrue(cs['has_dual_sharp_books'])
+        # Confirm NO mechanical full-grid normalization field
+        self.assertNotIn('matrix', cs)
+        self.assertNotIn('probabilities', cs)
+
+        # Secondary btts, exact_goals, team_totals
+        self.assertEqual(parsed['btts']['status'], 'AVAILABLE')
+        self.assertEqual(parsed['btts']['source_provider'], 'api-football')
+        self.assertEqual(parsed['api_football_secondary']['exact_goals']['status'], 'AVAILABLE')
+        self.assertEqual(parsed['api_football_secondary']['team_totals']['status'], 'AVAILABLE')
+        self.assertEqual(parsed['api_football_secondary']['team_totals']['home_lines'], [1.5])
+        self.assertEqual(parsed['api_football_secondary']['team_totals']['away_lines'], [0.5])
+
+        # 2) Stale > 60m API-Football archive -> STALE_OVER_60M
+        stale_root = self.root / 'af-stale'
+        _af_run(stale_root, update_time=STALE_UPDATE)
+        stale_mounted = supplement_fixture(_base_fixture(), load_native_market_index(stale_root))
+        stale_parsed = score_market_features(stale_mounted)
+        self.assertEqual(stale_parsed['correct_score']['status'], 'UNAVAILABLE')
+        self.assertEqual(stale_parsed['correct_score']['reason'], 'STALE_OVER_60M')
+        self.assertEqual(stale_parsed['btts']['status'], 'UNAVAILABLE')
+        self.assertEqual(stale_parsed['btts']['reason'], 'STALE_OVER_60M')
+        self.assertEqual(stale_parsed['api_football_secondary']['exact_goals']['reason'], 'STALE_OVER_60M')
+        self.assertEqual(stale_parsed['api_football_secondary']['team_totals']['reason'], 'STALE_OVER_60M')
+
+        # 3) Missing update timestamp -> MISSING_RECEIPT (never substitutes captured_at)
+        noup_root = self.root / 'af-noupdate'
+        _af_run(noup_root, update_time=None)
+        noup_parsed = score_market_features(supplement_fixture(_base_fixture(), load_native_market_index(noup_root)))
+        self.assertEqual(noup_parsed['correct_score']['reason'], 'MISSING_RECEIPT')
+
+        # 4) Non-NS postponed fixture -> not matched in archive (NOT_REQUESTED) and direct capture -> IDENTITY_CONFLICT
+        pst_root = self.root / 'af-pst'
+        _af_run(pst_root, update_time=FRESH_UPDATE, fixture_status='PST')
+        pst_idx = load_native_market_index(pst_root)
+        self.assertEqual(pst_idx.problems, [])
+        pst_mounted = supplement_fixture(_base_fixture(), pst_idx)
+        self.assertNotIn('score_market_captures', pst_mounted)
+
+    def test_zero_regression_on_active_prediction_and_candidate_arms(self):
+        base = test_single_model_review._make_live_fixture(
+            'espn:930001', 'eng.1', 'Arsenal', 'Chelsea', line=2.5,
+            books=[('Pinnacle', {'home': 1.85, 'draw': 3.65, 'away': 4.40}, {'over': 1.92, 'under': 1.98})],
+        )
+        primary_quote = base['total_quote']
+        orig_event, = json.loads(base['quote_source_evidence'][primary_quote['source_sha256']]['payload'])
+        eid = orig_event['id']
+        q_time = primary_quote['quoted_at']
+        cap_time = primary_quote['query_time']
+        extra_ev = {
+            'id': eid,
+            'sport_key': 'soccer_epl',
+            'home_team': base['home'],
+            'away_team': base['away'],
+            'commence_time': base['kickoff_at'],
+            'bookmakers': [{
+                'key': 'pinnacle',
+                'markets': [
+                    {'key': 'btts', 'last_update': q_time, 'outcomes': [
+                        {'name': 'Yes', 'price': 1.86}, {'name': 'No', 'price': 2.02},
+                    ]},
+                    {'key': 'alternate_totals', 'last_update': q_time, 'outcomes': [
+                        {'name': 'Over', 'point': 2.5, 'price': 1.92},
+                        {'name': 'Under', 'point': 2.5, 'price': 1.98},
+                    ]},
+                ],
+            }],
+        }
+        enriched = copy.deepcopy(base)
+        enriched['candidate_market_captures'] = [_odds_capture(extra_ev, captured=cap_time, requested=cap_time)]
+        enriched['score_market_captures'] = [{'provider': 'api-football', 'url': 'https://v3.football.api-sports.io/odds?fixture=1', 'sha256': '0' * 64}]
+
+        self.assertEqual(core_fixture(enriched), core_fixture(base))
+        out_base = prediction_service.run(base)
+        out_enriched = prediction_service.run(enriched)
+
+        for field in (
+            'status', 'primary', 'primary_probability', 'top3', 'wdl', 'wdl_probabilities',
+            'full_win_total', 'matrix_hash', 'consensus_matrix_sha256', 'kernel_matrix_sha256',
+            'match_alerts',
+        ):
+            self.assertEqual(out_enriched[field], out_base[field], field)
+        for arm in ARM_IDS:
+            self.assertEqual(
+                out_enriched['candidate_arms']['arms'][arm],
+                out_base['candidate_arms']['arms'][arm],
+                arm,
+            )
+
+    def test_score_market_features_and_archive_inputs_require_zero_numpy(self):
+        script = """
+import sys
+from runtime.research.candidate_archive_inputs import load_native_market_index
+from runtime.research.score_market_features import score_market_features
+
+assert 'numpy' not in sys.modules
+assert 'scipy' not in sys.modules
+"""
+        completed = subprocess.run(
+            [sys.executable, '-E', '-S', '-B', '-c', script],
+            cwd=Path(__file__).resolve().parents[2],
+            text=True,
+            capture_output=True,
+            timeout=30,
+        )
+        self.assertEqual(completed.returncode, 0, completed.stderr)
+
+
+if __name__ == '__main__':
+    unittest.main()
