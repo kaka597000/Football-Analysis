@@ -56,7 +56,7 @@ def _git_repo_with_origin(tmp_path):
     return repo, origin
 
 
-def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certified_quote=True):
+def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certified_quote=True, line=2.5):
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(minutes=2)).isoformat()
     quoted = (now - timedelta(minutes=10)).isoformat()
@@ -81,7 +81,7 @@ def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certifie
             'away_team': away,
             'bookmakers': [{'key': 'pinnacle', 'markets': [
                 {'key': 'totals', 'last_update': quoted, 'outcomes': [
-                    {'name': 'Over', 'price': 1.92, 'point': 2.5}, {'name': 'Under', 'price': 1.96, 'point': 2.5},
+                    {'name': 'Over', 'price': 1.92, 'point': line}, {'name': 'Under', 'price': 1.96, 'point': line},
                 ]},
             ]}],
         }])
@@ -92,7 +92,7 @@ def _make_fixture(match_id, comp, home, away, *, hours_ahead=4, include_certifie
             'provider_match_id': event_id,
             'bookmaker': 'Pinnacle',
             'market': 'asian_total',
-            'line': 2.5,
+            'line': line,
             'over_odds': 1.92,
             'under_odds': 1.96,
             'quoted_at': quoted,
@@ -1440,6 +1440,60 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
                 self.assertFalse(c1['settleable'])
                 self.assertEqual(c1['certification_status'], c2['certification_status'])
                 self.assertEqual(c1['reasons'], c2['reasons'])
+
+    def test_quarter_line_flip_review_preserves_legacy_strict_and_uses_new_selected_direction(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy_mid = 'espn:8701'
+            new_mid = 'espn:8702'
+            legacy_fix = _make_fixture(legacy_mid, 'eng.1', 'Arsenal', 'Chelsea', line=2.75)
+            new_fix = _make_fixture(new_mid, 'eng.1', 'Liverpool', 'Everton', line=2.75)
+
+            legacy_payload = _make_payload(comp='eng.1', total_line=2.75, total_dir='under')
+            legacy_payload['full_win_total'] = {
+                'line': 2.75,
+                'strict_full_win_direction': 'under',
+                'legacy_net_direction': 'over',
+                'quarter_line_asymmetry_flip': True,
+            }
+            new_payload = _make_payload(comp='eng.1', total_line=2.75, total_dir='under')
+            new_payload['full_win_total'] = {
+                'line': 2.75,
+                'strict_full_win_direction': 'under',
+                'legacy_net_direction': 'over',
+                'quarter_line_asymmetry_flip': True,
+                'selected_direction': 'over',
+                'direction_objective': 'legacy_net_balance',
+            }
+
+            af.save(legacy_payload, legacy_fix, stage='prematch', track='sharp-consensus-kernel', root=root)
+            af.save(new_payload, new_fix, stage='prematch', track='sharp-consensus-kernel', root=root)
+
+            # Both matches finish 3-1 (4 goals -> Over wins, Under loses).
+            results = far.collect_certified_results([_ft(legacy_mid, 3, 1), _ft(new_mid, 3, 1)])
+            report = far.evaluate_freezes(root, results)
+            by_id = {row['match_id']: row for row in report['matches']}
+
+            legacy_row = by_id[legacy_mid]
+            self.assertEqual(legacy_row['predicted_total_direction'], 'under')
+            self.assertEqual(legacy_row['asian_total_outcome'], 'loss')
+            self.assertNotIn('selected_direction', legacy_row['model_full_win_total'])
+            self.assertNotIn('direction_objective', legacy_row['model_full_win_total'])
+
+            new_row = by_id[new_mid]
+            self.assertEqual(new_row['predicted_total_direction'], 'over')
+            self.assertEqual(new_row['asian_total_outcome'], 'win')
+            self.assertEqual(new_row['model_full_win_total']['selected_direction'], 'over')
+            self.assertEqual(new_row['model_full_win_total']['direction_objective'], 'legacy_net_balance')
+
+            self.assertEqual(report['overall']['asian_total']['win'], 1)
+            self.assertEqual(report['overall']['asian_total']['loss'], 1)
+
+            flip_diag = report['market_diagnostics']['quarter_line_asymmetry_flip']
+            self.assertEqual(flip_diag['all']['flag_counts']['true'], 2)
+            self.assertEqual(flip_diag['all']['paired_count'], 2)
+            self.assertEqual(flip_diag['all']['strict']['win'], 0)
+            self.assertEqual(flip_diag['all']['legacy']['win'], 2)
 
 
 if __name__ == '__main__':

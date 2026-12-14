@@ -6,8 +6,8 @@ import re
 from .alert_aware_top3 import valid_top3
 from .analysis_freeze import DEFAULT_TRACK, digest
 from .candidate_arms import (
-    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, VERSION, _probabilities_match, draw_aware_wdl, source_provenance,
-    validate_candidate_baseline, validate_candidate_feature_matrix,
+    ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, VERSION, _probabilities_match, draw_aware_wdl,
+    frozen_total_objective, source_provenance, validate_candidate_baseline, validate_candidate_feature_matrix,
 )
 from .candidate_elo import validate_frozen_elo_evidence
 from .candidate_market_features import market_features
@@ -119,6 +119,7 @@ def _read_envelope(row, record, bound_total_matches):
             'quote': {key: quote[key] for key in ('source_sha256', 'bookmaker', 'quoted_at', 'source_url') if key in quote},
         },
         'baseline': baseline,
+        'total_objective': frozen_total_objective(model.get('full_win_total')),
         'wdl_probabilities': expected_baseline['wdl_probabilities'],
         'total_settlements': expected_baseline['total_settlements'],
         'kernel_hash': kernel_hash if kernel_hash == payload.get('kernel_matrix_sha256') else None,
@@ -167,7 +168,7 @@ def _bound_picks(name, data, picks, baseline, context):
 
 def _feature_binding_reason(name, data, context):
     try:
-        validate_candidate_feature_matrix(data)
+        validate_candidate_feature_matrix(data, total_objective=context['total_objective'])
     except ValueError as exc:
         return _reason(str(exc), 'CANDIDATE_FEATURE_MATRIX_MISMATCH')
     evidence = _object(data.get('evidence'))

@@ -28,6 +28,7 @@ try:
         SIDES,
         power_devig,
         probabilities,
+        resolve_total_direction,
         resolve_valid_1x2_book_quotes,
     )
 except ModuleNotFoundError:
@@ -42,6 +43,7 @@ except ModuleNotFoundError:
         SIDES,
         power_devig,
         probabilities,
+        resolve_total_direction,
         resolve_valid_1x2_book_quotes,
     )
 
@@ -286,6 +288,7 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, fixture, market_mov
     if type(line) not in (int, float) or not math.isfinite(line):
         line = None
     strict_dir = fw_total.get('strict_full_win_direction')
+    selected_dir = resolve_total_direction(fw_total)
 
     favorite_win_prob = max(wdl_probs['home'], wdl_probs['away'])
     over_prob_shift = _over_odds_shortening_shift(market_movement, line, fixture=fixture)
@@ -295,7 +298,7 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, fixture, market_mov
     strong_total = p_total_ge_4 >= 0.48 or p_total_ge_5 >= 0.25
     if p_total_ge_4 >= 0.40 or strong_total:
         triggered.append('HIGH_TOTAL_MASS')
-    if line is not None and line >= 3.0 and strict_dir == 'over':
+    if line is not None and line >= 3.0 and selected_dir == 'over':
         triggered.append('HIGH_LINE_OVER_FAVORED')
     if 'HIGH_TOTAL_MASS' in triggered or 'HIGH_LINE_OVER_FAVORED' in triggered:
         triggered_dimensions.append('total_goal_dimension')
@@ -327,6 +330,7 @@ def _build_high_scoring_alert(prediction, matrix, wdl_probs, fixture, market_mov
         'signals_detail': {
             'strong_total_mass': strong_total,
             'total_line': line,
+            'selected_direction': selected_dir,
             'strict_full_win_direction': strict_dir,
             'favorite_win_probability': favorite_win_prob,
             'over_implied_prob_shift': over_prob_shift,

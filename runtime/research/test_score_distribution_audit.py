@@ -352,5 +352,54 @@ class DistributionAuditTests(unittest.TestCase):
             self.assertEqual(top3_rec['selection_audit']['model_mode'], 'single_model')
             self.assertEqual(top3_rec['selection_audit']['n'], 1)
 
+    def test_single_model_top3_reference_uses_selected_direction_with_legacy_fallback(self):
+        with tempfile.TemporaryDirectory() as root:
+            fixture = self.fixture()
+            new_pred = poisson_pair()
+            new_pred.update(
+                model_version='WCPP-SHARP-KERNEL-1',
+                status='AVAILABLE',
+                primary='1-1',
+                wdl='home',
+                full_win_total={
+                    'line': 2.75,
+                    'strict_full_win_direction': 'under',
+                    'legacy_net_direction': 'over',
+                    'quarter_line_asymmetry_flip': True,
+                    'selected_direction': 'over',
+                    'direction_objective': 'legacy_net_balance',
+                },
+            )
+            new_ref = save(new_pred, fixture, stage='prematch', track='sharp-consensus-kernel', root=root)
+            batch_fixture = self.refresh(fixture)
+            batch_fixture['match_id'] = 'synthetic-flip-batch'
+            good_batch = {
+                'top3': [{
+                    'rank': 1,
+                    'match_id': fixture['match_id'],
+                    'primary': '1-1',
+                    'wdl': 'home',
+                    'total_line': 2.75,
+                    'total_direction': 'over',
+                    'single_model_reference': new_ref,
+                }]
+            }
+            top3_ref = save(good_batch, batch_fixture, stage='prematch', track='top3-selection', root=root)
+            self.assertEqual(verify(json.loads(Path(top3_ref['path']).read_text(encoding='utf-8')))['selection_audit']['n'], 1)
+
+            stale_strict_batch = {
+                'top3': [{
+                    'rank': 1,
+                    'match_id': fixture['match_id'],
+                    'primary': '1-1',
+                    'wdl': 'home',
+                    'total_line': 2.75,
+                    'total_direction': 'under',
+                    'single_model_reference': new_ref,
+                }]
+            }
+            with self.assertRaisesRegex(ValueError, 'total_direction'):
+                save(stale_strict_batch, self.refresh(batch_fixture), stage='prematch', track='top3-selection', root=root)
+
 
 if __name__=='__main__': unittest.main()
