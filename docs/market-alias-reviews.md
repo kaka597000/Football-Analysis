@@ -37,6 +37,12 @@ python -B scripts/export_market_alias_candidates.py --freeze-root ../kaka597000-
 - `Tokyo Verdy 1969`（`3393`）↔ `Tokyo Verdy`、`Shimizu S-Pulse`（`7104`）↔ `Shimizu S-pulse`、`V-Varen Nagasaki`（`19001`）↔ `V-varen Nagasaki`、`JEF United Ichihara-Chiba`（`7111`）↔ `JEF United Chiba`、`Kashima Antlers`（`7115`）↔ `Kashima`、`Urawa Red Diamonds`（`3385`）↔ `Urawa`。
 - 同步在 `runtime/automation/market_snapshot.py` 中对 ESPN `jpn.1` 2026-27 常规赛放行精确白名单条件：仅当 `competition == 'jpn.1'`、`event.season.slug == 'regular-season'`、联赛 `season.type.name == 'Regular Season'`（忽略大小写）且无非正赛标记、且 `type` 为非季后赛正整数并与事件 `season.type` 一致时，方视为常规赛（其余联赛与任何非正赛标记仍保持 fail-closed 拒绝）。
 
+2026 年 12 月 12 日北京时间 21:58 基于数据仓 `ade6f1e91c79d846d478282a2ebfaeef66ae83c7` 留存的五大联赛 ESPN 赛程原件与 InferSports `/v1/events`（`date=2026-12-12&timezone=UTC`）原始响应，补充登记 `provider: "infersports"` 13 场共 18 支俱乐部已核验别名（审核记录由 95 条增至 108 条，球队规则由 104 条增至 122 条，严格按 `provider: "infersports"` 与同赛事 `cohort` 隔离，不与 `the-odds-api` 或 `api-football` 混用）：
+- 德甲（`ger.1` / `lg_PGYWSDEA` / `GER`，5 场 9 队）：`Borussia Dortmund`（`124`）↔ `Dortmund`、`FC Augsburg`（`3841`）↔ `Augsburg`、`FC Cologne`（`122`）↔ `Koln`、`SC Paderborn 07`（`3307`）↔ `Paderborn`、`SV Elversberg`（`10388`）↔ `Elversberg`、`VfB Stuttgart`（`134`）↔ `Stuttgart`、`1. FC Union Berlin`（`598`）↔ `Union Berlin`、`Borussia Mönchengladbach`（`268`）↔ `Monchengladbach`、`Eintracht Frankfurt`（`125`）↔ `Frankfurt`。
+- 英超（`eng.1` / `lg_T9268DXK` / `ENPL`，2 场 3 队）：`Ipswich Town`（`373`）↔ `Ipswich`、`Newcastle United`（`361`）↔ `Newcastle`、`Leeds United`（`357`）↔ `Leeds`。
+- 西甲（`esp.1` / `lg_PYBWSDEA` / `SPA`，3 场 3 队）：`Rayo Vallecano`（`101`）↔ `Vallecano`、`Málaga`（`99`）↔ `Malaga`、`Racing Santander`（`87`）↔ `R.Santander`。
+- 法甲（`fra.1` / `lg_CNSP3BPA` / `FRA`，3 场 3 队）：`Paris Saint-Germain`（`160`）↔ `Paris Saint Germain`、`Le Havre AC`（`3236`）↔ `Le Havre`、`Nice`（`2502`）↔ `OGC Nice`。
+
 ## 俱乐部精确 `espn_id` 跨赛事复用规则及生效时间
 
 为避免已在国内联赛核验登记的俱乐部在欧冠、欧联、欧协联或国内杯赛重复触发 `RAW_EVENT_TEAM_MISMATCH`，采集（`market_snapshot`）、桥接（`market_bridge`）、报价认证（`quote_contract`）、冻结（`predict_active`）与复盘（`single_model_review` / `archive_and_review`）共用一套受控跨赛事俱乐部别名复用规则（fail-closed，任一条件不满足即拒绝）：

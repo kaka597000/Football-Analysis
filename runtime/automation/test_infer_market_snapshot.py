@@ -12,8 +12,15 @@ from urllib.parse import parse_qs, urlsplit
 
 if __package__:
     from . import infer_market_snapshot as adapter
+    from . import market_bridge
+    from . import market_snapshot as odds_api_adapter
+    from .. import prediction_service, quote_contract
 else:
     import infer_market_snapshot as adapter
+    import market_bridge
+    import market_snapshot as odds_api_adapter
+    import prediction_service
+    import quote_contract
 
 
 class FixedClock(datetime):
@@ -380,6 +387,304 @@ class InferSnapshotTests(unittest.TestCase):
         self.assertEqual(result['verified_quote_count'], 3)
         self.assertEqual(result['sharp_books_present'], ['bet365', 'pinnacle'])
         self.assertEqual(result['snapshots'][0]['excluded']['stale_current_evidence'], 1)
+
+    def _club_inputs(self, *, competition='ger.1', league_id='lg_PGYWSDEA', league_name='GER',
+                     event_id='evt_PYMCVAWS', espn_id='401884709',
+                     home_espn=('124', 'Borussia Dortmund'), away_espn=('3841', 'FC Augsburg'),
+                     home_prov='Dortmund', away_prov='Augsburg',
+                     kickoff='2026-12-12T23:30:00Z', now_iso='2026-12-12T22:15:00Z',
+                     as_of='2026-12-12T22:14:00Z'):
+        events = {
+            'data': [{
+                'id': event_id, 'sport': 'football',
+                'league': {'id': league_id, 'name': league_name},
+                'home_team': {'id': 'tm_H', 'name': home_prov},
+                'away_team': {'id': 'tm_A', 'name': away_prov},
+                'scheduled_at': kickoff, 'status': 'scheduled',
+            }],
+            'page': {'next_cursor': None},
+        }
+        books = [
+            ('crown', {'home': 1.62, 'draw': 4.10, 'away': 5.20}, 2.75, {'over': 1.92, 'under': 1.96}),
+            ('sbobet', {'home': 1.60, 'draw': 4.15, 'away': 5.30}, 2.75, {'over': 1.94, 'under': 1.94}),
+            ('m8bet', {'home': 1.61, 'draw': 4.05, 'away': 5.25}, 2.75, {'over': 1.93, 'under': 1.95}),
+            ('nova88', {'home': 1.63, 'draw': 4.10, 'away': 5.15}, 2.75, {'over': 1.91, 'under': 1.97}),
+            ('macau', {'home': 1.58, 'draw': 4.00, 'away': 5.10}, 2.75, {'over': 1.90, 'under': 1.94}),
+            ('hkjc', {'home': 1.56, 'draw': 3.95, 'away': 5.00}, 2.5, {'over': 1.85, 'under': 1.95}),
+        ]
+        odds_rows = []
+        for bk, h2h_prices, line, tot_prices in books:
+            odds_rows.append({
+                'bookmaker': bk, 'market_type': '1x2', 'period': 'full_time',
+                'prices': h2h_prices, 'format': 'decimal', 'status': 'open', 'as_of': as_of,
+            })
+            odds_rows.append({
+                'bookmaker': bk, 'market_type': 'totals', 'period': 'full_time',
+                'line': line, 'handicap_components': [line - 0.25, line + 0.25] if line * 2 != round(line * 2) else None,
+                'prices': tot_prices, 'format': 'decimal', 'status': 'open', 'as_of': as_of,
+            })
+        # Add alternate totals lines with identical as_of to verify main-line selection avoids bridge ambiguity
+        odds_rows.append({
+            'bookmaker': 'crown', 'market_type': 'totals', 'period': 'full_time',
+            'line': 2.5, 'handicap_components': None,
+            'prices': {'over': 1.70, 'under': 2.20}, 'format': 'decimal', 'status': 'open', 'as_of': as_of,
+        })
+        odds_rows.append({
+            'bookmaker': 'crown', 'market_type': 'totals', 'period': 'full_time',
+            'line': 3.0, 'handicap_components': None,
+            'prices': {'over': 2.25, 'under': 1.68}, 'format': 'decimal', 'status': 'open', 'as_of': as_of,
+        })
+        odds = {'event_id': event_id, 'as_of': now_iso, 'stale': False, 'odds': odds_rows}
+        board = {
+            'leagues': [{'slug': competition, 'season': {'type': {'id': '1', 'type': 1, 'name': 'Regular Season'}}}],
+            'events': [{
+                'id': espn_id, 'date': kickoff,
+                'season': {'slug': 'regular-season', 'type': 1},
+                'status': {'type': {'state': 'pre', 'completed': False}},
+                'competitions': [{
+                    'competitors': [
+                        {'homeAway': 'home', 'team': {'id': home_espn[0], 'displayName': home_espn[1]}},
+                        {'homeAway': 'away', 'team': {'id': away_espn[0], 'displayName': away_espn[1]}},
+                    ],
+                }],
+            }],
+        }
+        return events, odds, board
+
+    def test_club_scopes_match_quote_contract_and_parser_defaults(self):
+        expected_club_comps = {
+            comp for comp, _name, _grade in quote_contract.INFER_LEAGUE_MAP.values()
+            if comp != 'uefa.nations'
+        }
+        self.assertEqual(set(adapter.CLUB_SCOPES), expected_club_comps)
+        self.assertGreaterEqual(len(adapter.CLUB_SCOPES), 24)
+        for comp in ('eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'jpn.1', 'aus.1', 'uefa.champions'):
+            self.assertIn(comp, adapter.CLUB_SCOPES)
+        parser = adapter.build_arg_parser()
+        default_args = parser.parse_args(['--out', 'out-dir'])
+        self.assertEqual(default_args.competition, 'uefa.nations')
+        self.assertEqual(default_args.market_max_age_seconds, 3600)
+        club_args = parser.parse_args(['--out', 'out-dir', '--competition', 'ger.1', '--market-max-age-seconds', '1800'])
+        self.assertEqual(club_args.competition, 'ger.1')
+        self.assertEqual(club_args.market_max_age_seconds, 1800)
+
+    def test_market_max_age_seconds_and_competition_validation(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            events, odds, board = self.inputs()
+            metas = [self.metadata(root, 'events.json', events, adapter.BASE + '/v1/events?limit=50'),
+                     self.metadata(root, 'odds.json', odds, adapter.BASE + '/v1/events/evt_SYNTHETIC/odds'),
+                     self.metadata(root, 'identity.json', board, adapter.ESPN)]
+            for bad_age in (0, -1, 3601, True, 30.5):
+                with self.subTest(bad_age=bad_age):
+                    with self.assertRaises(ValueError):
+                        adapter.build(root, *metas, cutoff=self.now.isoformat(), now=self.now,
+                                      market_max_age_seconds=bad_age)
+                    with self.assertRaises(ValueError):
+                        adapter.collect(root / f'run-{bad_age}', self.fixtures(),
+                                        market_max_age_seconds=bad_age)
+            with self.assertRaises(ValueError):
+                adapter.build(root, *metas, cutoff=self.now.isoformat(), now=self.now, competition='unknown.99')
+            with self.assertRaises(ValueError):
+                adapter.collect(root / 'run-bad-comp', self.fixtures(), competition='unknown.99')
+
+    def test_club_end_to_end_main_totals_selection_bridge_and_formal_prediction(self):
+        now = datetime(2026, 12, 12, 22, 15, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = Path(d) / '20261212-ger.1-infer-live'
+            run_dir.mkdir()
+            events, odds, board = self._club_inputs()
+            def write_meta(filename, payload, url):
+                p = run_dir / filename
+                p.write_text(json.dumps(payload), encoding='utf-8')
+                return {'file': filename, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest(),
+                        'url': url, 'requested_at': '2026-12-12T22:14:50Z', 'captured_at': '2026-12-12T22:14:55Z'}
+            ev_meta = write_meta('events.json', events, adapter.BASE + '/v1/events?sport=football&status=scheduled&date=2026-12-12&timezone=UTC&limit=100')
+            od_meta = write_meta('evt_PYMCVAWS-odds.json', odds, adapter.BASE + '/v1/events/evt_PYMCVAWS/odds?markets=h2h%2Ctotals&format=decimal')
+            id_meta = write_meta('identity.json', board, adapter.ESPN_TEMPLATE.format(competition='ger.1') + '?dates=20261212&limit=1000')
+            channel = adapter.build(run_dir, [ev_meta], [od_meta], id_meta,
+                                    cutoff=now.isoformat(), now=now, competition='ger.1')
+            self.assertTrue(channel['market_model_ready'])
+            self.assertEqual(channel['competition'], 'ger.1')
+            self.assertEqual(channel['covered_fixture_count'], 1)
+            # 6 books * (1 h2h + 1 selected main totals line) = 12 verified quotes
+            self.assertEqual(channel['verified_quote_count'], 12)
+            crown_totals = [
+                r for r in channel['snapshots'][0]['observations']
+                if r['value']['bookmaker'] == 'crown' and r['value']['market'] == 'totals'
+            ]
+            self.assertEqual(len(crown_totals), 1)
+            self.assertEqual(crown_totals[0]['value']['line'], 2.75)
+            # Verify channel attaches cleanly via market_bridge and certifies formally in prediction_service
+            (run_dir / 'source-metadata.json').write_text(json.dumps({'identity': id_meta, 'events': [ev_meta], 'odds': [od_meta]}), encoding='utf-8')
+            (run_dir / 'market-channel.json').write_text(json.dumps(channel), encoding='utf-8')
+            fixture = {
+                'match_id': 'espn:401884709', 'competition': 'ger.1', 'cohort': 'ger.1', 'stage': 'regular',
+                'home': 'espn:124', 'away': 'espn:3841',
+                'home_name': 'Borussia Dortmund', 'away_name': 'FC Augsburg',
+                'kickoff_at': '2026-12-12T23:30:00Z', 'cutoff_at': now.isoformat(),
+                'score_basis': 'regulation_90',
+            }
+            attached, audit = market_bridge.attach_market_bundle(fixture, market_dir=run_dir, now=now)
+            self.assertNotIn('AMBIGUOUS_LATEST_BOOK_LINE_OR_PRICE', audit['excluded'])
+            self.assertEqual(audit['eligible_1x2_provider_books'], 6)
+            self.assertEqual(audit['eligible_provider_books'], 6)
+            pred = prediction_service.run(attached)
+            self.assertEqual(pred['status'], 'AVAILABLE')
+            self.assertTrue(pred['formal_kpi_eligible'])
+            self.assertEqual(pred['market_quality_tier'], 'tier2_standard')
+
+    def test_club_main_totals_prefers_fresh_line_over_stale_balanced_line(self):
+        now = datetime(2026, 12, 12, 22, 15, tzinfo=timezone.utc)
+        with tempfile.TemporaryDirectory() as d:
+            run_dir = Path(d)
+            events, odds, board = self._club_inputs(
+                home_espn=('160', 'Paris Saint-Germain'), away_espn=('6851', 'Paris FC'),
+                home_prov='Paris Saint Germain', away_prov='Paris FC',
+                competition='fra.1', league_id='lg_CNSP3BPA', league_name='FRA',
+                event_id='evt_QND4GWCS', espn_id='401876370',
+            )
+            odds['odds'] = [
+                {
+                    'bookmaker': 'crown', 'market_type': 'totals', 'period': 'full_time',
+                    'line': 2.5, 'handicap_components': None,
+                    'prices': {'over': 1.94, 'under': 1.94}, 'format': 'decimal',
+                    'status': 'open', 'as_of': '2026-12-12T20:00:00Z',  # stale (> 1h)
+                },
+                {
+                    'bookmaker': 'crown', 'market_type': 'totals', 'period': 'full_time',
+                    'line': 3.0, 'handicap_components': None,
+                    'prices': {'over': 2.08, 'under': 1.82}, 'format': 'decimal',
+                    'status': 'open', 'as_of': '2026-12-12T22:14:00Z',  # fresh
+                },
+            ]
+            def write_meta(filename, payload, url):
+                p = run_dir / filename
+                p.write_text(json.dumps(payload), encoding='utf-8')
+                return {'file': filename, 'sha256': hashlib.sha256(p.read_bytes()).hexdigest(),
+                        'url': url, 'requested_at': '2026-12-12T22:14:50Z', 'captured_at': '2026-12-12T22:14:55Z'}
+            ev_meta = write_meta('events.json', events, adapter.BASE + '/v1/events')
+            od_meta = write_meta('odds.json', odds, adapter.BASE + '/v1/events/evt_QND4GWCS/odds')
+            id_meta = write_meta('identity.json', board, adapter.ESPN_TEMPLATE.format(competition='fra.1'))
+            channel = adapter.build(run_dir, [ev_meta], [od_meta], id_meta,
+                                    cutoff=now.isoformat(), now=now, competition='fra.1')
+            self.assertEqual(channel['verified_quote_count'], 1)
+            self.assertEqual(channel['snapshots'][0]['observations'][0]['value']['line'], 3.0)
+
+    def test_infersports_big5_aliases_are_provider_cohort_id_and_time_isolated(self):
+        reviews = [
+            r for r in odds_api_adapter.ADDITIONAL_ALIAS_REVIEWS
+            if r.get('provider') == 'infersports'
+        ]
+        self.assertGreaterEqual(len(reviews), 13)
+        for review in reviews:
+            cohort = review['cohort']
+            at_review = review['reviewed_at']
+            before_review = '2026-12-12T10:00:00+08:00'
+            for team in review['teams']:
+                espn_team = {'id': team['espn_id'], 'displayName': team['espn_name']}
+                qc_team = {'id': team['espn_id'], 'name': team['espn_name']}
+                with self.subTest(cohort=cohort, team=team['espn_name']):
+                    # Match at >= reviewed_at in both collector and quote_contract
+                    self.assertTrue(adapter.team_identity(espn_team, team['provider_name'], at_review, cohort))
+                    self.assertTrue(quote_contract.team_identity_matches(
+                        qc_team, team['provider_name'], competition=cohort, provider='infersports', cutoff=at_review,
+                    ))
+                    # Not backdated before reviewed_at
+                    self.assertFalse(adapter.team_identity(espn_team, team['provider_name'], before_review, cohort))
+                    self.assertFalse(quote_contract.team_identity_matches(
+                        qc_team, team['provider_name'], competition=cohort, provider='infersports', cutoff=before_review,
+                    ))
+                    # Wrong espn_id rejected
+                    self.assertFalse(adapter.team_identity(
+                        dict(espn_team, id='999999'), team['provider_name'], at_review, cohort,
+                    ))
+                    self.assertFalse(quote_contract.team_identity_matches(
+                        dict(qc_team, id='999999'), team['provider_name'], competition=cohort, provider='infersports', cutoff=at_review,
+                    ))
+                    # Wrong competition rejected
+                    other_comp = 'eng.1' if cohort != 'eng.1' else 'ger.1'
+                    self.assertFalse(adapter.team_identity(espn_team, team['provider_name'], at_review, other_comp))
+                    self.assertFalse(quote_contract.team_identity_matches(
+                        qc_team, team['provider_name'], competition=other_comp, provider='infersports', cutoff=at_review,
+                    ))
+                    # Provider isolation: infersports aliases never leak into api-football
+                    self.assertFalse(quote_contract.team_identity_matches(
+                        qc_team, team['provider_name'], competition=cohort, provider='api-football', cutoff=at_review,
+                    ))
+                    # Also never appear in the-odds-api alias_registry
+                    self.assertNotIn(
+                        review['version'],
+                        {r['version'] for r in odds_api_adapter.alias_registry(cohort)['reviews']},
+                    )
+
+    def test_quote_contract_rejects_mismatched_infer_league_id_and_non_scheduled_status(self):
+        now = datetime(2026, 12, 12, 22, 15, tzinfo=timezone.utc)
+        fixture = {
+            'match_id': 'espn:401884709', 'competition': 'ger.1', 'cohort': 'ger.1', 'stage': 'regular',
+            'home': 'Borussia Dortmund', 'away': 'FC Augsburg',
+            'home_id': 'espn:124', 'away_id': 'espn:3841',
+            'kickoff_at': '2026-12-12T23:30:00Z', 'cutoff_at': now.isoformat(),
+        }
+        odds_payload = {'event_id': 'evt_PYMCVAWS', 'stale': False, 'odds': []}
+        item = {
+            'provider_match_id': 'evt_PYMCVAWS',
+            'source_url': 'https://api.infersports.dev/v1/events/evt_PYMCVAWS/odds',
+        }
+        # Fake league_id paired with real league_name 'GER' must fail closed
+        bad_league_ev = {'data': [{
+            'id': 'evt_PYMCVAWS', 'sport': 'football', 'status': 'scheduled',
+            'league': {'id': 'lg_FAKE9999', 'name': 'GER'},
+            'home_team': {'name': 'Dortmund'}, 'away_team': {'name': 'Augsburg'},
+            'scheduled_at': '2026-12-12T23:30:00Z',
+        }]}
+        res_league = quote_contract.verify_raw_event_binding(
+            fixture, item, odds_payload, 'api.infersports.dev', extra_events=[bad_league_ev],
+        )
+        self.assertEqual(res_league['status'], 'MISMATCH')
+        self.assertIn('RAW_EVENT_COMPETITION_MISMATCH', res_league['mismatch_reasons'])
+        # Non-scheduled status (postponed/live/finished) must fail closed
+        for bad_status in ('postponed', 'cancelled', 'live', 'finished'):
+            with self.subTest(status=bad_status):
+                bad_status_ev = {'data': [{
+                    'id': 'evt_PYMCVAWS', 'sport': 'football', 'status': bad_status,
+                    'league': {'id': 'lg_PGYWSDEA', 'name': 'GER'},
+                    'home_team': {'name': 'Dortmund'}, 'away_team': {'name': 'Augsburg'},
+                    'scheduled_at': '2026-12-12T23:30:00Z',
+                }]}
+                res_status = quote_contract.verify_raw_event_binding(
+                    fixture, item, odds_payload, 'api.infersports.dev', extra_events=[bad_status_ev],
+                )
+                self.assertEqual(res_status['status'], 'MISMATCH')
+                self.assertIn('RAW_EVENT_NOT_SCHEDULED', res_status['mismatch_reasons'])
+
+    def test_collect_stops_batch_on_unbound_odds_event_id(self):
+        with tempfile.TemporaryDirectory() as d, patch.dict(
+                'os.environ', {'WCPP_INFERSPORTS_KEY': 'synthetic-private-key'}, clear=True), patch.object(adapter, 'datetime', FixedClock):
+            out = Path(d) / 'run'
+            events, odds, board = self.inputs()
+            second = deepcopy(events['data'][0]); second['id'] = 'evt_SECOND'
+            second['home_team']['name'] = 'Second home'; events['data'].append(second)
+            second_board = deepcopy(board['events'][0]); second_board['id'] = 'SECOND'
+            second_board['competitions'][0]['competitors'][0]['team'] = {'id': '30', 'displayName': 'Second home'}
+            board['events'].append(second_board)
+            fixtures = self.fixtures(); fixtures.append(dict(fixtures[0], match_id='espn:SECOND', home='espn:30'))
+            calls = []
+            def fake_fetch(url, path, **kwargs):
+                calls.append(url)
+                if '/odds?' in url:
+                    params = parse_qs(urlsplit(url).query)
+                    self.assertEqual(params.get('markets'), ['1x2,totals'])
+                    self.assertEqual(params.get('format'), ['decimal'])
+                    return self.metadata(path.parent, path.name, dict(odds, event_id='evt_WRONG'), url)
+                return self.metadata(path.parent, path.name, board if url.startswith(adapter.ESPN) else events, url)
+            with patch.object(adapter, 'fetch', side_effect=fake_fetch):
+                result = adapter.collect(out, fixtures)
+            # 1 identity + 1 events page + 1 unbound odds request (second event NOT fetched)
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(result['status'], 'COLLECTION_FAILED')
+            self.assertEqual(result['failures'][0]['failure_kind'], 'unbound_odds_response')
+            self.assertEqual(result['failures'][0]['provider_match_id'], 'evt_SYNTHETIC')
 
 
 if __name__ == '__main__':
