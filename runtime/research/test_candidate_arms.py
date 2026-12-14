@@ -91,10 +91,14 @@ class CandidateArmsTests(unittest.TestCase):
         self.assertGreater(sum(matrix[parse_score(score)] for score in concentrated['top3']),
                            sum(matrix[parse_score(score)] for score in baseline['top3']))
         self.assertEqual(original['full_win_total']['legacy_net_direction'], 'over')
+        self.assertEqual(original['full_win_total']['strict_full_win_direction'], 'under')
+        self.assertEqual(original['full_win_total']['selected_direction'], 'over')
+        self.assertEqual(original['full_win_total']['direction_objective'], 'legacy_net_balance')
+        self.assertTrue(original['full_win_total']['quarter_line_asymmetry_flip'])
         for arm in (baseline, kernel, concentrated, draw_aware):
             self.assertEqual(arm['wdl'], original['wdl'])
             self.assertEqual(arm['line'], 2.75)
-            self.assertEqual(arm['total_direction'], 'under')
+            self.assertEqual(arm['total_direction'], 'over')
             self.assertEqual(arm['total_settlements'], original['full_win_total']['settlements'])
         for arm in ('C_TT', 'C_AH', 'C_Elo'):
             self._assert_fallback(arms[arm], baseline, 'FEATURE_UNAVAILABLE')
@@ -216,6 +220,8 @@ class CandidateArmsTests(unittest.TestCase):
         checksum = digest(raw_matrix)
         picks = score_picks(matrix, line=2.0)
         total = dict(output['full_win_total'], strict_full_win_direction=picks['total']['direction'],
+                     legacy_net_direction=picks['total']['direction'],
+                     selected_direction=picks['total']['direction'],
                      settlements=picks['total']['settlements'])
         values = {key: picks[key] for key in ('primary', 'primary_probability', 'wdl', 'wdl_probabilities')}
         values.update(matrix=raw_matrix, matrix_hash=checksum, consensus_matrix_sha256=checksum,
@@ -272,6 +278,8 @@ class CandidateArmsTests(unittest.TestCase):
                 self.assertEqual(picks['wdl'], base_wdl)
                 top3 = top_three_scores(matrix)
                 total = dict(output['full_win_total'], strict_full_win_direction=picks['total']['direction'],
+                             legacy_net_direction=picks['total']['direction'],
+                             selected_direction=picks['total']['direction'],
                              settlements=picks['total']['settlements'])
                 values = {key: picks[key] for key in ('primary', 'primary_probability', 'wdl', 'wdl_probabilities')}
                 values.update(matrix=raw_matrix, matrix_hash=checksum, consensus_matrix_sha256=checksum,
@@ -333,6 +341,53 @@ class CandidateArmsTests(unittest.TestCase):
         invalid = candidate_arms.build_candidate_arms(corrupt_matrix, self.fixture)
         self.assertEqual(invalid['reason'], 'C1_MATRIX_HASH_MISMATCH')
         self.assertEqual({arm['status'] for arm in invalid['arms'].values()}, {'UNAVAILABLE'})
+
+    def test_legacy_and_new_quarter_line_flip_objectives_validate_without_regression(self):
+        market = {'team_totals': self.team_total, 'spreads': self.spread}
+        output = self._run(market=market, elo=self.elo)
+        self.assertTrue(output['full_win_total']['quarter_line_asymmetry_flip'])
+        self.assertEqual(output['full_win_total']['selected_direction'], 'over')
+        self.assertEqual(output['full_win_total']['direction_objective'], 'legacy_net_balance')
+        self.assertEqual(output['full_win_total']['strict_full_win_direction'], 'under')
+        self.assertEqual(output['candidate_arms']['arms'][candidate_arms.BASELINE_ARM]['total_direction'], 'over')
+        _, new_baseline = candidate_arms.validate_candidate_baseline(output, self.fixture, output['candidate_arms'])
+        self.assertEqual(new_baseline['total_direction'], 'over')
+        candidate_arms.validate_candidate_feature_matrix(
+            output['candidate_arms']['arms']['C_AH'], total_objective='legacy_net_balance',
+        )
+
+        # Legacy pre-rollback archive payload: omits selected_direction & direction_objective.
+        legacy_output = deepcopy(output)
+        for holder in (legacy_output, legacy_output['model']):
+            holder['full_win_total'].pop('selected_direction', None)
+            holder['full_win_total'].pop('direction_objective', None)
+        self.assertEqual(candidate_arms.frozen_total_objective(legacy_output['full_win_total']), 'strict_full_win')
+        with (patch.object(candidate_arms, 'market_features', return_value=market),
+              patch.object(candidate_arms, 'prematch_elo', return_value=self.elo)):
+            legacy_envelope = candidate_arms.build_candidate_arms(legacy_output, self.fixture)
+        self.assertEqual(legacy_envelope['status'], 'AVAILABLE')
+        self.assertEqual(legacy_envelope['arms'][candidate_arms.BASELINE_ARM]['total_direction'], 'under')
+        _, legacy_baseline = candidate_arms.validate_candidate_baseline(legacy_output, self.fixture, legacy_envelope)
+        self.assertEqual(legacy_baseline['total_direction'], 'under')
+        for name in ('C_TT', 'C_AH', 'C_Elo'):
+            legacy_arm = legacy_envelope['arms'][name]
+            self.assertEqual(legacy_arm['status'], 'AVAILABLE')
+            candidate_arms.validate_candidate_feature_matrix(legacy_arm, total_objective='strict_full_win')
+
+        # Invalid direction_objective or mismatched selected_direction must fail closed.
+        for bad_objective in ('invalid', None, 123):
+            with self.subTest(bad_objective=bad_objective):
+                bad_output = deepcopy(output)
+                bad_output['full_win_total']['direction_objective'] = bad_objective
+                bad_output['model']['full_win_total']['direction_objective'] = bad_objective
+                with self.assertRaisesRegex(ValueError, 'INVALID_TOTAL_DIRECTION_OBJECTIVE'):
+                    candidate_arms.validate_candidate_baseline(bad_output, self.fixture, output['candidate_arms'])
+
+        mismatched = deepcopy(output)
+        mismatched['full_win_total']['direction_objective'] = 'strict_full_win'
+        mismatched['model']['full_win_total']['direction_objective'] = 'strict_full_win'
+        with self.assertRaisesRegex(ValueError, 'C1_DIRECTION_MATRIX_MISMATCH'):
+            candidate_arms.validate_candidate_baseline(mismatched, self.fixture, output['candidate_arms'])
 
     def test_dirty_or_missing_source_is_retained_as_unpairable(self):
         for source, reason in (

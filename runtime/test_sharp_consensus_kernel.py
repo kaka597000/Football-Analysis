@@ -9,12 +9,15 @@ import numpy as np
 
 from prediction_service import run as run_prediction
 from sharp_consensus_kernel import (
+    DEFAULT_TOTAL_OBJECTIVE,
     VERSION,
     assess_market_quality,
     pool_book_probabilities,
     power_devig,
     predict,
     probabilities,
+    resolve_total_direction,
+    score_picks,
     sharp_consensus_matrices,
 )
 
@@ -158,13 +161,82 @@ class SharpConsensusKernelTests(unittest.TestCase):
         self.assertGreater(res['kernel_matrix'][2, 1], res['consensus_matrix'][2, 1])
 
     def test_quarter_line_detects_asymmetry_between_net_and_full_win(self):
-        fx = _fixture(line=2.75, over_odds=1.86, under_odds=2.04, extra_books=[])
-        out = predict(fx)
-        self.assertEqual(out['status'], 'AVAILABLE')
-        self.assertEqual(out['version'], VERSION)
-        self.assertEqual(out['full_win_total']['legacy_net_direction'], 'over')
-        self.assertEqual(out['full_win_total']['strict_full_win_direction'], 'under')
-        self.assertTrue(out['full_win_total']['quarter_line_asymmetry_flip'])
+        cases = (
+            # .75 quarter line: 3 goals is over half-win -> legacy='over', strict='under'
+            ('q275', 2.75, {'home': 1.62, 'draw': 4.00, 'away': 5.25}, 1.86, 2.04, 'over', 'under'),
+            # .25 quarter line: 3 goals is under half-win -> legacy='under', strict='over'
+            ('q325', 3.25, {'home': 1.55, 'draw': 4.30, 'away': 6.40}, 2.04, 1.86, 'under', 'over'),
+        )
+        for label, line, h2h, over_odds, under_odds, exp_legacy, exp_strict in cases:
+            with self.subTest(case=label, line=line):
+                fx = _fixture(line=line, primary_h2h=h2h, over_odds=over_odds, under_odds=under_odds, extra_books=[])
+                out = predict(fx)
+                self.assertEqual(out['status'], 'AVAILABLE')
+                self.assertEqual(out['version'], VERSION)
+                fwt = out['full_win_total']
+                self.assertEqual(fwt['line'], line)
+                self.assertEqual(fwt['legacy_net_direction'], exp_legacy)
+                self.assertEqual(fwt['strict_full_win_direction'], exp_strict)
+                self.assertEqual(fwt['selected_direction'], fwt['legacy_net_direction'])
+                self.assertNotEqual(fwt['selected_direction'], fwt['strict_full_win_direction'])
+                self.assertEqual(fwt['direction_objective'], DEFAULT_TOTAL_OBJECTIVE)
+                self.assertTrue(fwt['quarter_line_asymmetry_flip'])
+                self.assertEqual(resolve_total_direction(fwt), exp_legacy)
+                legacy_fwt = {
+                    k: v for k, v in fwt.items()
+                    if k not in ('selected_direction', 'direction_objective')
+                }
+                self.assertEqual(resolve_total_direction(legacy_fwt), exp_strict)
+
+    def test_score_picks_total_objective_supports_legacy_strict_ties_and_rejects_invalid(self):
+        # Quarter-line 2.75 asymmetry matrix: P(<=2)=0.42, P(3)=0.20, P(>=4)=0.38.
+        # Over net = 0.38 + 0.10 - 0.42 = +0.06 > Under net = -0.06 (legacy -> over).
+        # Over strict = 0.38 < Under strict = 0.42 (strict -> under).
+        asym = np.zeros((21, 21))
+        asym[1, 0] = 0.42
+        asym[2, 1] = 0.20
+        asym[3, 1] = 0.38
+        default_picks = score_picks(asym, line=2.75)
+        legacy_picks = score_picks(asym, line=2.75, total_objective='legacy_net_balance')
+        strict_picks = score_picks(asym, line=2.75, total_objective='strict_full_win')
+        self.assertEqual(default_picks['total']['direction'], 'over')
+        self.assertEqual(legacy_picks['total']['direction'], 'over')
+        self.assertEqual(strict_picks['total']['direction'], 'under')
+
+        # Quarter-line 3.25 asymmetry matrix: P(<=2)=0.35, P(3)=0.24, P(>=4)=0.41.
+        # Wait: on 3.25, 3 goals is under half-win (+0.5) / over half-loss (-0.5).
+        # Under net = 0.35 + 0.12 - 0.41 = +0.06 > Over net = -0.06 (legacy -> under),
+        # while Over strict = 0.41 > Under strict = 0.35 (strict -> over).
+        asym325 = np.zeros((21, 21))
+        asym325[1, 1] = 0.35
+        asym325[2, 1] = 0.24
+        asym325[3, 1] = 0.41
+        self.assertEqual(score_picks(asym325, line=3.25)['total']['direction'], 'under')
+        self.assertEqual(score_picks(asym325, line=3.25, total_objective='strict_full_win')['total']['direction'], 'over')
+
+        # Net tie within 1e-12 breaks by strict win/nonpush: P(<=2)=0.40, P(3)=0.20, P(>=4)=0.30 -> wait sum=1:
+        # P(<=2)=0.45, P(3)=0.20, P(>=4)=0.35 -> net_over = 0.35+0.10-0.45 = 0.0, net_under = 0.45-0.10-0.35 = 0.0;
+        # strict_under = 0.45 > strict_over = 0.35 -> tie-break picks 'under'.
+        net_tie = np.zeros((21, 21))
+        net_tie[1, 0] = 0.45
+        net_tie[2, 1] = 0.20
+        net_tie[3, 1] = 0.35
+        self.assertEqual(score_picks(net_tie, line=2.75, total_objective='legacy_net_balance')['total']['direction'], 'under')
+        self.assertEqual(score_picks(net_tie, line=2.75, total_objective='strict_full_win')['total']['direction'], 'under')
+
+        # Exact symmetry tie on both net and strict -> defaults to 'over'.
+        exact_tie = np.zeros((21, 21))
+        exact_tie[1, 1] = 0.50
+        exact_tie[2, 1] = 0.50
+        self.assertEqual(score_picks(exact_tie, line=2.5, total_objective='legacy_net_balance')['total']['direction'], 'over')
+        self.assertEqual(score_picks(exact_tie, line=2.5, total_objective='strict_full_win')['total']['direction'], 'over')
+
+        for bad in ('invalid', '', None, 123, True):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    score_picks(exact_tie, line=2.5, total_objective=bad)
+                with self.assertRaises(ValueError):
+                    score_picks(exact_tie, line=None, total_objective=bad)
 
     def test_pools_sharp_books_and_ignores_stale_secondary_book(self):
         fx = _fixture(line=2.5, over_odds=1.91, under_odds=1.95)
@@ -364,6 +436,7 @@ class SharpConsensusKernelTests(unittest.TestCase):
                 res1 = sharp_consensus_matrices(h2h, tot, line)
                 res2 = sharp_consensus_matrices(h2h, tot, line)
                 c1_picks = score_picks(res1['consensus_matrix'], line=line)
+                c1_strict = score_picks(res1['consensus_matrix'], line=line, total_objective='strict_full_win')
 
                 # 1. C1 and D1 MUST be identical on primary score & probability
                 self.assertEqual(res1['primary'], c1_picks['primary'])
@@ -373,9 +446,16 @@ class SharpConsensusKernelTests(unittest.TestCase):
                 self.assertEqual(res1['wdl'], c1_picks['wdl'])
                 self.assertEqual(res1['wdl_probabilities'], c1_picks['wdl_probabilities'])
 
-                # 3. C1 and D1 MUST be identical on Asian total line, strict direction, and 5-way settlements
+                # 3. C1 and D1 MUST be identical on Asian total line, selected/strict directions, and 5-way settlements
                 self.assertEqual(res1['total']['line'], c1_picks['total']['line'])
-                self.assertEqual(res1['total']['strict_full_win_direction'], c1_picks['total']['direction'])
+                self.assertEqual(res1['total']['selected_direction'], c1_picks['total']['direction'])
+                self.assertEqual(res1['total']['selected_direction'], res1['total']['legacy_net_direction'])
+                self.assertEqual(res1['total']['direction_objective'], DEFAULT_TOTAL_OBJECTIVE)
+                self.assertEqual(res1['total']['strict_full_win_direction'], c1_strict['total']['direction'])
+                self.assertEqual(
+                    res1['total']['quarter_line_asymmetry_flip'],
+                    res1['total']['strict_full_win_direction'] != res1['total']['legacy_net_direction'],
+                )
                 for side in ('over', 'under'):
                     expected_settle = total_settlement(res1['consensus_matrix'], line, side)
                     self.assertEqual(res1['total']['settlements'][side], c1_picks['total']['settlements'][side])

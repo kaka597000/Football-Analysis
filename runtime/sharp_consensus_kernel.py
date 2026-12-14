@@ -173,7 +173,22 @@ def top_three_scores(matrix):
     return ['%d-%d' % np.unravel_index(index, matrix.shape) for index in indices]
 
 
-def score_picks(matrix, *, line=None):
+TOTAL_DIRECTION_OBJECTIVES = frozenset({'legacy_net_balance', 'strict_full_win'})
+DEFAULT_TOTAL_OBJECTIVE = 'legacy_net_balance'
+
+
+def resolve_total_direction(full_win_total):
+    """Return the active issued total direction, preserving legacy strict fallback for old freezes."""
+    if not isinstance(full_win_total, dict):
+        return None
+    if 'selected_direction' in full_win_total:
+        return full_win_total.get('selected_direction')
+    return full_win_total.get('strict_full_win_direction')
+
+
+def score_picks(matrix, *, line=None, total_objective=DEFAULT_TOTAL_OBJECTIVE):
+    if not isinstance(total_objective, str) or total_objective not in TOTAL_DIRECTION_OBJECTIVES:
+        raise ValueError(f'unsupported total_objective: {total_objective!r}')
     m = _matrix(matrix)
     h, a = np.unravel_index(np.argmax(m), m.shape)
     wdl = probabilities(m)
@@ -192,21 +207,27 @@ def score_picks(matrix, *, line=None):
         def objective(side):
             p = settlements[side]
             nonpush = max(0.0, 1.0 - p['push'])
-            return (
-                p['win'] / nonpush if nonpush > 1e-12 else 0.0,
-                p['win'] + 0.5 * p['half_win'] - p['loss'] - 0.5 * p['half_loss'],
-            )
+            strict = p['win'] / nonpush if nonpush > 1e-12 else 0.0
+            net = p['win'] + 0.5 * p['half_win'] - p['loss'] - 0.5 * p['half_loss']
+            if total_objective == 'strict_full_win':
+                return (strict, net)
+            return (net, strict)
 
         direction = 'over'
         for over, under in zip(objective('over'), objective('under')):
             if abs(over - under) > 1e-12:
                 direction = 'over' if over > under else 'under'
                 break
+        objective_desc = (
+            'strict_full_win_excluding_push; tie within 1e-12: settlement balance then over'
+            if total_objective == 'strict_full_win'
+            else 'legacy_net_balance; tie within 1e-12: strict full win excluding push then over'
+        )
         value['total'] = {
             'line': line,
             'direction': direction,
             'settlements': settlements,
-            'objective': 'strict_full_win_excluding_push; tie within 1e-12: settlement balance then over',
+            'objective': objective_desc,
         }
     return value
 
@@ -338,7 +359,8 @@ def sharp_consensus_matrices(h2h_by_book, total_by_book, line):
         raise ValueError('material kernel probability outside 21x21 support')
     c2_mat = c2_mat / c2_mat.sum()
 
-    c1_picks = score_picks(c1_mat, line=line)
+    c1_picks = score_picks(c1_mat, line=line, total_objective=DEFAULT_TOTAL_OBJECTIVE)
+    strict_fw_picks = score_picks(c1_mat, line=line, total_objective='strict_full_win')
     primary = c1_picks['primary']
     c2_ranked = top_three_scores(c2_mat)
     flat_c2 = c2_mat.ravel()
@@ -349,15 +371,9 @@ def sharp_consensus_matrices(h2h_by_book, total_by_book, line):
     backups = [s for s in ordered_c2 if s != primary][:2]
     decoupled_top3 = [primary, *backups]
 
-    size = max(c1_mat.shape)
-    square = np.pad(c1_mat, ((0, size - c1_mat.shape[0]), (0, size - c1_mat.shape[1])))
-    settlements = {side: total_settlement(square, line, side) for side in ('over', 'under')}
-    net_val = lambda s: (
-        settlements[s]['win'] + 0.5 * settlements[s]['half_win']
-        - 0.5 * settlements[s]['half_loss'] - settlements[s]['loss']
-    )
-    legacy_net_dir = 'over' if net_val('over') >= net_val('under') else 'under'
-    strict_fw_dir = c1_picks['total']['direction']
+    settlements = c1_picks['total']['settlements']
+    legacy_net_dir = c1_picks['total']['direction']
+    strict_fw_dir = strict_fw_picks['total']['direction']
 
     return {
         'consensus_matrix': c1_mat,
@@ -372,6 +388,8 @@ def sharp_consensus_matrices(h2h_by_book, total_by_book, line):
         'wdl_probabilities': c1_picks['wdl_probabilities'],
         'total': {
             'line': line,
+            'selected_direction': legacy_net_dir,
+            'direction_objective': DEFAULT_TOTAL_OBJECTIVE,
             'strict_full_win_direction': strict_fw_dir,
             'legacy_net_direction': legacy_net_dir,
             'quarter_line_asymmetry_flip': strict_fw_dir != legacy_net_dir,

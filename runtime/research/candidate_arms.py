@@ -24,10 +24,16 @@ import numpy as np
 
 try:
     from runtime.quote_contract import aware, digest
-    from runtime.sharp_consensus_kernel import SHAPE, VERSION as SHARP_VERSION, score_picks, top_three_scores
+    from runtime.sharp_consensus_kernel import (
+        DEFAULT_TOTAL_OBJECTIVE, SHAPE, TOTAL_DIRECTION_OBJECTIVES, VERSION as SHARP_VERSION,
+        resolve_total_direction, score_picks, top_three_scores,
+    )
 except ModuleNotFoundError:
     from quote_contract import aware, digest
-    from sharp_consensus_kernel import SHAPE, VERSION as SHARP_VERSION, score_picks, top_three_scores
+    from sharp_consensus_kernel import (
+        DEFAULT_TOTAL_OBJECTIVE, SHAPE, TOTAL_DIRECTION_OBJECTIVES, VERSION as SHARP_VERSION,
+        resolve_total_direction, score_picks, top_three_scores,
+    )
 
 from .alert_aware_top3 import valid_top3, validate_score_matrix
 from .candidate_context import core_fixture
@@ -113,6 +119,16 @@ def _directions_match(arm, picks):
     )
 
 
+def frozen_total_objective(total):
+    """Return the recorded total objective for a freeze, falling back to legacy strict_full_win."""
+    if isinstance(total, dict) and 'direction_objective' in total:
+        objective = total.get('direction_objective')
+        if isinstance(objective, str) and objective in TOTAL_DIRECTION_OBJECTIVES:
+            return objective
+        raise ValueError('INVALID_TOTAL_DIRECTION_OBJECTIVE')
+    return 'strict_full_win'
+
+
 def _verified_baseline(output, fixture, model, envelope, audit):
     if model.get('status') == 'ABSTAIN':
         raise ValueError('MODEL_ABSTAIN')
@@ -161,8 +177,9 @@ def _verified_baseline(output, fixture, model, envelope, audit):
             or not isinstance(total, dict) or not _quarter_line(total.get('line'))
             or not line == quote['line'] == total['line']):
         raise ValueError('ACTUAL_TOTAL_LINE_MISMATCH')
+    total_objective = frozen_total_objective(total)
     try:
-        picks = score_picks(matrix, line=float(line))
+        picks = score_picks(matrix, line=float(line), total_objective=total_objective)
     except (ValueError, TypeError, OverflowError):
         raise ValueError('INVALID_C1_MATRIX') from None
     for key in ('primary', 'primary_probability'):
@@ -179,7 +196,7 @@ def _verified_baseline(output, fixture, model, envelope, audit):
         raise ValueError('INVALID_D1_TOP3')
     arm = _matrix_arm(picks, d1, line, checksum, 'C1')
     arm.update(wdl=model.get('wdl'), wdl_probabilities=deepcopy(model.get('wdl_probabilities')),
-               total_direction=total.get('strict_full_win_direction'), total_settlements=deepcopy(total.get('settlements')))
+               total_direction=resolve_total_direction(total), total_settlements=deepcopy(total.get('settlements')))
     if not _directions_match(arm, picks):
         raise ValueError('C1_DIRECTION_MATRIX_MISMATCH')
     return matrix, arm
@@ -203,7 +220,7 @@ def validate_candidate_baseline(output, fixture, envelope):
     return _verified_baseline(output, fixture, model, envelope, audit)
 
 
-def validate_candidate_feature_matrix(arm):
+def validate_candidate_feature_matrix(arm, *, total_objective=DEFAULT_TOTAL_OBJECTIVE):
     """Check a frozen feature arm against its own normalized score matrix."""
     if not isinstance(arm, dict) or not _quarter_line(arm.get('line')):
         raise ValueError('INVALID_CANDIDATE_FEATURE_MATRIX')
@@ -214,7 +231,7 @@ def validate_candidate_feature_matrix(arm):
     checksum = _hash(raw_matrix)
     if not checksum or checksum != arm.get('matrix_sha256') or checksum != arm.get('direction_matrix_sha256'):
         raise ValueError('CANDIDATE_FEATURE_MATRIX_HASH_MISMATCH')
-    picks = score_picks(matrix, line=float(arm['line']))
+    picks = score_picks(matrix, line=float(arm['line']), total_objective=total_objective)
     if (arm.get('primary') != picks['primary'] or arm.get('top3') != top_three_scores(matrix)
             or not _directions_match(arm, picks)):
         raise ValueError('CANDIDATE_FEATURE_PICKS_MISMATCH')
@@ -315,7 +332,8 @@ def _elo_log_weights(coordinates, elo, cutoff_at):
     return ELO_LOG_WEIGHT_CAP * math.tanh(gap / ELO_SCALE) * np.sign(home - away)
 
 
-def _feature_arm(arm_id, baseline, matrix, coordinates, feature, cutoff_at):
+def _feature_arm(arm_id, baseline, matrix, coordinates, feature, cutoff_at, *,
+                 total_objective=DEFAULT_TOTAL_OBJECTIVE):
     if not isinstance(feature, dict):
         return _fallback(baseline, 'FEATURE_UNAVAILABLE', None)
     keys = ('home_rating', 'away_rating', 'as_of') if arm_id == 'C_Elo' else ('quotes',)
@@ -340,7 +358,7 @@ def _feature_arm(arm_id, baseline, matrix, coordinates, feature, cutoff_at):
             adjusted /= adjusted.sum()
         raw_matrix = adjusted.tolist()
         matrix_sha256 = digest(raw_matrix)
-        picks = score_picks(adjusted, line=baseline['line'])
+        picks = score_picks(adjusted, line=baseline['line'], total_objective=total_objective)
         arm = _matrix_arm(picks, top_three_scores(adjusted), baseline['line'], matrix_sha256, arm_id)
     except (KeyError, TypeError, ValueError, OverflowError):
         return _fallback(baseline, 'INVALID_OR_UNSUPPORTED_FEATURE', evidence)
@@ -414,15 +432,19 @@ def build_candidate_arms(output, fixture):
     except (TypeError, ValueError, KeyError, AttributeError, OSError, OverflowError, RuntimeError):
         elo = {'reason': 'ELO_FEATURE_READ_FAILED'}
 
+    total_objective = frozen_total_objective(total)
     coordinates = np.indices(matrix.shape)
     concentrated = deepcopy(baseline)
     concentrated['top3'] = top_three_scores(matrix)
     arms = {
         BASELINE_ARM: baseline,
         'B_c2b_primary': _kernel_arm(output, model, baseline),
-        'C_TT': _feature_arm('C_TT', baseline, matrix, coordinates, market.get('team_totals'), envelope['cutoff_at']),
-        'C_AH': _feature_arm('C_AH', baseline, matrix, coordinates, market.get('spreads'), envelope['cutoff_at']),
-        'C_Elo': _feature_arm('C_Elo', baseline, matrix, coordinates, elo, envelope['cutoff_at']),
+        'C_TT': _feature_arm('C_TT', baseline, matrix, coordinates, market.get('team_totals'),
+                             envelope['cutoff_at'], total_objective=total_objective),
+        'C_AH': _feature_arm('C_AH', baseline, matrix, coordinates, market.get('spreads'),
+                             envelope['cutoff_at'], total_objective=total_objective),
+        'C_Elo': _feature_arm('C_Elo', baseline, matrix, coordinates, elo,
+                              envelope['cutoff_at'], total_objective=total_objective),
         'D_top3_concentrated': concentrated,
         DRAW_AWARE_ARM: _draw_aware_arm(baseline),
     }

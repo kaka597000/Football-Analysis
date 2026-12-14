@@ -1695,7 +1695,7 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
     fwt = picks.get('full_win_total') or {}
     raw_line = fwt.get('line')
     total_line = None if _is_abstain_value(raw_line) else raw_line
-    raw_total_dir = fwt.get('strict_full_win_direction')
+    raw_total_dir = fwt['selected_direction'] if 'selected_direction' in fwt else fwt.get('strict_full_win_direction')
     total_dir = (
         None if _is_abstain_value(raw_total_dir)
         else _TOTAL_DIR_MAP.get(str(raw_total_dir).strip().casefold(), _TOTAL_DIR_MAP.get(str(raw_total_dir).strip()))
@@ -1726,7 +1726,18 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         ),
         'primary_probability': original.get('primary_probability') if primary and primary == original.get('primary') else None,
         'model_total_quote': _model_quote_reference(raw_quote),
-        'model_full_win_total': {k: original_total[k] for k in ('line', 'strict_full_win_direction', 'legacy_net_direction', 'quarter_line_asymmetry_flip') if k in original_total},
+        'model_full_win_total': {
+            k: original_total[k]
+            for k in (
+                'line',
+                'selected_direction',
+                'direction_objective',
+                'strict_full_win_direction',
+                'legacy_net_direction',
+                'quarter_line_asymmetry_flip',
+            )
+            if k in original_total
+        },
         'kickoff_at': fixture.get('kickoff_at'),
         'competition': comp,
         'home': fixture.get('home'),
@@ -1833,7 +1844,11 @@ def _published_picks(receipt):
     picks = (receipt.get('picks') or {}) if receipt and receipt['dimension']['status'] == 'PASS' else {}
     return {
         'primary': picks.get('primary'), 'top3': picks.get('top3') or [], 'wdl': picks.get('wdl'),
-        'full_win_total': {'line': picks.get('total_line'), 'strict_full_win_direction': picks.get('total_direction')},
+        'full_win_total': {
+            'line': picks.get('total_line'),
+            'selected_direction': picks.get('total_direction'),
+            'strict_full_win_direction': picks.get('total_direction'),
+        },
     }
 
 

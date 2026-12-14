@@ -232,13 +232,20 @@ def _build_top3_eval_record(pick, model_rec, *, selection_rec, comp_rec=None):
             if _is_non_recommendation(raw_line):
                 fwt['line'] = None
                 fwt['strict_full_win_direction'] = None
+                if 'selected_direction' in fwt:
+                    fwt['selected_direction'] = None
             else:
                 fwt['line'] = raw_line
         if dir_present:
             if _is_non_recommendation(raw_dir):
                 fwt['strict_full_win_direction'] = None
+                if 'selected_direction' in fwt:
+                    fwt['selected_direction'] = None
             else:
-                fwt['strict_full_win_direction'] = _normalize_total_dir(raw_dir)
+                norm_dir = _normalize_total_dir(raw_dir)
+                fwt['strict_full_win_direction'] = norm_dir
+                if 'selected_direction' in fwt:
+                    fwt['selected_direction'] = norm_dir
         payload['full_win_total'] = fwt
 
     # 4. Cascade batch/selection-level formal_kpi_eligible veto down to every child item

@@ -14,7 +14,7 @@ import numpy as np
 from runtime import prediction_service
 from runtime.sharp_consensus_kernel import SHAPE, score_picks, top_three_scores
 from runtime.research import analysis_freeze, freeze_archive_review
-from runtime.research.candidate_arms import BASELINE_ARM, DRAW_AWARE_ARM, VERSION
+from runtime.research.candidate_arms import BASELINE_ARM, DRAW_AWARE_ARM, VERSION, build_candidate_arms
 from runtime.research.test_candidate_elo import event, scoreboard
 from runtime.research.test_candidate_market_features import _book, _capture, _market, _team_outcomes
 from runtime.research.test_first_display_evidence import make_display_receipts
@@ -406,6 +406,77 @@ class CandidateArmReviewTests(unittest.TestCase):
         markdown = freeze_archive_review.render_markdown(report)
         self.assertIn(f'| 全批 | `{DRAW_AWARE_ARM}` | 胜平负 | 4/5（80.0%） / 4/5（80.0%） |', markdown)
         self.assertIn('| 2 / 1 / +1 |', markdown)
+
+    def test_quarter_line_flip_legacy_and_new_freezes_review_without_mismatch(self):
+        # Quarter line 2.75 with over 1.83 / under 1.95 triggers quarter_line_asymmetry_flip=True
+        # (strict_full_win_direction='under' vs legacy_net_direction='over').
+        def flip_fixture(match_id):
+            fx = _fixture(match_id, line=2.75, native=True, h2h={'home': 1.60, 'draw': 4.00, 'away': 5.00})
+            for row in fx['market_snapshots']:
+                if row['market'] == 'totals':
+                    row['decimal_odds'] = {'over': 1.83, 'under': 1.95}
+            fx['quote_source_evidence'] = {}
+            _retain_drift_capture(fx, *fx['market_snapshots'])
+            fx['total_quote'] = dict(
+                fx['market_snapshots'][1], market='asian_total', verified=True, over_odds=1.83, under_odds=1.95,
+            )
+            return fx
+
+        # 1. Legacy freeze (pre-rollback: no selected_direction, no direction_objective).
+        legacy_fx = flip_fixture('espn:7101')
+        legacy_payload = _prediction(legacy_fx)
+        self.assertTrue(legacy_payload['full_win_total']['quarter_line_asymmetry_flip'])
+        self.assertEqual(legacy_payload['full_win_total']['strict_full_win_direction'], 'under')
+        self.assertEqual(legacy_payload['full_win_total']['legacy_net_direction'], 'over')
+        for holder in (legacy_payload, legacy_payload['model']):
+            holder['full_win_total'].pop('selected_direction', None)
+            holder['full_win_total'].pop('direction_objective', None)
+        legacy_payload['candidate_arms'] = build_candidate_arms(legacy_payload, legacy_fx)
+        self.assertEqual(legacy_payload['candidate_arms']['arms'][BASELINE_ARM]['total_direction'], 'under')
+        self.assertEqual(legacy_payload['candidate_arms']['arms']['C_TT']['status'], 'AVAILABLE')
+        self.freeze(legacy_fx, legacy_payload)
+
+        # 2. New freeze (post-rollback: selected_direction='over', direction_objective='legacy_net_balance').
+        new_fx = flip_fixture('espn:7102')
+        new_payload = _prediction(new_fx)
+        self.assertEqual(new_payload['full_win_total']['selected_direction'], 'over')
+        self.assertEqual(new_payload['full_win_total']['direction_objective'], 'legacy_net_balance')
+        self.assertEqual(new_payload['candidate_arms']['arms'][BASELINE_ARM]['total_direction'], 'over')
+        self.assertEqual(new_payload['candidate_arms']['arms']['C_TT']['status'], 'AVAILABLE')
+        self.freeze(new_fx, new_payload)
+
+        # Legacy wins Under on 1-0; new wins Over on 3-1.
+        results = {'espn:7101': _ft('espn:7101', 1, 0), 'espn:7102': _ft('espn:7102', 3, 1)}
+        report = freeze_archive_review.evaluate_freezes(self.root, results)
+        self.assertEqual(report['formal_kpis']['model']['overall']['eligible_settled_count'], 2)
+        self.assertEqual(report['formal_kpis']['model']['overall']['asian_total']['win'], 2)
+
+        section = report['market_diagnostics']['candidate_arms']
+        by_id = {row['match_id']: row for row in section['matches']}
+        self.assertEqual(by_id['espn:7101']['status'], 'AVAILABLE')
+        self.assertIsNone(by_id['espn:7101']['reason'])
+        self.assertEqual(by_id['espn:7101']['arms'][BASELINE_ARM]['status'], 'AVAILABLE')
+        self.assertEqual(by_id['espn:7101']['arms'][BASELINE_ARM]['picks']['total_direction'], 'under')
+        self.assertEqual(by_id['espn:7101']['arms']['C_TT']['status'], 'AVAILABLE')
+
+        self.assertEqual(by_id['espn:7102']['status'], 'AVAILABLE')
+        self.assertIsNone(by_id['espn:7102']['reason'])
+        self.assertEqual(by_id['espn:7102']['arms'][BASELINE_ARM]['status'], 'AVAILABLE')
+        self.assertEqual(by_id['espn:7102']['arms'][BASELINE_ARM]['picks']['total_direction'], 'over')
+        self.assertEqual(by_id['espn:7102']['arms']['C_TT']['status'], 'AVAILABLE')
+
+        ct_total = section['cohorts']['full_batch']['arms']['C_TT']['metrics']['asian_total']
+        self.assertEqual(ct_total['paired_count'], 2)
+        self.assertEqual(ct_total['baseline_hits'], 2)
+
+        # Tampering a legacy freeze's A_baseline total_direction from 'under' to 'over' must fail closed.
+        forged = copy.deepcopy(legacy_payload)
+        forged['candidate_arms']['arms'][BASELINE_ARM]['total_direction'] = 'over'
+        forged_root = self.root / 'forged-legacy-flip'
+        self.freeze(legacy_fx, forged, root=forged_root)
+        forged_report = freeze_archive_review.evaluate_freezes(forged_root, {'espn:7101': _ft('espn:7101', 1, 0)})
+        forged_arm = forged_report['market_diagnostics']['candidate_arms']['matches'][0]['arms'][BASELINE_ARM]
+        self.assertEqual(forged_arm['status'], 'INVALID')
 
 
 if __name__ == '__main__':

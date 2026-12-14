@@ -231,16 +231,24 @@ def sharp_forecasts(sharp, market):
         return dict.fromkeys(ARMS[1:], unavailable('MARKET_CONSTRAINTS_UNREPRESENTABLE', str(error)))
     consensus, kernel = engine['consensus_matrix'], engine['kernel_matrix']
     d1_fields = {key: engine[key] for key in ('primary', 'primary_probability', 'wdl', 'wdl_probabilities')}
-    d1_fields['total'] = {**engine['total'], 'direction': engine['total']['strict_full_win_direction']}
+    d1_dir = engine['total'].get('selected_direction') or engine['total']['strict_full_win_direction']
+    d1_fields['total'] = {**engine['total'], 'direction': d1_dir}
     c1_fields = sharp.score_picks(consensus, line=line)
-    c1_fields['total'].pop('objective')
+    c1_fields['total'].pop('objective', None)
     settlements = c1_fields['total']['settlements']
     balance = {side: p['win'] + .5 * p['half_win'] - .5 * p['half_loss'] - p['loss']
                for side, p in settlements.items()}
-    legacy_direction = max(TOTAL_SIDES, key=balance.get)
-    strict_direction = c1_fields['total']['direction']
+    legacy_direction = engine['total'].get('legacy_net_direction') or max(TOTAL_SIDES, key=balance.get)
+    try:
+        strict_direction = sharp.score_picks(consensus, line=line, total_objective='strict_full_win')['total']['direction']
+    except TypeError:
+        strict_direction = c1_fields['total']['direction']
     c1_fields['total'].update(strict_full_win_direction=strict_direction, legacy_net_direction=legacy_direction,
                               quarter_line_asymmetry_flip=strict_direction != legacy_direction)
+    if 'selected_direction' in engine['total']:
+        c1_fields['total']['selected_direction'] = c1_fields['total']['direction']
+    if 'direction_objective' in engine['total']:
+        c1_fields['total']['direction_objective'] = getattr(sharp, 'DEFAULT_TOTAL_OBJECTIVE', 'legacy_net_balance')
     return {
         'C1': forecast(c1_fields, engine['consensus_top3'], consensus),
         'C2b': forecast(sharp.score_picks(kernel, line=line), engine['kernel_top3'], kernel),

@@ -644,8 +644,9 @@ def validate_top3_recommendation_reference(item, resolved, *, require_comprehens
     payload = record['payload']
     if resolved['mode'] == 'single_model':
         fwt = payload.get('full_win_total') or {}
+        total_dir = fwt['selected_direction'] if 'selected_direction' in fwt else fwt.get('strict_full_win_direction')
         fields = {'wdl': payload.get('wdl'), 'total_line': fwt.get('line'),
-                  'total_direction': fwt.get('strict_full_win_direction')}
+                  'total_direction': total_dir}
         label = 'single-model'
     else:
         fields = {key: payload.get(key) for key in ('wdl', 'total_line', 'total_direction')}
