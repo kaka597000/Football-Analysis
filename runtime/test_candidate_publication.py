@@ -1,5 +1,5 @@
 """Exercise PR-C through the same prediction, publication and review paths as the daily job."""
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 import hashlib
@@ -15,7 +15,7 @@ from unittest.mock import patch
 from runtime import predict_active, prediction_engine, prediction_service, publication, test_single_model_review
 from runtime.research import analysis_freeze, freeze_archive_review
 from runtime.research.candidate_archive_inputs import LEAGUE_RUNS, TEAM_RUNS, prepare_candidate_fixture
-from runtime.research.candidate_arms import ARM_IDS
+from runtime.research.candidate_arms import ARM_IDS, RETIRED_SHADOW_ARMS
 from runtime.research.candidate_context import core_fixture
 from runtime.research.candidate_market_features import market_features
 from runtime.research.test_candidate_feature_coverage import schedule_board
@@ -161,6 +161,39 @@ def file_checksums(root):
 
 
 class CandidatePublicationTests(unittest.TestCase):
+    def test_summary_reports_signals_and_change_flags_without_editing_prediction(self):
+        output = {
+            'match_id': 'espn:900001', 'market_quality_tier': 'tier1_sharp_consensus',
+            'candidate_arms': {'arms': {
+                'F_top1_rerank': {'status': 'AVAILABLE', 'signals_used': ['correct_score'],
+                                  'changed_primary': True},
+                'G_top3_matrix_expansion': {'status': 'AVAILABLE', 'signals_used': ['alternate_totals', 'btts'],
+                                            'changed_alternates': False},
+                'E_draw_aware_wdl': {'status': 'AVAILABLE', 'draw_override_applied': True},
+                'C_TT': {'status': 'UNAVAILABLE', 'reason': 'BASELINE_UNAVAILABLE'},
+                'C_Elo': {'status': 'FALLBACK', 'reason': 'MISSING_ELO_HISTORY'},
+            }},
+        }
+        before = deepcopy(output)
+        with tempfile.TemporaryDirectory() as directory:
+            source, out = Path(directory) / 'fixture.json', Path(directory) / 'out.json'
+            source.write_text('{}', encoding='utf-8')
+            argv = ['predict_active.py', str(source), '--out', str(out)]
+            with (patch.object(sys, 'argv', argv), patch.object(predict_active, 'run', return_value=output),
+                  patch.object(predict_active, 'publish'), redirect_stdout(io.StringIO()) as stdout,
+                  redirect_stderr(io.StringIO()) as stderr):
+                predict_active.main()
+        self.assertEqual(output, before)
+        self.assertEqual(stdout.getvalue(), f'{out}\n')
+        text = stderr.getvalue()
+        self.assertIn('match_id=espn:900001 market_quality_tier=tier1_sharp_consensus', text)
+        self.assertIn('F_top1_rerank status=AVAILABLE signals_used=correct_score changed_primary=True', text)
+        self.assertIn('G_top3_matrix_expansion status=AVAILABLE signals_used=alternate_totals,btts changed_alternates=False', text)
+        self.assertIn('E_draw_aware_wdl status=AVAILABLE draw_override_applied=True', text)
+        self.assertIn('C_TT status=UNAVAILABLE reason=BASELINE_UNAVAILABLE', text)
+        self.assertIn('C_Elo status=FALLBACK reason=MISSING_ELO_HISTORY', text)
+        self.assertIn('D_top3_concentrated status=UNAVAILABLE reason=MISSING_ARM_RESULT', text)
+
     def test_prediction_cli_checks_archive_and_direct_capture_clocks_before_first_freeze(self):
         fixture, capture = fixture_with_capture()
         with tempfile.TemporaryDirectory() as directory:
@@ -211,7 +244,7 @@ class CandidatePublicationTests(unittest.TestCase):
                                 '--freeze-root', str(freeze_root)]
                         with (patch.object(sys, 'argv', argv), patch.object(analysis_freeze, 'datetime', Yesterday),
                               patch.object(prediction_service, 'source_identity', return_value=source),
-                              redirect_stdout(io.StringIO())):
+                              redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO())):
                             predict_active.main()
                         record, = analysis_freeze.load_verified(freeze_root)
                         self.assertEqual(record['evaluation_slot'], 'FIRST_PREMATCH')
@@ -243,6 +276,14 @@ class CandidatePublicationTests(unittest.TestCase):
                         cwd=entry.parent.parent, capture_output=True, text=True, timeout=60,
                     )
                     self.assertEqual(completed.returncode, 0, completed.stderr)
+                    self.assertEqual(completed.stdout, f'{out}\n')
+                    diagnostics = completed.stderr
+                    self.assertIn(f"candidate_data_root_provided={route != 'direct'}", diagnostics)
+                    if route == 'direct':
+                        self.assertIn('[WARN] --candidate-data-root not provided; archived score_market_captures '
+                                      'and C_Elo history were not attached', diagnostics)
+                    else:
+                        self.assertNotIn('[WARN]', diagnostics)
                     self.assertEqual(file_checksums(inputs), checksums)
                     issued = json.loads(out.read_bytes())
                     receipt = issued.pop('freeze_receipt')
@@ -267,6 +308,15 @@ class CandidatePublicationTests(unittest.TestCase):
                         self.assertEqual(issued[field], baseline[field], field)
 
                     arms = envelope['arms']
+                    self.assertIn(f"market_quality_tier={issued['market_quality_tier']}", diagnostics)
+                    active = [name for name in ARM_IDS if name not in RETIRED_SHADOW_ARMS]
+                    self.assertEqual([line.split()[0] for line in diagnostics.splitlines() if ' status=' in line], active)
+                    for name in active:
+                        self.assertIn(f"{name} status={arms[name]['status']}", diagnostics)
+                    self.assertIn(f"C_Elo status=FALLBACK reason={arms['C_Elo']['reason']}", diagnostics)
+                    self.assertIn('reason=NO_ELIGIBLE_SCORE_MARKET_SIGNALS', diagnostics)
+                    self.assertIn('btts:NOT_REQUESTED', diagnostics)
+                    self.assertIn('draw_override_applied=', diagnostics)
                     for name in arms.keys() - market_arms:
                         self.assertEqual(arms[name], baseline['candidate_arms']['arms'][name], name)
                     self.assertEqual({name: arms[name]['status'] for name in market_arms},
@@ -330,7 +380,7 @@ class CandidatePublicationTests(unittest.TestCase):
             (work / 'requests.jsonl').touch()
             argv = ['predict_active.py', str(source), '--out', str(out), '--freeze-root', str(freezes),
                     '--candidate-data-root', str(work)]
-            with patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO()):
+            with patch.object(sys, 'argv', argv), redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()) as first:
                 predict_active.main()
             issued = json.loads(out.read_bytes())
             record, = analysis_freeze.load_verified(freezes)
@@ -342,8 +392,19 @@ class CandidatePublicationTests(unittest.TestCase):
             self.assertEqual(record['fixture']['candidate_market_captures'], [capture])
             self.assertEqual(frozen['arms']['A_baseline']['top3'], issued['decoupled_top3'])
             self.assertEqual(frozen['arms']['C_TT']['status'], 'AVAILABLE')
-            with patch.object(sys, 'argv', ['predict_active.py', '--out', str(out), '--resume-publication']), redirect_stdout(io.StringIO()):
+            checksums = file_checksums(freezes)
+            original = out.read_bytes()
+            resume = ['predict_active.py', '--out', str(out), '--resume-publication']
+            with (patch.object(sys, 'argv', resume), patch.object(predict_active, 'run') as inference,
+                  redirect_stdout(io.StringIO()) as stdout, redirect_stderr(io.StringIO()) as stderr):
                 predict_active.main()
+            inference.assert_not_called()
+            self.assertEqual(stdout.getvalue(), f'{out}\n')
+            self.assertEqual(stderr.getvalue(), first.getvalue().replace(
+                'candidate_data_root_provided=True', 'candidate_data_root_provided=unknown'))
+            self.assertEqual(file_checksums(freezes), checksums)
+            self.assertEqual(out.read_bytes(), original)
+            self.assertEqual(issued['freeze_receipt']['sha256'], record['record_sha256'])
             self.assertEqual(analysis_freeze.load_verified(freezes), [record])
 
     def test_both_public_reviews_pair_native_forecasts_and_exclude_the_missing_feature(self):
