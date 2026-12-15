@@ -370,7 +370,7 @@ class MarketSnapshotTests(unittest.TestCase):
                 continue
             rule = review['teams'][0]
             at = datetime.fromisoformat(review['reviewed_at'])
-            if review['cohort'] in {'aus.1', 'usa.1', 'ger.dfb_pokal', 'ita.coppa_italia'}:
+            if review['cohort'] in {'usa.1', 'ger.dfb_pokal', 'ita.coppa_italia'}:
                 # A quote-contract alias does not enable a new scheduled-collector route.
                 self.assertNotIn(review['cohort'], SCOPES)
                 with self.assertRaises(KeyError):
@@ -826,6 +826,85 @@ class MarketSnapshotTests(unittest.TestCase):
                     b['events'][0]['season'] = dict(_es)
                     o[0]['sport_key'] = _sk
                 res_bad = self.run_case(setup_bad, competition=comp)
+                self.assertFalse(res_bad['market_model_ready'])
+                self.assertEqual(res_bad['eligible_fixture_count'], 0)
+
+    def test_aus1_regular_season_validated_and_finals_or_cup_rejected(self):
+        if __package__:
+            from .market_snapshot import SCOPES
+        else:
+            from market_snapshot import SCOPES
+        self.assertEqual(SCOPES['aus.1'], ('soccer_australia_aleague', 'regular-season', 'regular'))
+
+        # Real ESPN 2026-27 A-League Men regular-season shape with reviewed aus.1 aliases
+        now = datetime(2026, 12, 15, 7, 10, 0, tzinfo=timezone.utc)
+        kickoff = (now + timedelta(hours=1, minutes=20)).isoformat()
+        quote_time = (now - timedelta(seconds=20)).isoformat()
+        captured = (now - timedelta(seconds=5)).isoformat()
+
+        def setup_aus1_ok(o, b):
+            b['leagues'] = [{
+                'slug': 'aus.1',
+                'season': {
+                    'year': 2026,
+                    'displayName': '2026-27 Australian A-League Men',
+                    'type': {
+                        'id': '1',
+                        'type': 14401,
+                        'name': 'Regular Season',
+                        'abbreviation': '2026-27 A-League',
+                    },
+                },
+            }]
+            ev = b['events'][0]
+            ev['date'] = kickoff
+            ev['season'] = {'year': 2026, 'type': 14401, 'slug': 'regular-season'}
+            ev['competitions'][0]['competitors'][0]['team'].update(id='5321', displayName='Adelaide United FC')
+            ev['competitions'][0]['competitors'][1]['team'].update(id='5326', displayName='Brisbane Roar FC')
+            o[0].update(
+                sport_key='soccer_australia_aleague',
+                home_team='Adelaide United',
+                away_team='Brisbane Roar',
+                commence_time=kickoff,
+            )
+            o[0]['bookmakers'][0]['markets'][0]['last_update'] = quote_time
+
+        res_ok = self.run_case(setup_aus1_ok, now=now, captured_at=captured, competition='aus.1')
+        self.assertTrue(res_ok['market_model_ready'])
+        self.assertEqual(res_ok['covered_fixture_count'], 1)
+        self.assertEqual(res_ok['snapshots'][0]['target']['cohort'], 'aus.1')
+        self.assertEqual(res_ok['snapshots'][0]['target']['stage'], 'regular')
+
+        # Regular-season slugs without league.season mapping also validate via REGULAR_SEASON_SLUG_PATTERNS
+        for slug in ('regular-season', '2026-27-australian-a-league-men', '2026-27-a-league'):
+            with self.subTest(regular_slug=slug):
+                def setup_pattern(o, b, _slug=slug):
+                    b['leagues'] = [{'slug': 'aus.1'}]
+                    b['events'][0]['season'] = {'year': 2026, 'type': {'id': '1'}, 'slug': _slug}
+                    o[0]['sport_key'] = 'soccer_australia_aleague'
+                res_pat = self.run_case(setup_pattern, competition='aus.1')
+                self.assertTrue(res_pat['market_model_ready'])
+                self.assertEqual(res_pat['snapshots'][0]['target']['stage'], 'regular')
+
+        # Finals, playoffs, cup, postseason phase codes, and mismatched league/event phase codes stay fail-closed
+        rejected = [
+            ('finals_series_slug', {'id': '1', 'type': 14401, 'name': 'Regular Season'}, {'year': 2026, 'type': 14401, 'slug': 'finals-series'}),
+            ('a_league_finals_slug', {'id': '1', 'type': 14401, 'name': 'Regular Season'}, {'year': 2026, 'type': 14401, 'slug': '2026-27-a-league-finals'}),
+            ('grand_final_slug', {'id': '1', 'type': 14401, 'name': 'Regular Season'}, {'year': 2026, 'type': 14401, 'slug': 'grand-final'}),
+            ('playoffs_slug', {'id': '1', 'type': 14401, 'name': 'Regular Season'}, {'year': 2026, 'type': 14401, 'slug': 'playoffs'}),
+            ('australia_cup_slug', {'id': '1', 'type': 14401, 'name': 'Regular Season'}, {'year': 2026, 'type': 14401, 'slug': 'australia-cup'}),
+            ('league_finals_name', {'id': '1', 'type': 14401, 'name': 'Finals Series'}, {'year': 2026, 'type': 14401, 'slug': 'regular-season'}),
+            ('phase_code_mismatch', {'id': '1', 'type': 14401, 'name': 'Regular Season'}, {'year': 2026, 'type': 99999, 'slug': 'regular-season'}),
+            ('postseason_type_id_2', {'id': '2', 'type': 14402, 'name': 'Finals'}, {'year': 2026, 'type': 14402, 'slug': 'regular-season'}),
+            ('postseason_code_3', {'id': '1', 'type': 3, 'name': 'Regular Season'}, {'year': 2026, 'type': 3, 'slug': 'regular-season'}),
+        ]
+        for label, lg_type, ev_season in rejected:
+            with self.subTest(rejected=label):
+                def setup_bad(o, b, _lt=lg_type, _es=ev_season):
+                    b['leagues'] = [{'slug': 'aus.1', 'season': {'year': 2026, 'type': dict(_lt)}}]
+                    b['events'][0]['season'] = dict(_es)
+                    o[0]['sport_key'] = 'soccer_australia_aleague'
+                res_bad = self.run_case(setup_bad, competition='aus.1')
                 self.assertFalse(res_bad['market_model_ready'])
                 self.assertEqual(res_bad['eligible_fixture_count'], 0)
 
