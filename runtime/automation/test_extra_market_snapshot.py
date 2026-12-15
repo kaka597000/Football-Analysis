@@ -519,6 +519,178 @@ class ExtraMarketSnapshotTests(unittest.TestCase):
         self.assertTrue(detail_sm['alternate_totals']['requested'])
         self.assertEqual(detail_sm['alternate_totals']['reason'], 'MISSING_RECEIPT')
 
+    def test_aus1_optin_extra_markets_auto_indexed_and_mounted(self):
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        kickoff = (now + timedelta(hours=3)).isoformat().replace('+00:00', 'Z')
+        quote_time = (now - timedelta(minutes=2)).isoformat().replace('+00:00', 'Z')
+        day = now.strftime('%Y%m%d')
+        secret = 'AUS1_SECRET_KEY_20261215'
+
+        board = {
+            'leagues': [{
+                'slug': 'aus.1',
+                'season': {
+                    'year': 2026,
+                    'displayName': '2026-27 Australian A-League Men',
+                    'type': {
+                        'id': '1',
+                        'type': 14401,
+                        'name': 'Regular Season',
+                        'abbreviation': '2026-27 A-League',
+                    },
+                },
+            }],
+            'events': [{
+                'id': '910157',
+                'date': kickoff,
+                'season': {'year': 2026, 'type': 14401, 'slug': 'regular-season'},
+                'status': {'type': {'state': 'pre', 'completed': False}},
+                'competitions': [{
+                    'competitors': [
+                        {'homeAway': 'home', 'team': {'id': '5327', 'displayName': 'Sydney FC'}},
+                        {'homeAway': 'away', 'team': {'id': '5324', 'displayName': 'Melbourne Victory'}},
+                    ],
+                }],
+            }],
+        }
+        league_odds = [{
+            'id': 'ev_aus1_910157',
+            'sport_key': 'soccer_australia_aleague',
+            'home_team': 'Sydney FC',
+            'away_team': 'Melbourne Victory',
+            'commence_time': kickoff,
+            'bookmakers': [{
+                'key': 'pinnacle',
+                'markets': [
+                    {
+                        'key': 'h2h',
+                        'last_update': quote_time,
+                        'outcomes': [
+                            {'name': 'Sydney FC', 'price': 2.15},
+                            {'name': 'Draw', 'price': 3.55},
+                            {'name': 'Melbourne Victory', 'price': 3.30},
+                        ],
+                    },
+                    {
+                        'key': 'totals',
+                        'last_update': quote_time,
+                        'outcomes': [
+                            {'name': 'Over', 'price': 1.88, 'point': 2.5},
+                            {'name': 'Under', 'price': 2.02, 'point': 2.5},
+                        ],
+                    },
+                ],
+            }],
+        }]
+        extra_event_payload = {
+            'id': 'ev_aus1_910157',
+            'sport_key': 'soccer_australia_aleague',
+            'home_team': 'Sydney FC',
+            'away_team': 'Melbourne Victory',
+            'commence_time': kickoff,
+            'bookmakers': [
+                {
+                    'key': 'pinnacle',
+                    'markets': [
+                        {
+                            'key': 'btts',
+                            'last_update': quote_time,
+                            'outcomes': [
+                                {'name': 'Yes', 'price': 1.72},
+                                {'name': 'No', 'price': 2.18},
+                            ],
+                        },
+                        {
+                            'key': 'alternate_totals',
+                            'last_update': quote_time,
+                            'outcomes': [
+                                {'name': 'Over', 'price': 1.88, 'point': 2.5},
+                                {'name': 'Under', 'price': 2.02, 'point': 2.5},
+                                {'name': 'Over', 'price': 2.95, 'point': 3.5},
+                                {'name': 'Under', 'price': 1.41, 'point': 3.5},
+                            ],
+                        },
+                    ],
+                },
+                {
+                    'key': 'betfair_ex_uk',
+                    'markets': [
+                        {
+                            'key': 'btts',
+                            'last_update': quote_time,
+                            'outcomes': [
+                                {'name': 'Yes', 'price': 1.74},
+                                {'name': 'No', 'price': 2.20},
+                            ],
+                        },
+                        {
+                            'key': 'alternate_totals',
+                            'last_update': quote_time,
+                            'outcomes': [
+                                {'name': 'Over', 'price': 1.90, 'point': 2.5},
+                                {'name': 'Under', 'price': 2.04, 'point': 2.5},
+                                {'name': 'Over', 'price': 3.00, 'point': 3.5},
+                                {'name': 'Under', 'price': 1.43, 'point': 3.5},
+                            ],
+                        },
+                    ],
+                },
+            ],
+        }
+
+        opener = MagicMock()
+
+        def _open(req, timeout=15):
+            url = req.full_url
+            if 'site.api.espn.com' in url:
+                return _FakeHTTPResponse(board)
+            if '/events/ev_aus1_910157/odds' in url:
+                return _FakeHTTPResponse(
+                    extra_event_payload,
+                    headers={'x-requests-last': '2', 'x-requests-used': '5', 'x-requests-remaining': '495'},
+                )
+            return _FakeHTTPResponse(league_odds)
+
+        opener.open.side_effect = _open
+
+        data_root = self.root / 'aus1-data-repo'
+        out_dir = data_root / LEAGUE_RUNS / f'{day}-aus.1-live-extra'
+        with patch.dict(os.environ, {'WCPP_ODDS_API_KEY': secret, 'THE_ODDS': ''}, clear=False), \
+             patch('runtime.automation.market_snapshot.build_opener', return_value=opener), \
+             patch('runtime.automation.extra_market_snapshot.build_opener', return_value=opener):
+            result = market_snapshot.collect(
+                out_dir, competition='aus.1', date=day,
+                extra_markets='btts,alternate_totals',
+            )
+
+        self.assertEqual(result['status'], 'VALIDATED')
+        self.assertEqual(result['extra_markets']['status'], 'COLLECTED')
+        self.assertEqual(result['extra_markets']['collected_events'], 1)
+        self.assertNotIn(secret, (out_dir / 'source-metadata.json').read_text(encoding='utf-8'))
+
+        idx = load_native_market_index(data_root)
+        self.assertEqual(idx.problems, [])
+        fixture = {
+            'match_id': 'espn:910157',
+            'home_id': 'espn:5327',
+            'away_id': 'espn:5324',
+            'home': 'Sydney FC',
+            'away': 'Melbourne Victory',
+            'competition': 'aus.1',
+            'cohort': 'aus.1',
+            'stage': 'regular',
+            'score_basis': 'regulation_90',
+            'kickoff_at': kickoff,
+            'cutoff_at': (now + timedelta(minutes=5)).isoformat().replace('+00:00', 'Z'),
+        }
+        mounted = supplement_fixture(fixture, idx)
+        parsed = score_market_features(mounted)
+        self.assertEqual(parsed['btts']['status'], 'AVAILABLE')
+        self.assertTrue(parsed['btts']['has_dual_sharp_books'])
+        self.assertEqual(parsed['alternate_totals']['status'], 'AVAILABLE')
+        self.assertEqual(parsed['alternate_totals']['pinnacle_core_lines'], [2.5, 3.5])
+        self.assertEqual(parsed['alternate_totals']['betfair_half_lines'], [2.5, 3.5])
+
 
 if __name__ == '__main__':
     unittest.main()

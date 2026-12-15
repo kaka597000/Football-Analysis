@@ -62,6 +62,7 @@ DEFAULT_COMPETITIONS = (
     'swe.1',
     'jpn.1',
     'bra.1',
+    'aus.1',
     'uefa.nations',
 )
 

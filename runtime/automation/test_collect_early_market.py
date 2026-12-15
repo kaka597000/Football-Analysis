@@ -620,6 +620,16 @@ class CollectEarlyMarketTests(unittest.TestCase):
                 self.assertEqual(report['skipped_already_validated'], [])
                 self.assertEqual(called_dirs, ['20261212-eng.1-early-0030Z'])
 
+    def test_default_competitions_includes_aus1_and_matches_scopes(self):
+        if __package__:
+            from .collect_early_market import DEFAULT_COMPETITIONS
+            from .market_snapshot import SCOPES
+        else:
+            from collect_early_market import DEFAULT_COMPETITIONS
+            from market_snapshot import SCOPES
+        self.assertIn('aus.1', DEFAULT_COMPETITIONS)
+        self.assertEqual(set(DEFAULT_COMPETITIONS), set(SCOPES))
+
 
 if __name__ == '__main__':
     unittest.main()

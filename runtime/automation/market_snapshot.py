@@ -101,6 +101,7 @@ SCOPES = {
     'swe.1': ('soccer_sweden_allsvenskan', 'regular-season', 'regular'),
     'jpn.1': ('soccer_japan_j_league', 'regular-season', 'regular'),
     'bra.1': ('soccer_brazil_campeonato', 'brasileiro-serie-a', 'regular'),
+    'aus.1': ('soccer_australia_aleague', 'regular-season', 'regular'),
 }
 UEFA_CLUB_COMPETITIONS = frozenset({'uefa.champions', 'uefa.europa', 'uefa.europa.conf'})
 UEFA_CLUB_DISALLOWED_PATTERN = re.compile(
@@ -164,6 +165,7 @@ REGULAR_SEASON_SLUG_PATTERNS = {
     'nor.1': re.compile(r'^(?:regular-season|\d{4}(?:-\d{2})?-(?:norwegian-)?eliteserien)$'),
     'swe.1': re.compile(r'^(?:regular-season|\d{4}(?:-\d{2})?-(?:swedish-)?allsvenskan)$'),
     'jpn.1': re.compile(r'^(?:regular-season|\d{4}(?:-\d{2})?-(?:japanese-)?j1?-?league)$'),
+    'aus.1': re.compile(r'^(?:regular-season|\d{4}(?:-\d{2})?-(?:australian-)?a-?league(?:-men)?)$'),
 }
 
 # Reviewed from retained raw responses, not transliteration/fuzzy matching. IDs
