@@ -1,4 +1,4 @@
-# 当前状态（2026-12-14）
+# 当前状态（2026-12-16）
 
 本页统一维护当前入口；运行说明、阶段目标与执行规范以 [README.md](README.md)、[AGENTS.md](AGENTS.md) 与 [项目目标](docs/project-goals.md) 为准。
 
@@ -13,5 +13,13 @@
 - **九臂多特征旁路实验（PR #152 / #159 / #169 / #174 / #175）**：现役模型在赛前冻结时同步将九个只读对照臂写入 `payload.candidate_arms`，不改动现役签发值，包括：活跃臂 `A_baseline`、`C_TT` 球队进球盘、`C_Elo` 赛前 Elo、`D_top3_concentrated`、`E_draw_aware_wdl`（均势高平局概率 1X2 判平实验，PR #159），以及两项新正交只读影子臂——`F_top1_rerank`（PR-E / #174，仅在现役 D1 `top3` 集合内按独立机构族双机构 `btts` / `alternate_totals` / 可选 `correct_score` 信号重排首选，三选集合逐场不变）与 `G_top3_matrix_expansion`（PR-F / #175，保留现役首选不变，按 `P(总球) × P(主队进球 | 总球)` 在 21×21 矩阵上修正并投影回同场市场约束后重选两格备选），同时保留已在 PR #169 标记为 `RETIRED` 并保持历史回放零回归的 `B_c2b_primary`、`C_AH`。`F_top1_rerank` 与 `G_top3_matrix_expansion` 当前均处于真实前向样本试运行阶段，暂不启动组合臂（PR-G），待各自在真实前向同场配对中独立验证正净增（`gained - lost`）后再评估晋级或组合资格（详见[多臂多特征实验](docs/multi-arm-feature-shadow-20261207.md)）。
 - **双轨正式复盘账本与分桶复盘（PR #150 / #153 / #168）**：`runtime/single_model_review.py` 与 `scripts/archive_and_review.py` 按报价 `Q`、赛前冻结 `F`、首次实际展示 `D` 与 90 分钟赛果 `R` 分别维护模型正式账本（`formal_kpis.model`，`Q&F&R` 结算首次合格冻结）与发布正式账本（`formal_kpis.publication`，`Q&F&R&D` 结算首次实际展示），同步输出四指标（`Top1 / Top3 / WDL / 大小球 win/(total-push)` 含五类明细）、`wdl_confidence_tier` 胜平负置信度×冷门预警分桶（`high_conf_clean` / `high_conf_upset_alert` / `low_conf_tossup` / `unknown`，阈值 `0.55`，PR #168）、精选三场完整批次账本（`selected_three_ledger.py`）、四分之一盘改边对照及全部旁路配对诊断，严禁混算稀释（详见[双轨正式账本](docs/phase1-review-ledgers.md)）。
 - **历史回溯快照**：清理前的所有旧版模型（`v2`–`v7`、`continental`、`aus_expert`、`nations_league`、`jleague_cup`、`emperor_cup`、`upset*`、`optimization*`、旧双模型路由与已关闭研究候选）完整保留在本地回溯标签 `archive/pre-single-model-cleanup`；如需回放历史双模型冻结记录，请检出该归档标签。
+
+## 赛前采集、比分精选与复盘（PR #177–#181）
+
+- **终端摘要（PR #177、#180）**　[`predict_active.py`](runtime/predict_active.py) 在发布或恢复交付后仅向 `stdout` 打印输出路径。`stderr` 逐臂显示状态、采用或跳过的信号、回退原因及改单标记，并显示比分精选层级、熵、三选累计概率、总球标准差及分层原因。
+- **赛前执行（PR #178、#179）**　按[赛前冻结流程](.agents/skills/context-wcpp-prematch-freeze/SKILL.md)采集 `--extra-markets btts,alternate_totals`，预测时传入 `--candidate-data-root <DATA_REPO>`，读回冻结核对 F、G 和 Elo 的实际状态。澳超常规赛 `aus.1` 已加入 [`market_snapshot.py`](runtime/automation/market_snapshot.py) 的 `SCOPES` 和 [`collect_early_market.py`](runtime/automation/collect_early_market.py) 的早盘默认采集清单。
+- **只读比分精选（PR #180）**　[`runtime/research/score_selectivity.py`](runtime/research/score_selectivity.py) 将分层写入 `match_alerts.score_selectivity.selective_score_tier`。Tier 1、非国内杯赛、无高等级大比分预警且熵 ≤ 2.95、三选累计概率 ≥ 30%、总球标准差 ≤ 1.65 时进入 `SELECTIVE_SCORE_POOL`。高等级大比分预警、低流动性杯赛、熵 > 3.25 或总球标准差 > 1.85 触发 `HIGH_ENTROPY_SKIP`。其余可评场次为 `STANDARD`，弃权或矩阵无效为 `UNAVAILABLE`。分层不改签发值，全量冻结照常保留。
+- **赛后审计（PR #180）**　按 `selective_score_tier` 分桶，分别汇总全批和精选池的 `score_error_taxonomy`。七类互斥结果为首选命中、排序错误、总球低估、总球高估、零封与双方进球判断错误、主客进球分配错误和不可评估。极端长尾另作叠加标记。候选臂与 `A_baseline` 同场比较，报告有效覆盖率、改单率、改对、改错和净增，分母见[复盘 Skill](.agents/skills/context-wcpp-review-walk-forward/SKILL.md)。
+- **按需低抽水波胆采集（PR #181）**　[`oddspapi_correct_score_snapshot.py`](runtime/automation/oddspapi_correct_score_snapshot.py) 从本地环境变量 `ODDSPAPI_API_KEY` 读取密钥，按目标比赛采集 OddsPapi v4 Market `10336`（全场精确比分），默认机构为 `betfair-ex` 和 `pinnacle`。已核验 14 项赛事映射，涵盖五大联赛及 `aus.1`、`jpn.1`、`kor.1`、`ned.1`、`por.1`、`eng.2`、`uefa.champions`、`uefa.europa`、`uefa.europa.conf`。[`score_market_features.py`](runtime/research/score_market_features.py) 解析归档报价，合格的 `correct_score` 信号供 `F_top1_rerank` 在原三选内重排首选。
 
 [README 与快速开始](README.md) · [执行规范](AGENTS.md) · [模型与代码用途](models/README.md) · [架构](ARCHITECTURE.md) · [模块与单一模型清单](configs/module-portfolio.json)
