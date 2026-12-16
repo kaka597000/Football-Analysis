@@ -693,6 +693,36 @@ class OddsPapiCorrectScoreCollectorTests(unittest.TestCase):
                 self.assertEqual(u['tournament_id'], 17)
                 self.assertEqual(u['candidate_fixture_ids'], expected_cands)
 
+    def test_upcoming_status_name_accepted_as_pregame(self):
+        self.assertTrue(op._is_oddspapi_pregame({'statusId': 0, 'statusName': 'Upcoming'}))
+        self.assertFalse(op._is_oddspapi_pregame({'statusId': 1, 'statusName': 'Upcoming'}))
+        ko = '2026-12-16T10:00:00.000Z'
+        target = {
+            'match_id': 'espn:401877526',
+            'competition': 'jpn.1',
+            'kickoff_at': '2026-12-16T10:00:00Z',
+        }
+        sides = {
+            'home': {'id': '7102', 'displayName': 'Gamba Osaka'},
+            'away': {'id': '7476', 'displayName': 'Kashiwa Reysol'},
+        }
+        fixtures = [{
+            'fixtureId': 'id1000019672149912',
+            'sportId': 10,
+            'tournamentId': 196,
+            'participant1Name': 'Gamba Osaka',
+            'participant2Name': 'Kashiwa Reysol',
+            'startTime': ko,
+            'statusId': 0,
+            'statusName': 'Upcoming',
+            'hasOdds': True,
+        }]
+        matched = op.match_oddspapi_fixtures(
+            fixtures, target, sides, tournament_id=196, cutoff='2026-12-16T06:00:00Z',
+        )
+        self.assertEqual(len(matched), 1)
+        self.assertEqual(matched[0][0], 'id1000019672149912')
+
 
 if __name__ == '__main__':
     unittest.main()

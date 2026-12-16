@@ -110,7 +110,7 @@ _CREDENTIAL_FIELDS = frozenset({
     'password', 'authorization', 'secret', 'x-auth-token',
     'x-apisports-key', 'x-rapidapi-key', 'x-therundown-key',
 })
-_PREGAME_STATUS_NAMES = frozenset({'pre-game', 'pregame', 'scheduled', 'not started', 'ns'})
+_PREGAME_STATUS_NAMES = frozenset({'pre-game', 'pregame', 'scheduled', 'not started', 'ns', 'upcoming'})
 _EVENT_METADATA_FIELDS = (
     'fixtureId',
     'sportId',

@@ -1210,6 +1210,27 @@ assert 'scipy' not in sys.modules
                 self.assertNotIn('pinnacle', d_res_a['correct_score']['books'])
                 self.assertEqual(d_res_a['correct_score']['books'], ['betfair-ex'])
 
+        # 8) Live OddsPapi v4 pre-game statusName='Upcoming' with statusId=0 MUST be accepted
+        upcoming_payload = copy.deepcopy(payload)
+        upcoming_payload['statusId'] = 0
+        upcoming_payload['statusName'] = 'Upcoming'
+        res_upcoming = score_market_features(dict(
+            _base_fixture(),
+            score_market_captures=[make_oddspapi_capture(upcoming_payload)],
+        ))
+        self.assertEqual(res_upcoming['correct_score']['status'], 'AVAILABLE')
+        self.assertEqual(res_upcoming['correct_score']['source_provider'], 'oddspapi')
+        self.assertEqual(res_upcoming['correct_score']['books'], ['betfair-ex', 'pinnacle'])
+        # statusId=1 even with statusName='Upcoming' still fails closed
+        bad_upcoming = copy.deepcopy(upcoming_payload)
+        bad_upcoming['statusId'] = 1
+        res_bad_upcoming = score_market_features(dict(
+            _base_fixture(),
+            score_market_captures=[make_oddspapi_capture(bad_upcoming)],
+        ))
+        self.assertEqual(res_bad_upcoming['correct_score']['status'], 'UNAVAILABLE')
+        self.assertEqual(res_bad_upcoming['correct_score']['reason'], 'IDENTITY_CONFLICT')
+
     def test_oddspapi_collector_and_parser_require_zero_numpy(self):
         script = """
 import sys
