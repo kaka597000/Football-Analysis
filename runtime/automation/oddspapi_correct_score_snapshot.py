@@ -780,6 +780,37 @@ def _failed_receipt(*, url, requested_at, failure, bookmakers=None, provider_mat
     return receipt
 
 
+def _unmatched_receipt(*, url, requested_at, captured_at, target_info, reason,
+                       bookmakers=None, http_status=200, candidate_fixture_ids=None):
+    receipt = {
+        'status': 'UNMATCHED',
+        'reason': reason,
+        'discovery_stage': 'fixtures_discovery',
+        'url': sanitize_oddspapi_url(url),
+        'provider': 'oddspapi',
+        'market_id': CORRECT_SCORE_MARKET_ID,
+        'markets': ['correct_score'],
+        'requested_at': requested_at,
+        'captured_at': captured_at,
+        'fetched_at': captured_at,
+        'http_status': http_status,
+        'match_id': target_info['match_id'],
+        'competition': target_info.get('competition'),
+        'cohort': target_info.get('cohort'),
+        'stage': target_info.get('stage'),
+        'home_id': target_info.get('home_id'),
+        'away_id': target_info.get('away_id'),
+        'home_name': target_info.get('home_name'),
+        'away_name': target_info.get('away_name'),
+        'kickoff_at': target_info.get('kickoff_at'),
+        'tournament_id': target_info.get('tournament_id'),
+        'candidate_fixture_ids': list(candidate_fixture_ids or ()),
+    }
+    if bookmakers is not None:
+        receipt['bookmakers'] = list(bookmakers)
+    return receipt
+
+
 def collect(
     out,
     *,
@@ -869,11 +900,15 @@ def collect(
         'market_id': CORRECT_SCORE_MARKET_ID,
         'bookmakers': list(resolved_books),
         'odds': [],
+        'unmatched_targets': [],
     }
     requests_made = 0
     stopped_reason = None
     skipped_after_stop = 0
     failures = []
+    selected_targets = []
+    selected_match_ids = []
+    unmatched_targets = []
     odds_targets = []  # list of (match_id_or_None, fixture_id, fixture_meta_or_None)
 
     if explicit_fids:
@@ -952,6 +987,7 @@ def collect(
             return result
 
         # 2. Narrow UTC window around target kickoffs for 1 bounded /v4/fixtures call
+        selected_eligible = eligible[:max_events]
         selected_targets = [
             {
                 'match_id': target['match_id'],
@@ -965,10 +1001,11 @@ def collect(
                 'kickoff_at': target['kickoff_at'],
                 'tournament_id': resolved_tid,
             }
-            for target, sides in eligible[:max_events]
+            for target, sides in selected_eligible
         ]
+        selected_match_ids = [t['match_id'] for t in selected_targets]
         metadata['targets'] = selected_targets
-        kickoffs = [aware(t['kickoff_at']).astimezone(timezone.utc) for t, _ in eligible[:max_events]]
+        kickoffs = [aware(t['kickoff_at']).astimezone(timezone.utc) for t, _ in selected_eligible]
         pad = timedelta(hours=DEFAULT_WINDOW_PADDING_HOURS)
         win_from = from_time if from_time is not None else (min(kickoffs) - pad)
         win_to = to_time if to_time is not None else (max(kickoffs) + pad)
@@ -987,11 +1024,11 @@ def collect(
                 to_time=win_to,
                 opener=opener,
             )
+            fx_receipt['target_match_ids'] = list(selected_match_ids)
             metadata['fixtures'] = fx_receipt
         except Exception as exc:
             failure = classify_failure(exc)
             http_status = failure.get('http_status')
-            selected_match_ids = [t['match_id'] for t in selected_targets]
             metadata['fixtures'] = _failed_receipt(
                 url=fx_public_url,
                 requested_at=fx_attempted_at,
@@ -1052,14 +1089,53 @@ def collect(
             return result
 
         seen_fids = set()
-        for target, sides in eligible:
+        for target_info, (target, sides) in zip(selected_targets, selected_eligible):
             matched = match_oddspapi_fixtures(
                 oddspapi_fixtures, target, sides, tournament_id=resolved_tid, cutoff=now.isoformat(),
             )
-            if len(matched) != 1:
+            if len(matched) == 0:
+                reason = 'EMPTY_UPSTREAM_FIXTURES' if not oddspapi_fixtures else 'NO_UPSTREAM_MATCH'
+                record = _unmatched_receipt(
+                    url=fx_receipt['url'],
+                    requested_at=fx_receipt['requested_at'],
+                    captured_at=fx_receipt['captured_at'],
+                    target_info=target_info,
+                    reason=reason,
+                    bookmakers=resolved_books,
+                    http_status=fx_receipt.get('http_status', 200),
+                    candidate_fixture_ids=[],
+                )
+                unmatched_targets.append(record)
+                metadata['unmatched_targets'].append(record)
+                continue
+            if len(matched) > 1:
+                record = _unmatched_receipt(
+                    url=fx_receipt['url'],
+                    requested_at=fx_receipt['requested_at'],
+                    captured_at=fx_receipt['captured_at'],
+                    target_info=target_info,
+                    reason='AMBIGUOUS_UPSTREAM_MATCH',
+                    bookmakers=resolved_books,
+                    http_status=fx_receipt.get('http_status', 200),
+                    candidate_fixture_ids=[cand_fid for cand_fid, _ in matched],
+                )
+                unmatched_targets.append(record)
+                metadata['unmatched_targets'].append(record)
                 continue
             fid, fx_meta = matched[0]
-            if fid in seen_fids or len(odds_targets) >= max_events:
+            if fid in seen_fids:
+                record = _unmatched_receipt(
+                    url=fx_receipt['url'],
+                    requested_at=fx_receipt['requested_at'],
+                    captured_at=fx_receipt['captured_at'],
+                    target_info=target_info,
+                    reason='DUPLICATE_UPSTREAM_FIXTURE_ID',
+                    bookmakers=resolved_books,
+                    http_status=fx_receipt.get('http_status', 200),
+                    candidate_fixture_ids=[fid],
+                )
+                unmatched_targets.append(record)
+                metadata['unmatched_targets'].append(record)
                 continue
             seen_fids.add(fid)
             odds_targets.append((target['match_id'], fid, fx_meta))
@@ -1117,8 +1193,8 @@ def collect(
     if stopped_reason:
         status = 'STOPPED_UPSTREAM_LIMIT'
     elif not odds_targets:
-        status = 'NO_ELIGIBLE_FIXTURES'
-    elif collected_count and not failures:
+        status = 'NO_VALID_QUOTES' if unmatched_targets else 'NO_ELIGIBLE_FIXTURES'
+    elif collected_count and not failures and not unmatched_targets:
         status = 'VALIDATED'
     elif collected_count:
         status = 'PARTIAL'
@@ -1135,19 +1211,31 @@ def collect(
         'market_id': CORRECT_SCORE_MARKET_ID,
         'markets': ['correct_score'],
         'bookmakers': list(resolved_books),
-        'attempted_events': attempted_count,
+        'attempted_events': attempted_count + len(unmatched_targets),
         'collected_events': collected_count,
         'failed_events': len(failures),
+        'unmatched_events': len(unmatched_targets),
         'skipped_after_service_stop': skipped_after_stop,
         'stopped_reason': stopped_reason,
         'requests': requests_made,
         'failures': failures,
+        'unmatched_targets': [
+            {
+                'match_id': row['match_id'],
+                'status': row['status'],
+                'reason': row['reason'],
+            }
+            for row in unmatched_targets
+        ],
         'snapshots': [],
         'market_model_ready': False,
         'verified_quote_count': 0,
         'quote_time_inferred_from_capture': False,
         'active_model_changed': False,
     }
+    if selected_targets:
+        result['eligible_fixture_count'] = len(selected_targets)
+        result['target_match_ids'] = list(selected_match_ids)
     _write_json_new(out_dir / 'market-channel.json', result)
     return result
 

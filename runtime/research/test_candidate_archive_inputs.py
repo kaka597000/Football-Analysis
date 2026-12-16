@@ -460,6 +460,154 @@ class CandidateArchiveInputsOddsPapiTests(unittest.TestCase):
                 self.assertEqual(native_cs['missing_receipt'], 1)
                 self.assertEqual(native_cs['not_requested'], 0)
 
+    def test_targeted_fixtures_http_200_empty_list_registers_target_and_attempt_not_unrequested(self):
+        from datetime import datetime, timedelta, timezone
+        from unittest.mock import MagicMock
+        from urllib.parse import urlsplit
+        from runtime.automation import oddspapi_correct_score_snapshot as op
+        from runtime.automation.test_oddspapi_correct_score_snapshot import _FakeHTTPResponse
+
+        now = datetime.now(timezone.utc)
+        ko = (now + timedelta(hours=4)).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+        cutoff = (now + timedelta(hours=1)).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+        board = {
+            'leagues': [{'slug': 'eng.1'}],
+            'events': [
+                {
+                    'id': '920001',
+                    'date': ko,
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '359', 'displayName': 'Arsenal'}},
+                            {'homeAway': 'away', 'team': {'id': '363', 'displayName': 'Chelsea'}},
+                        ],
+                    }],
+                },
+                {
+                    'id': '920002',
+                    'date': ko,
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '364', 'displayName': 'Liverpool'}},
+                            {'homeAway': 'away', 'team': {'id': '382', 'displayName': 'Manchester City'}},
+                        ],
+                    }],
+                },
+            ],
+        }
+        cases = (
+            ('empty_200', [], 'NO_UPSTREAM_MATCH'),
+            (
+                'ambiguous_200',
+                [
+                    {
+                        'fixtureId': 'id4000001',
+                        'sportId': 10,
+                        'tournamentId': 17,
+                        'participant1Name': 'Arsenal',
+                        'participant2Name': 'Chelsea',
+                        'startTime': ko,
+                        'statusId': 0,
+                        'statusName': 'Pre-Game',
+                        'hasOdds': True,
+                    },
+                    {
+                        'fixtureId': 'id4000002',
+                        'sportId': 10,
+                        'tournamentId': 17,
+                        'participant1Name': 'Arsenal',
+                        'participant2Name': 'Chelsea',
+                        'startTime': ko,
+                        'statusId': 0,
+                        'statusName': 'Pre-Game',
+                        'hasOdds': True,
+                    },
+                ],
+                'NO_UNIQUE_PROVIDER_EVENT',
+            ),
+        )
+        for label, fx_payload, expected_attempt_status in cases:
+            with self.subTest(case=label):
+                data_root = self.root / f'fx-unmatched-{label}'
+                run_dir = data_root / LEAGUE_RUNS / f'20261220-eng.1-oddspapi-{label}'
+
+                def fake_open(req, timeout=20, _payload=fx_payload):
+                    parsed = urlsplit(req.full_url)
+                    if parsed.netloc == 'site.api.espn.com':
+                        return _FakeHTTPResponse(board, status=200, url=req.full_url)
+                    if parsed.path == '/v4/fixtures':
+                        return _FakeHTTPResponse(_payload, status=200, url=req.full_url, compress_gzip=True)
+                    raise AssertionError(f'unexpected request {req.full_url}')
+
+                opener = MagicMock()
+                opener.open.side_effect = fake_open
+                collect_res = op.collect(
+                    run_dir,
+                    competition='eng.1',
+                    date=now.strftime('%Y%m%d'),
+                    match_ids=['espn:920001'],
+                    request_interval_seconds=0,
+                    api_key='TEST_ODDSPAPI_EMPTY_KEY_123456',
+                    opener=opener,
+                )
+                self.assertEqual(collect_res['status'], 'NO_VALID_QUOTES')
+                self.assertEqual(collect_res['unmatched_events'], 1)
+
+                idx = load_native_market_index(data_root)
+                self.assertEqual(idx.problems, [])
+                self.assertEqual(idx.runs['oddspapi:NO_VALID_QUOTES'], 1)
+                # Archived target count = 1, attempt count = 1 for espn:920001 (and 0 for non-targeted espn:920002)
+                self.assertEqual(len(idx.targets['oddspapi_correct_score']), 1)
+                self.assertIn('espn:920001', idx.targets['oddspapi_correct_score'])
+                self.assertEqual(len(idx.attempts['espn:920001']), 1)
+                attempt = next(iter(idx.attempts['espn:920001'].values()))
+                self.assertEqual(attempt.status, expected_attempt_status)
+                self.assertIsNone(attempt.capture)
+                self.assertEqual(len(idx.attempts.get('espn:920002', {})), 0)
+
+                fx = {
+                    'match_id': 'espn:920001',
+                    'home_id': 'espn:359',
+                    'away_id': 'espn:363',
+                    'home': 'Arsenal',
+                    'away': 'Chelsea',
+                    'kickoff_at': ko,
+                    'cutoff_at': cutoff,
+                    'competition': 'eng.1',
+                    'cohort': 'eng.1',
+                    'stage': 'regular',
+                    'score_basis': 'regulation_90',
+                }
+                # prepare_candidate_fixture must NOT attach fake score_market_captures
+                prepared = prepare_candidate_fixture(fx, data_root)
+                self.assertNotIn('score_market_captures', prepared)
+
+                fx_path = self.root / f'fx-{label}.json'
+                _write_json(fx_path, fx)
+                report = audit(data_root=data_root, fixture_paths=[fx_path], include_details=True)
+                self.assertEqual(report['status'], 'OK')
+                self.assertEqual(report['input_problems'], [])
+
+                cs_entry = report['cohorts']['fixture_files']['fixtures'][0]['modes']['retained_at_cutoff']['score_markets']['correct_score']
+                self.assertTrue(cs_entry['requested'])
+                self.assertEqual(cs_entry['status'], 'UNAVAILABLE')
+                self.assertEqual(cs_entry['reason'], 'NO_UPSTREAM_MATCH')
+                self.assertNotEqual(cs_entry['reason'], 'NOT_REQUESTED')
+                self.assertEqual(cs_entry['source_provider'], 'oddspapi')
+
+                native_cs = report['cohorts']['native_oddspapi_targets']['modes']['retained_at_cutoff']['all']['score_markets']['correct_score']
+                self.assertEqual(native_cs['total_fixtures'], 1)
+                self.assertEqual(native_cs['requested'], 1)
+                self.assertEqual(native_cs['available'], 0)
+                self.assertEqual(native_cs['no_upstream_match'], 1)
+                self.assertEqual(native_cs['not_requested'], 0)
+                self.assertEqual(native_cs['reasons'], {'NO_UPSTREAM_MATCH': 1})
+                self.assertEqual(native_cs['source_providers'], {'oddspapi': 1})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -548,6 +548,151 @@ class OddsPapiCorrectScoreCollectorTests(unittest.TestCase):
         self.assertEqual(meta['odds'][0]['http_status'], 429)
         self.assertEqual(meta['odds'][0]['failed_stage'], 'fixtures_discovery')
 
+    def test_fixtures_empty_or_unmatched_records_per_match_unmatched_discovery(self):
+        now = datetime.now(timezone.utc)
+        ko = (now + timedelta(hours=3)).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+        board = {
+            'leagues': [{'slug': 'eng.1'}],
+            'events': [
+                {
+                    'id': '920001',
+                    'date': ko,
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '359', 'displayName': 'Arsenal'}},
+                            {'homeAway': 'away', 'team': {'id': '363', 'displayName': 'Chelsea'}},
+                        ],
+                    }],
+                },
+                {
+                    'id': '920002',
+                    'date': ko,
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '364', 'displayName': 'Liverpool'}},
+                            {'homeAway': 'away', 'team': {'id': '382', 'displayName': 'Manchester City'}},
+                        ],
+                    }],
+                },
+            ],
+        }
+        cases = (
+            ('empty_list', [], 'EMPTY_UPSTREAM_FIXTURES', []),
+            (
+                'other_match_only',
+                [{
+                    'fixtureId': 'id2000002',
+                    'sportId': 10,
+                    'tournamentId': 17,
+                    'participant1Name': 'Liverpool',
+                    'participant2Name': 'Manchester City',
+                    'startTime': ko,
+                    'statusId': 0,
+                    'statusName': 'Pre-Game',
+                    'hasOdds': True,
+                }],
+                'NO_UPSTREAM_MATCH',
+                [],
+            ),
+            (
+                'ambiguous_duplicate',
+                [
+                    {
+                        'fixtureId': 'id3000001',
+                        'sportId': 10,
+                        'tournamentId': 17,
+                        'participant1Name': 'Arsenal',
+                        'participant2Name': 'Chelsea',
+                        'startTime': ko,
+                        'statusId': 0,
+                        'statusName': 'Pre-Game',
+                        'hasOdds': True,
+                    },
+                    {
+                        'fixtureId': 'id3000002',
+                        'sportId': 10,
+                        'tournamentId': 17,
+                        'participant1Name': 'Arsenal',
+                        'participant2Name': 'Chelsea',
+                        'startTime': ko,
+                        'statusId': 0,
+                        'statusName': 'Pre-Game',
+                        'hasOdds': True,
+                    },
+                ],
+                'AMBIGUOUS_UPSTREAM_MATCH',
+                ['id3000001', 'id3000002'],
+            ),
+        )
+        for label, fx_payload, expected_reason, expected_cands in cases:
+            with self.subTest(case=label):
+                called_paths = []
+
+                def fake_open(req, timeout=20, _payload=fx_payload):
+                    parsed = urlsplit(req.full_url)
+                    called_paths.append(parsed.path)
+                    if parsed.netloc == 'site.api.espn.com':
+                        return _FakeHTTPResponse(board, status=200, url=req.full_url)
+                    if parsed.path == '/v4/fixtures':
+                        return _FakeHTTPResponse(_payload, status=200, url=req.full_url, compress_gzip=True)
+                    raise AssertionError(f'unexpected call when unmatched: {req.full_url}')
+
+                opener = MagicMock()
+                opener.open.side_effect = fake_open
+                out_dir = self.root / f'unmatched-{label}'
+                result = op.collect(
+                    out_dir,
+                    competition='eng.1',
+                    date=now.strftime('%Y%m%d'),
+                    match_ids=['espn:920001'],
+                    request_interval_seconds=0,
+                    api_key=TEST_API_KEY,
+                    opener=opener,
+                )
+                self.assertEqual(called_paths, ['/apis/site/v2/sports/soccer/eng.1/scoreboard', '/v4/fixtures'])
+                self.assertEqual(result['status'], 'NO_VALID_QUOTES')
+                self.assertEqual(result['eligible_fixture_count'], 1)
+                self.assertEqual(result['target_match_ids'], ['espn:920001'])
+                self.assertEqual(result['attempted_events'], 1)
+                self.assertEqual(result['collected_events'], 0)
+                self.assertEqual(result['failed_events'], 0)
+                self.assertEqual(result['unmatched_events'], 1)
+                self.assertEqual(result['requests'], 1)
+                self.assertEqual(result['unmatched_targets'], [{
+                    'match_id': 'espn:920001',
+                    'status': 'UNMATCHED',
+                    'reason': expected_reason,
+                }])
+
+                meta_text = (out_dir / 'source-metadata.json').read_text(encoding='utf-8')
+                self.assertNotIn(TEST_API_KEY, meta_text)
+                self.assertNotIn('apiKey', meta_text)
+                meta = json.loads(meta_text)
+                self.assertEqual(len(meta['targets']), 1)
+                self.assertEqual(meta['targets'][0]['match_id'], 'espn:920001')
+                self.assertEqual(meta['fixtures']['status'], 'OK')
+                self.assertEqual(meta['fixtures']['http_status'], 200)
+                self.assertEqual(meta['fixtures']['target_match_ids'], ['espn:920001'])
+                self.assertEqual(meta['odds'], [])
+                self.assertEqual(len(meta['unmatched_targets']), 1)
+                u = meta['unmatched_targets'][0]
+                self.assertEqual(u['status'], 'UNMATCHED')
+                self.assertEqual(u['reason'], expected_reason)
+                self.assertEqual(u['discovery_stage'], 'fixtures_discovery')
+                self.assertEqual(u['match_id'], 'espn:920001')
+                self.assertEqual(u['home_id'], 'espn:359')
+                self.assertEqual(u['away_id'], 'espn:363')
+                self.assertEqual(u['home_name'], 'Arsenal')
+                self.assertEqual(u['away_name'], 'Chelsea')
+                self.assertEqual(u['kickoff_at'], ko)
+                self.assertEqual(u['competition'], 'eng.1')
+                self.assertEqual(u['tournament_id'], 17)
+                self.assertEqual(u['candidate_fixture_ids'], expected_cands)
+
 
 if __name__ == '__main__':
     unittest.main()
