@@ -788,6 +788,27 @@ def _oddspapi_run(run, index, channel, meta):
                     )
                     eligible_by_match[target['match_id']] = (reg, sides)
 
+    # Optional declared target identities retained in source-metadata.json['targets']
+    declared_targets = {}
+    for raw_target in _objects(meta.get('targets')):
+        t_mid = raw_target.get('match_id')
+        if not isinstance(t_mid, str) or not t_mid.strip():
+            continue
+        t_mid = t_mid.strip()
+        if t_mid in eligible_by_match:
+            declared_targets[t_mid] = eligible_by_match[t_mid][0]
+        elif _time(raw_target.get('kickoff_at')) is not None:
+            declared_targets[t_mid] = dict(raw_target, match_id=t_mid, score_basis='regulation_90')
+
+    def _classify_oddspapi_fail_status(entry):
+        failure = entry.get('failure') if isinstance(entry.get('failure'), dict) else {}
+        category = str(failure.get('category') or '').strip().upper()
+        if category == 'TIMEOUT':
+            return 'ODDSPAPI_REQUEST_TIMEOUT'
+        if isinstance(entry.get('http_status'), int) or isinstance(failure.get('http_status'), int):
+            return 'ODDSPAPI_HTTP_ERROR'
+        return 'ODDSPAPI_REQUEST_FAILED'
+
     # Optional /v4/fixtures evidence (present when collected via /v4/fixtures window)
     fx_proof, fx_capture, fx_by_fid = None, None, {}
     fixtures_meta = meta.get('fixtures')
@@ -812,8 +833,9 @@ def _oddspapi_run(run, index, channel, meta):
 
     odds_entries = meta.get('odds')
     if not isinstance(odds_entries, list):
-        return
+        odds_entries = []
 
+    recorded_failed_match_ids = set()
     for row in odds_entries:
         if not isinstance(row, dict):
             index.problems.append({'path': str(run), 'reason': 'INVALID_ODDSPAPI_RECEIPT'})
@@ -821,14 +843,7 @@ def _oddspapi_run(run, index, channel, meta):
         url = row.get('url', row.get('source_url'))
         match_id = row.get('match_id') if isinstance(row.get('match_id'), str) and row.get('match_id').strip() else None
         if row.get('status') == 'FAILED':
-            failure = row.get('failure') if isinstance(row.get('failure'), dict) else {}
-            category = str(failure.get('category') or '').strip().upper()
-            if category == 'TIMEOUT':
-                fail_status = 'ODDSPAPI_REQUEST_TIMEOUT'
-            elif isinstance(row.get('http_status'), int) or isinstance(failure.get('http_status'), int):
-                fail_status = 'ODDSPAPI_HTTP_ERROR'
-            else:
-                fail_status = 'ODDSPAPI_REQUEST_FAILED'
+            fail_status = _classify_oddspapi_fail_status(row)
             attempt = MarketAttempt(
                 'oddspapi_correct_score',
                 url if isinstance(url, str) else '',
@@ -840,10 +855,15 @@ def _oddspapi_run(run, index, channel, meta):
                 None,
                 schedule_captured_at=board_capture,
             )
-            if match_id and match_id in eligible_by_match:
-                reg, _sides = eligible_by_match[match_id]
+            reg = (
+                eligible_by_match[match_id][0]
+                if match_id and match_id in eligible_by_match
+                else (declared_targets.get(match_id) if match_id and board_proof is None else None)
+            )
+            if reg is not None:
                 index.register('oddspapi_correct_score', reg)
                 index.add(match_id, attempt)
+                recorded_failed_match_ids.add(match_id)
             elif board_proof is None and match_id:
                 index.add_unkeyed_oddspapi({
                     'match_id': match_id,
@@ -851,6 +871,7 @@ def _oddspapi_run(run, index, channel, meta):
                     'tournament_id': row.get('tournament_id') if type(row.get('tournament_id')) is int else None,
                     'failed_only': True,
                 }, attempt)
+                recorded_failed_match_ids.add(match_id)
             continue
 
         o_cap = None
@@ -1047,6 +1068,52 @@ def _oddspapi_run(run, index, channel, meta):
                     None,
                     schedule_captured_at=board_capture,
                 ))
+
+    # If /v4/fixtures failed before /v4/odds, register any targeted matches not already recorded in meta['odds'].
+    if isinstance(fixtures_meta, dict) and fixtures_meta.get('status') == 'FAILED':
+        fx_fail_status = _classify_oddspapi_fail_status(fixtures_meta)
+        fx_url = fixtures_meta.get('url', fixtures_meta.get('source_url'))
+        fx_url_str = fx_url if isinstance(fx_url, str) else ''
+        fx_target_ids = []
+        raw_tids = fixtures_meta.get('target_match_ids')
+        if isinstance(raw_tids, list):
+            for tid_val in raw_tids:
+                if isinstance(tid_val, str) and tid_val.strip() and tid_val.strip() not in fx_target_ids:
+                    fx_target_ids.append(tid_val.strip())
+        for tid_val in declared_targets:
+            if tid_val not in fx_target_ids:
+                fx_target_ids.append(tid_val)
+        for tid_val in fx_target_ids:
+            if tid_val in recorded_failed_match_ids:
+                continue
+            reg = (
+                eligible_by_match[tid_val][0]
+                if tid_val in eligible_by_match
+                else (declared_targets.get(tid_val) if board_proof is None else None)
+            )
+            attempt = MarketAttempt(
+                'oddspapi_correct_score',
+                fx_url_str,
+                fixtures_meta.get('requested_at'),
+                None,
+                ('correct_score',),
+                fx_fail_status,
+                (),
+                None,
+                schedule_captured_at=board_capture,
+            )
+            if reg is not None:
+                index.register('oddspapi_correct_score', reg)
+                index.add(tid_val, attempt)
+                recorded_failed_match_ids.add(tid_val)
+            elif board_proof is None:
+                index.add_unkeyed_oddspapi({
+                    'match_id': tid_val,
+                    'competition': fixtures_meta.get('competition') or competition,
+                    'tournament_id': fixtures_meta.get('tournament_id') if type(fixtures_meta.get('tournament_id')) is int else None,
+                    'failed_only': True,
+                }, attempt)
+                recorded_failed_match_ids.add(tid_val)
 
 
 def _standalone_oddspapi_run(run, index):

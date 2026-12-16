@@ -666,6 +666,7 @@ class Top1RerankUnitTests(unittest.TestCase):
             self.assertEqual(f_arm['signals_used'], ['correct_score'])
             self.assertEqual(f_arm['evidence']['markets']['correct_score']['source_provider'], 'oddspapi')
             self.assertTrue(f_arm['evidence']['markets']['correct_score'].get('source_sha256s'))
+            self.assertTrue(f_arm['evidence']['markets']['correct_score'].get('raw_response_sha256s'))
             self.assertEqual(set(f_arm['top3']), set(out_base['top3']))
             self.assertEqual(f_arm['primary'], f_arm['top3'][0])
 

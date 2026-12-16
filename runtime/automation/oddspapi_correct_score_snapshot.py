@@ -84,11 +84,13 @@ ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION = {
 }
 
 # Static 8x8 Correct Score Full Time outcomeId -> "H:A" mapping for Market 10336 (0:0 .. 7:7).
+# Verified against live OddsPapi /v4/markets?sportId=10 (home-fastest encoding:
+# 10336=0:0, 10337=1:0, 10338=2:0, ..., 10344=0:1, 10345=1:1, 10346=2:1, ..., 10399=7:7).
 # Avoids calling /v4/markets on every run. Unknown outcomeIds are strictly skipped (never guessed).
 MARKET_10336_OUTCOME_MAP = {
-    str(10336 + home * 8 + away): f'{home}:{away}'
-    for home in range(8)
+    str(10336 + home + away * 8): f'{home}:{away}'
     for away in range(8)
+    for home in range(8)
 }
 
 _FIXTURE_ID_RE = re.compile(r'[A-Za-z0-9_-]+')
@@ -571,9 +573,11 @@ def fetch_correct_score_odds(
 ):
     """Fetch, prune to Market 10336, and atomically persist one fixture's Correct Score odds."""
     public, fid, resolved_books = build_odds_url(fixture_id, bookmakers=bookmakers)
-    data, _raw_body, http_status, requested_at, captured_at = _http_get_oddspapi_json(
+    data, raw_body, http_status, requested_at, captured_at = _http_get_oddspapi_json(
         public, api_key=api_key, timeout=timeout, opener=opener,
     )
+    raw_response_sha256 = hashlib.sha256(raw_body).hexdigest()
+    raw_response_bytes = len(raw_body)
     pruned = prune_correct_score_payload(
         data,
         fixture_id=fid,
@@ -588,9 +592,14 @@ def fetch_correct_score_odds(
     target = Path(out_path)
     with target.open('xb') as handle:
         handle.write(persisted_bytes)
+    derived_sha256 = hashlib.sha256(persisted_bytes).hexdigest()
     receipt = {
         'file': target.name,
-        'sha256': hashlib.sha256(persisted_bytes).hexdigest(),
+        'sha256': derived_sha256,
+        'raw_response_sha256': raw_response_sha256,
+        'raw_response_bytes': raw_response_bytes,
+        'derived_from_raw_response': True,
+        'derivation': f'pruned_market_{CORRECT_SCORE_MARKET_ID}_subset',
         'url': public,
         'provider': 'oddspapi',
         'provider_match_id': fid,
@@ -733,7 +742,8 @@ def _write_json_new(path, value):
 
 
 def _failed_receipt(*, url, requested_at, failure, bookmakers=None, provider_match_id=None,
-                    match_id=None, competition=None, tournament_id=None):
+                    match_id=None, competition=None, tournament_id=None, failed_stage=None,
+                    target_match_ids=None):
     receipt = {
         'status': 'FAILED',
         'url': sanitize_oddspapi_url(url),
@@ -754,6 +764,10 @@ def _failed_receipt(*, url, requested_at, failure, bookmakers=None, provider_mat
         receipt['competition'] = competition.strip().casefold()
     if type(tournament_id) is int and tournament_id > 0:
         receipt['tournament_id'] = tournament_id
+    if isinstance(failed_stage, str) and failed_stage.strip():
+        receipt['failed_stage'] = failed_stage.strip()
+    if target_match_ids:
+        receipt['target_match_ids'] = list(target_match_ids)
     return receipt
 
 
@@ -929,7 +943,23 @@ def collect(
             return result
 
         # 2. Narrow UTC window around target kickoffs for 1 bounded /v4/fixtures call
-        kickoffs = [aware(t['kickoff_at']).astimezone(timezone.utc) for t, _ in eligible]
+        selected_targets = [
+            {
+                'match_id': target['match_id'],
+                'competition': target['competition'],
+                'cohort': target['cohort'],
+                'stage': target['stage'],
+                'home_id': target['home_id'],
+                'away_id': target['away_id'],
+                'home_name': sides['home']['displayName'],
+                'away_name': sides['away']['displayName'],
+                'kickoff_at': target['kickoff_at'],
+                'tournament_id': resolved_tid,
+            }
+            for target, sides in eligible[:max_events]
+        ]
+        metadata['targets'] = selected_targets
+        kickoffs = [aware(t['kickoff_at']).astimezone(timezone.utc) for t, _ in eligible[:max_events]]
         pad = timedelta(hours=DEFAULT_WINDOW_PADDING_HOURS)
         win_from = from_time if from_time is not None else (min(kickoffs) - pad)
         win_to = to_time if to_time is not None else (max(kickoffs) + pad)
@@ -952,13 +982,35 @@ def collect(
         except Exception as exc:
             failure = classify_failure(exc)
             http_status = failure.get('http_status')
+            selected_match_ids = [t['match_id'] for t in selected_targets]
             metadata['fixtures'] = _failed_receipt(
                 url=fx_public_url,
                 requested_at=fx_attempted_at,
                 failure=failure,
+                bookmakers=resolved_books,
                 competition=comp_norm,
                 tournament_id=resolved_tid,
+                failed_stage='fixtures_discovery',
+                target_match_ids=selected_match_ids,
             )
+            per_match_failures = []
+            for target_info in selected_targets:
+                metadata['odds'].append(_failed_receipt(
+                    url=fx_public_url,
+                    requested_at=fx_attempted_at,
+                    failure=failure,
+                    bookmakers=resolved_books,
+                    match_id=target_info['match_id'],
+                    competition=comp_norm,
+                    tournament_id=resolved_tid,
+                    failed_stage='fixtures_discovery',
+                ))
+                per_match_failures.append({
+                    'match_id': target_info['match_id'],
+                    'provider_match_id': None,
+                    'failed_stage': 'fixtures_discovery',
+                    'failure': failure,
+                })
             _write_json_new(out_dir / 'source-metadata.json', metadata)
             is_stop = http_status in SERVICE_STOP_HTTP_STATUSES
             result = {
@@ -971,14 +1023,16 @@ def collect(
                 'market_id': CORRECT_SCORE_MARKET_ID,
                 'markets': ['correct_score'],
                 'bookmakers': list(resolved_books),
-                'eligible_fixture_count': len(eligible),
-                'attempted_events': 0,
+                'eligible_fixture_count': len(selected_targets),
+                'target_match_ids': selected_match_ids,
+                'attempted_events': len(selected_targets),
                 'collected_events': 0,
-                'failed_events': 1,
-                'skipped_after_service_stop': len(eligible) if is_stop else 0,
+                'failed_events': len(selected_targets),
+                'skipped_after_service_stop': len(selected_targets) if is_stop else 0,
                 'stopped_reason': f'ODDSPAPI_HTTP_{http_status}' if is_stop else None,
                 'requests': requests_made,
                 'failure': failure,
+                'failures': per_match_failures,
                 'snapshots': [],
                 'market_model_ready': False,
                 'verified_quote_count': 0,

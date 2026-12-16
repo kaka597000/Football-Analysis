@@ -944,10 +944,11 @@ assert 'scipy' not in sys.modules
         self.assertEqual(o_inc_first['btts']['p_yes'], o_cmp_first['btts']['p_yes'])
 
     def test_oddspapi_betfair_mid_prob_pinnacle_freshness_proxy_and_identity_contracts(self):
-        def make_oddspapi_capture(payload, *, captured=CAPTURED, requested=REQUESTED, fid='id1000001761301153'):
+        def make_oddspapi_capture(payload, *, captured=CAPTURED, requested=REQUESTED,
+                                  fid='id1000001761301153', raw_response_sha256=None):
             raw = json.dumps(payload, sort_keys=True)
             sha = hashlib.sha256(raw.encode('utf-8')).hexdigest()
-            return {
+            cap = {
                 'provider': 'oddspapi',
                 'match_id': 'espn:920001',
                 'provider_match_id': fid,
@@ -960,8 +961,12 @@ assert 'scipy' not in sys.modules
                 'http_status': 200,
                 'status': 'OK',
             }
+            if raw_response_sha256 is not None:
+                cap['raw_response_sha256'] = raw_response_sha256
+            return cap
 
         # 1) Valid betfair-ex (Back/Lay mid prob) + pinnacle (active=True), plus one-sided, crossed, inactive, unknown ID, stale cell
+        #    Live-verified home-fastest Market 10336 IDs: 10336=0:0, 10337=1:0, 10338=2:0, 10345=1:1, 10346=2:1
         payload = {
             'fixtureId': 'id1000001761301153',
             'sportId': 10,
@@ -978,7 +983,7 @@ assert 'scipy' not in sys.modules
                         '10336': {
                             'marketActive': True,
                             'outcomes': {
-                                '10344': {  # 1:0 valid bilateral Back=7.4 / Lay=7.6
+                                '10337': {  # 1:0 valid bilateral Back=7.4 / Lay=7.6
                                     'players': {'0': {
                                         'active': True,
                                         'changedAt': FRESH_UPDATE,
@@ -989,7 +994,7 @@ assert 'scipy' not in sys.modules
                                         },
                                     }},
                                 },
-                                '10353': {  # 2:1 valid bilateral Back=8.0 / Lay=8.4
+                                '10346': {  # 2:1 valid bilateral Back=8.0 / Lay=8.4
                                     'players': {'0': {
                                         'active': True,
                                         'changedAt': FRESH_UPDATE,
@@ -1022,7 +1027,7 @@ assert 'scipy' not in sys.modules
                                         },
                                     }},
                                 },
-                                '10352': {  # 2:0 stale > 60m -> rejected
+                                '10338': {  # 2:0 stale > 60m -> rejected
                                     'players': {'0': {
                                         'active': True,
                                         'changedAt': STALE_UPDATE,
@@ -1053,8 +1058,8 @@ assert 'scipy' not in sys.modules
                         '10336': {
                             'marketActive': True,
                             'outcomes': {
-                                '10344': {'players': {'0': {'active': True, 'price': 7.45, 'changedAt': FRESH_UPDATE}}},
-                                '10353': {'players': {'0': {'active': True, 'price': 8.25, 'changedAt': FRESH_UPDATE}}},
+                                '10337': {'players': {'0': {'active': True, 'price': 7.45, 'changedAt': FRESH_UPDATE}}},
+                                '10346': {'players': {'0': {'active': True, 'price': 8.25, 'changedAt': FRESH_UPDATE}}},
                                 '10345': {'players': {'0': {'active': False, 'price': 6.80, 'changedAt': FRESH_UPDATE}}},
                             },
                         },
@@ -1062,7 +1067,11 @@ assert 'scipy' not in sys.modules
                 },
             },
         }
-        res = score_market_features(dict(_base_fixture(), score_market_captures=[make_oddspapi_capture(payload)]))
+        raw_upstream_sha = 'b' * 64
+        res = score_market_features(dict(
+            _base_fixture(),
+            score_market_captures=[make_oddspapi_capture(payload, raw_response_sha256=raw_upstream_sha)],
+        ))
         cs = res['correct_score']
         self.assertEqual(cs['status'], 'AVAILABLE')
         self.assertIsNone(cs['reason'])
@@ -1098,10 +1107,12 @@ assert 'scipy' not in sys.modules
         self.assertEqual(bf_detail['lay_size'], 180.0)
         self.assertEqual(bf_detail['traded_volume'], 5100.0)
 
-        # Verify pinnacle kept ONLY active=True cells
+        # Verify pinnacle kept ONLY active=True cells and preserved raw_response_sha256 audit link
         pin_info = cs['book_cell_odds']['pinnacle']
         self.assertEqual(set(pin_info['cells'].keys()), {'1:0', '2:1'})
         self.assertEqual(pin_info['cells']['1:0'], 7.45)
+        self.assertEqual(pin_info['raw_response_sha256'], raw_upstream_sha)
+        self.assertEqual(bf_info['raw_response_sha256'], raw_upstream_sha)
 
         # 2) All outcomes stale > 60m -> STALE_OVER_60M
         stale_payload = copy.deepcopy(payload)
@@ -1129,8 +1140,8 @@ assert 'scipy' not in sys.modules
         # 4) Proxy timestamp metadata at player / bookmaker / exchangeMeta level -> rejected (MISSING_RECEIPT)
         proxy_payload = copy.deepcopy(payload)
         proxy_payload['bookmakerOdds']['betfair-ex']['quote_time_inferred_from_capture'] = True
-        proxy_payload['bookmakerOdds']['pinnacle']['markets']['10336']['outcomes']['10344']['players']['0']['quote_time_inferred_from_capture'] = True
-        proxy_payload['bookmakerOdds']['pinnacle']['markets']['10336']['outcomes']['10353']['players']['0']['quote_time_inferred_from_capture'] = True
+        proxy_payload['bookmakerOdds']['pinnacle']['markets']['10336']['outcomes']['10337']['players']['0']['quote_time_inferred_from_capture'] = True
+        proxy_payload['bookmakerOdds']['pinnacle']['markets']['10336']['outcomes']['10346']['players']['0']['quote_time_inferred_from_capture'] = True
         res_proxy = score_market_features(dict(_base_fixture(), score_market_captures=[make_oddspapi_capture(proxy_payload)]))
         self.assertEqual(res_proxy['correct_score']['status'], 'UNAVAILABLE')
         self.assertEqual(res_proxy['correct_score']['reason'], 'MISSING_RECEIPT')
@@ -1151,7 +1162,7 @@ assert 'scipy' not in sys.modules
 
         # 6) Multi-snapshot order independence: latest changedAt wins regardless of capture order
         older_payload = copy.deepcopy(payload)
-        older_payload['bookmakerOdds']['pinnacle']['markets']['10336']['outcomes']['10344']['players']['0'].update(
+        older_payload['bookmakerOdds']['pinnacle']['markets']['10336']['outcomes']['10337']['players']['0'].update(
             price=8.10, changedAt='2026-12-20T18:20:00Z',
         )
         older_cap = make_oddspapi_capture(older_payload, captured='2026-12-20T18:25:00Z', requested='2026-12-20T18:24:50Z')
@@ -1160,6 +1171,44 @@ assert 'scipy' not in sys.modules
         r_new_first = score_market_features(dict(_base_fixture(), score_market_captures=[newer_cap, older_cap]))
         self.assertEqual(r_old_first, r_new_first)
         self.assertEqual(r_new_first['correct_score']['book_cell_odds']['pinnacle']['cells']['1:0'], 7.45)
+
+        # 7) Multi-snapshot superseding: newer active=False / one-sided / bookmakerIsActive=False / marketActive=False
+        #    MUST evict older snapshot quotes so withdrawn prices never leak back (order-independent).
+        revoked_cell_payload = copy.deepcopy(payload)
+        # Pinnacle deactivates 1:0 (10337), keeps 2:1 (10346); betfair-ex turns 1:0 one-sided back-only
+        revoked_cell_payload['bookmakerOdds']['pinnacle']['markets']['10336']['outcomes']['10337']['players']['0'].update(
+            active=False, changedAt='2026-12-20T18:52:00Z',
+        )
+        revoked_cell_payload['bookmakerOdds']['betfair-ex']['markets']['10336']['outcomes']['10337']['players']['0']['changedAt'] = '2026-12-20T18:52:00Z'
+        revoked_cell_payload['bookmakerOdds']['betfair-ex']['markets']['10336']['outcomes']['10337']['players']['0']['exchangeMeta']['availableToLay'] = []
+        revoked_cap = make_oddspapi_capture(
+            revoked_cell_payload, captured='2026-12-20T18:57:00Z', requested='2026-12-20T18:56:50Z',
+        )
+        ev_old_first = score_market_features(dict(_base_fixture(), score_market_captures=[older_cap, revoked_cap]))
+        ev_new_first = score_market_features(dict(_base_fixture(), score_market_captures=[revoked_cap, older_cap]))
+        self.assertEqual(ev_old_first, ev_new_first)
+        self.assertNotIn('1:0', ev_old_first['correct_score']['book_cell_odds']['pinnacle']['cells'])
+        self.assertIn('2:1', ev_old_first['correct_score']['book_cell_odds']['pinnacle']['cells'])
+        self.assertNotIn('1:0', ev_old_first['correct_score']['book_cell_odds']['betfair-ex']['cells'])
+        self.assertIn('2:1', ev_old_first['correct_score']['book_cell_odds']['betfair-ex']['cells'])
+        self.assertIn('1:0', {r['score'] for r in ev_old_first['correct_score']['one_sided_cells']})
+
+        # Bookmaker or Market 10336 deactivated in newer snapshot -> evicts all earlier quotes for that bookmaker
+        for disable_label, disable_fn in (
+            ('bookmaker_inactive', lambda p: p['bookmakerOdds']['pinnacle'].update(bookmakerIsActive=False)),
+            ('market_inactive', lambda p: p['bookmakerOdds']['pinnacle']['markets']['10336'].update(marketActive=False)),
+        ):
+            with self.subTest(disable_mode=disable_label):
+                dis_payload = copy.deepcopy(payload)
+                disable_fn(dis_payload)
+                dis_cap = make_oddspapi_capture(
+                    dis_payload, captured='2026-12-20T18:58:00Z', requested='2026-12-20T18:57:50Z',
+                )
+                d_res_a = score_market_features(dict(_base_fixture(), score_market_captures=[older_cap, dis_cap]))
+                d_res_b = score_market_features(dict(_base_fixture(), score_market_captures=[dis_cap, older_cap]))
+                self.assertEqual(d_res_a, d_res_b)
+                self.assertNotIn('pinnacle', d_res_a['correct_score']['books'])
+                self.assertEqual(d_res_a['correct_score']['books'], ['betfair-ex'])
 
     def test_oddspapi_collector_and_parser_require_zero_numpy(self):
         script = """

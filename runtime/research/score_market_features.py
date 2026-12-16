@@ -1234,6 +1234,9 @@ def _verify_oddspapi_capture(fixture, item, retained, competition, cutoff, kicko
             return None, 'IDENTITY_CONFLICT'
         if item.get('match_id') not in (None, fixture['match_id']):
             return None, 'IDENTITY_CONFLICT'
+        raw_response_sha = item.get('raw_response_sha256')
+        if raw_response_sha is not None and (not isinstance(raw_response_sha, str) or not _SHA256.fullmatch(raw_response_sha)):
+            return None, 'MISSING_RECEIPT'
         response = _read_verified_raw(item, sha, loaded)
         if not isinstance(response, dict) or response.get('error') or response.get('errors') or response.get('errorCode'):
             return None, 'MISSING_RECEIPT'
@@ -1327,7 +1330,7 @@ def _verify_oddspapi_capture(fixture, item, retained, competition, cutoff, kicko
     if not (h_ok and a_ok) or cross_competition_alias_sides_conflict(h_rule, a_rule, raw_home, raw_away):
         return None, 'IDENTITY_CONFLICT'
 
-    return (captured_at, url, sha, fid, response), None
+    return (captured_at, url, sha, fid, response, raw_response_sha), None
 
 
 def _oddspapi_player_zero_node(outcome_obj):
@@ -1350,19 +1353,39 @@ def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome
     Enforces strict per-outcome ``changedAt`` 60-minute freshness (never substitutes
     ``captured_at`` / ``fetched_at``), Back/Lay mid-probability pricing for exchanges
     (``betfair-ex``), and ``active=True`` + ``price > 1.0`` for sportsbooks (``pinnacle``).
+
+    Multi-snapshot resolution is strictly chronological and order-independent: if a newer
+    snapshot deactivates a bookmaker, deactivates Market 10336, sets an outcome ``active=False``,
+    or turns an exchange cell one-sided/unavailable, earlier quotes for that bookmaker/cell
+    are explicitly evicted so withdrawn prices can never leak back.
     """
     requested = bool(oddspapi_captures)
     resolved_map = MARKET_10336_OUTCOME_MAP if outcome_map is None else outcome_map
 
-    stale_count = 0
-    missing_clock_count = 0
-    one_sided_cells = []
+    earliest = datetime.min.replace(tzinfo=timezone.utc)
     unknown_outcome_ids = set()
 
-    # (bookmaker_slug, score_key) -> (rank_tuple, lag_minutes, effective_odd, cell_detail, quoted_at_dt, sha, url)
-    cell_best = {}
+    # Chronological per-bookmaker state (latest snapshot state supersedes withdrawn/inactive quotes)
+    book_last_captured = {}
+    book_cells = defaultdict(dict)        # bk_slug -> {score_key: (rank, lag_m, eff_odd, detail, q_dt, sha, url, raw_sha)}
+    book_revoked = defaultdict(dict)      # bk_slug -> {score_key: rank} (for same-captured_at ties)
+    book_one_sided = defaultdict(dict)    # bk_slug -> {score_key: (rank, one_sided_row)}
+    book_stale = Counter()
+    book_missing_clock = Counter()
 
-    for captured_at, url, sha, fid, response in oddspapi_captures:
+    ordered_captures = sorted(oddspapi_captures, key=lambda row: (row[0], row[2], row[1]))
+
+    def _evict_bookmaker(bk_slug, cap_dt, *, missing_clock_inc=0):
+        book_cells[bk_slug].clear()
+        book_revoked[bk_slug].clear()
+        book_one_sided[bk_slug].clear()
+        book_stale[bk_slug] = 0
+        book_missing_clock[bk_slug] = missing_clock_inc
+        book_last_captured[bk_slug] = cap_dt
+
+    for cap_row in ordered_captures:
+        captured_at, url, sha, fid, response = cap_row[:5]
+        raw_sha = cap_row[5] if len(cap_row) > 5 else None
         bookmaker_odds = response.get('bookmakerOdds')
         if not isinstance(bookmaker_odds, dict):
             continue
@@ -1370,35 +1393,65 @@ def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome
             if not isinstance(raw_slug, str) or not raw_slug.strip() or not isinstance(book_obj, dict):
                 continue
             bk_slug = raw_slug.strip().casefold()
+            prev_cap = book_last_captured.get(bk_slug)
+            is_strictly_newer = prev_cap is None or captured_at > prev_cap
+
             if book_obj.get('bookmakerIsActive') is False:
+                _evict_bookmaker(bk_slug, captured_at)
                 continue
             book_meta = {k: v for k, v in book_obj.items() if k != 'markets'}
             if has_proxy_time_metadata(book_meta):
-                missing_clock_count += 1
+                _evict_bookmaker(bk_slug, captured_at, missing_clock_inc=1)
                 continue
             try:
                 require_eligible_source_status(book_meta)
             except _INVALID_INPUT:
+                _evict_bookmaker(bk_slug, captured_at)
                 continue
 
             markets = book_obj.get('markets')
             if not isinstance(markets, dict):
+                _evict_bookmaker(bk_slug, captured_at)
                 continue
             market_obj = markets.get(ODDSPAPI_CORRECT_SCORE_MARKET_ID)
             if not isinstance(market_obj, dict) or market_obj.get('marketActive') is False:
+                _evict_bookmaker(bk_slug, captured_at)
                 continue
             market_meta = {k: v for k, v in market_obj.items() if k != 'outcomes'}
             if has_proxy_time_metadata(market_meta):
-                missing_clock_count += 1
+                _evict_bookmaker(bk_slug, captured_at, missing_clock_inc=1)
                 continue
             try:
                 require_eligible_source_status(market_meta)
             except _INVALID_INPUT:
+                _evict_bookmaker(bk_slug, captured_at)
                 continue
 
             outcomes = market_obj.get('outcomes')
             if not isinstance(outcomes, dict):
+                _evict_bookmaker(bk_slug, captured_at)
                 continue
+
+            if is_strictly_newer:
+                cur_cells = {}
+                cur_revoked = {}
+                cur_one_sided = {}
+                cur_stale = 0
+                cur_missing = 0
+            else:
+                cur_cells = book_cells[bk_slug]
+                cur_revoked = book_revoked[bk_slug]
+                cur_one_sided = book_one_sided[bk_slug]
+                cur_stale = book_stale[bk_slug]
+                cur_missing = book_missing_clock[bk_slug]
+
+            def _record_revocation(score_key, rev_rank):
+                prev_rev = cur_revoked.get(score_key)
+                if prev_rev is None or rev_rank > prev_rev:
+                    cur_revoked[score_key] = rev_rank
+                existing = cur_cells.get(score_key)
+                if existing is not None and rev_rank >= existing[0]:
+                    cur_cells.pop(score_key, None)
 
             for raw_oid, outcome_obj in sorted(outcomes.items()):
                 oid_str = str(raw_oid).strip()
@@ -1407,23 +1460,56 @@ def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome
                     unknown_outcome_ids.add(oid_str)
                     continue
                 if not isinstance(outcome_obj, dict):
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
                     continue
                 if has_proxy_time_metadata({k: v for k, v in outcome_obj.items() if k != 'players'}):
-                    missing_clock_count += 1
+                    cur_missing += 1
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
                     continue
                 player_node = _oddspapi_player_zero_node(outcome_obj)
                 if player_node is None:
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
                     continue
                 if has_proxy_time_metadata(player_node):
-                    missing_clock_count += 1
+                    cur_missing += 1
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
                     continue
                 try:
                     require_eligible_source_status(player_node)
                 except _INVALID_INPUT:
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
+                    continue
+
+                ex_meta = player_node.get('exchangeMeta')
+                is_exchange = (
+                    bk_slug in _ODDSPAPI_EXCHANGE_SLUGS
+                    or bk_slug.endswith('-ex')
+                    or isinstance(ex_meta, dict)
+                    or 'availableToBack' in player_node
+                    or 'availableToLay' in player_node
+                )
+
+                # Explicit outcome deactivation supersedes older quotes without needing an active price
+                is_deactivated = (
+                    player_node.get('active') is False
+                    if is_exchange
+                    else player_node.get('active') is not True
+                )
+                raw_changed = player_node.get('changedAt')
+                if is_deactivated:
+                    rev_dt = earliest
+                    if isinstance(raw_changed, str) and raw_changed.strip():
+                        try:
+                            parsed_rev = aware(raw_changed).astimezone(timezone.utc)
+                            if parsed_rev < captured_at:
+                                rev_dt = parsed_rev
+                        except _INVALID_INPUT:
+                            pass
+                    _record_revocation(score_key, (rev_dt if not is_strictly_newer else captured_at, captured_at, sha))
+                    cur_one_sided.pop(score_key, None)
                     continue
 
                 # Strict genuine per-outcome changedAt timestamp — NEVER substitute captured_at/fetched_at!
-                raw_changed = player_node.get('changedAt')
                 try:
                     if not isinstance(raw_changed, str) or not raw_changed.strip():
                         raise ValueError('missing outcome changedAt')
@@ -1436,28 +1522,19 @@ def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome
                         if clk in player_node and aware(player_node[clk]).astimezone(timezone.utc) != captured_at:
                             raise ValueError('outcome capture clock mismatch')
                 except _INVALID_INPUT:
-                    missing_clock_count += 1
+                    cur_missing += 1
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
                     continue
 
                 lag_minutes = (cutoff - quoted_at).total_seconds() / 60.0
                 is_stale = max_age is not None and (cutoff - quoted_at) > max_age
                 rank = (quoted_at, captured_at, sha)
 
-                ex_meta = player_node.get('exchangeMeta')
-                is_exchange = (
-                    bk_slug in _ODDSPAPI_EXCHANGE_SLUGS
-                    or bk_slug.endswith('-ex')
-                    or isinstance(ex_meta, dict)
-                    or 'availableToBack' in player_node
-                    or 'availableToLay' in player_node
-                )
-
                 if is_exchange:
-                    if player_node.get('active') is False:
-                        continue
                     book_depth = ex_meta if isinstance(ex_meta, dict) else player_node
                     if has_proxy_time_metadata(book_depth):
-                        missing_clock_count += 1
+                        cur_missing += 1
+                        _record_revocation(score_key, rank)
                         continue
                     back_levels = book_depth.get('availableToBack')
                     lay_levels = book_depth.get('availableToLay')
@@ -1475,9 +1552,14 @@ def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome
 
                     if back_price is not None and lay_price is not None:
                         if back_price > lay_price:
+                            _record_revocation(score_key, rank)
                             continue  # Crossed/corrupt exchange ladder
                         if is_stale:
-                            stale_count += 1
+                            cur_stale += 1
+                            _record_revocation(score_key, rank)
+                            continue
+                        prev_rev = cur_revoked.get(score_key)
+                        if prev_rev is not None and rank <= prev_rev:
                             continue
                         mid_prob = 0.5 * ((1.0 / back_price) + (1.0 / lay_price))
                         effective_odd = 1.0 / mid_prob
@@ -1494,31 +1576,39 @@ def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome
                             'captured_at': captured_at.isoformat(),
                             'lag_minutes': round(lag_minutes, 3),
                         }
-                        key = (bk_slug, score_key)
-                        if key not in cell_best or rank > cell_best[key][0]:
-                            cell_best[key] = (rank, lag_minutes, effective_odd, detail, quoted_at, sha, url)
+                        if score_key not in cur_cells or rank > cur_cells[score_key][0]:
+                            cur_cells[score_key] = (rank, lag_minutes, effective_odd, detail, quoted_at, sha, url, raw_sha)
+                            cur_one_sided.pop(score_key, None)
                     elif back_price is not None or lay_price is not None:
-                        one_sided_cells.append({
-                            'bookmaker': bk_slug,
-                            'score': score_key,
-                            'available_side': 'back_only' if back_price is not None else 'lay_only',
-                            'back_price': back_price,
-                            'back_size': back_size,
-                            'lay_price': lay_price,
-                            'lay_size': lay_size,
-                            'traded_volume': traded_volume,
-                            'quoted_at': quoted_at.isoformat(),
-                            'stale': is_stale,
-                            'reason': 'ONE_SIDED_ONLY',
-                        })
+                        _record_revocation(score_key, rank)
+                        prev_os = cur_one_sided.get(score_key)
+                        if prev_os is None or rank > prev_os[0]:
+                            cur_one_sided[score_key] = (rank, {
+                                'bookmaker': bk_slug,
+                                'score': score_key,
+                                'available_side': 'back_only' if back_price is not None else 'lay_only',
+                                'back_price': back_price,
+                                'back_size': back_size,
+                                'lay_price': lay_price,
+                                'lay_size': lay_size,
+                                'traded_volume': traded_volume,
+                                'quoted_at': quoted_at.isoformat(),
+                                'stale': is_stale,
+                                'reason': 'ONE_SIDED_ONLY',
+                            })
+                    else:
+                        _record_revocation(score_key, rank)
                 else:
-                    if player_node.get('active') is not True:
-                        continue
                     price = _parse_decimal_odd(player_node.get('price'))
                     if price is None:
+                        _record_revocation(score_key, rank)
                         continue
                     if is_stale:
-                        stale_count += 1
+                        cur_stale += 1
+                        _record_revocation(score_key, rank)
+                        continue
+                    prev_rev = cur_revoked.get(score_key)
+                    if prev_rev is not None and rank <= prev_rev:
                         continue
                     detail = {
                         'pricing_basis': 'sportsbook_decimal_odds',
@@ -1529,43 +1619,63 @@ def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome
                         'captured_at': captured_at.isoformat(),
                         'lag_minutes': round(lag_minutes, 3),
                     }
-                    key = (bk_slug, score_key)
-                    if key not in cell_best or rank > cell_best[key][0]:
-                        cell_best[key] = (rank, lag_minutes, price, detail, quoted_at, sha, url)
+                    if score_key not in cur_cells or rank > cur_cells[score_key][0]:
+                        cur_cells[score_key] = (rank, lag_minutes, price, detail, quoted_at, sha, url, raw_sha)
 
-    books_cells = defaultdict(dict)
-    books_details = defaultdict(dict)
-    books_lags = defaultdict(list)
-    books_quoted = defaultdict(list)
-    books_shas = defaultdict(set)
-    books_urls = defaultdict(set)
-    for (bk_slug, score_key), (_rank, lag_m, eff_odd, detail, q_dt, sha, url) in sorted(cell_best.items()):
-        books_cells[bk_slug][score_key] = round(eff_odd, 6)
-        books_details[bk_slug][score_key] = detail
-        books_lags[bk_slug].append(lag_m)
-        books_quoted[bk_slug].append(q_dt)
-        books_shas[bk_slug].add(sha)
-        books_urls[bk_slug].add(url)
+            book_cells[bk_slug] = cur_cells
+            book_revoked[bk_slug] = cur_revoked
+            book_one_sided[bk_slug] = cur_one_sided
+            book_stale[bk_slug] = cur_stale
+            book_missing_clock[bk_slug] = cur_missing
+            book_last_captured[bk_slug] = captured_at
 
     books_map = {}
     all_lags = []
-    for bk_slug in sorted(books_cells):
-        newest_q = max(books_quoted[bk_slug])
-        oldest_q = min(books_quoted[bk_slug])
-        shas_sorted = sorted(books_shas[bk_slug])
-        urls_sorted = sorted(books_urls[bk_slug])
-        books_map[bk_slug] = {
-            'cells': books_cells[bk_slug],
-            'cell_details': books_details[bk_slug],
-            'quoted_at': newest_q.isoformat(),
-            'oldest_quoted_at': oldest_q.isoformat(),
-            'lag_minutes': _lag_summary(books_lags[bk_slug]),
+    for bk_slug in sorted(book_cells):
+        cells_for_book = book_cells[bk_slug]
+        if not cells_for_book:
+            continue
+        cells_dict = {}
+        details_dict = {}
+        bk_lags = []
+        bk_quoted = []
+        bk_shas = set()
+        bk_raw_shas = set()
+        bk_urls = set()
+        for score_key in sorted(cells_for_book):
+            _rank, lag_m, eff_odd, detail, q_dt, sha, url, raw_sha = cells_for_book[score_key]
+            cells_dict[score_key] = round(eff_odd, 6)
+            details_dict[score_key] = detail
+            bk_lags.append(lag_m)
+            bk_quoted.append(q_dt)
+            bk_shas.add(sha)
+            if isinstance(raw_sha, str):
+                bk_raw_shas.add(raw_sha)
+            bk_urls.add(url)
+        shas_sorted = sorted(bk_shas)
+        raw_shas_sorted = sorted(bk_raw_shas)
+        urls_sorted = sorted(bk_urls)
+        entry = {
+            'cells': cells_dict,
+            'cell_details': details_dict,
+            'quoted_at': max(bk_quoted).isoformat(),
+            'oldest_quoted_at': min(bk_quoted).isoformat(),
+            'lag_minutes': _lag_summary(bk_lags),
             'source_sha256': shas_sorted[-1],
             'source_sha256s': shas_sorted,
             'source_url': urls_sorted[-1],
         }
-        all_lags.extend(books_lags[bk_slug])
+        if raw_shas_sorted:
+            entry['raw_response_sha256'] = raw_shas_sorted[-1]
+            entry['raw_response_sha256s'] = raw_shas_sorted
+        books_map[bk_slug] = entry
+        all_lags.extend(bk_lags)
 
+    one_sided_cells = [
+        row
+        for bk_slug in sorted(book_one_sided)
+        for _rank, row in book_one_sided[bk_slug].values()
+    ]
     one_sided_sorted = sorted(
         one_sided_cells,
         key=lambda r: (r['bookmaker'], r['score'], aware(r['quoted_at']).astimezone(timezone.utc), r['available_side']),
@@ -1574,8 +1684,8 @@ def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome
         'requested': requested,
         'books': books_map,
         'lags': all_lags,
-        'stale_count': stale_count,
-        'missing_clock_count': missing_clock_count,
+        'stale_count': sum(book_stale.values()),
+        'missing_clock_count': sum(book_missing_clock.values()),
         'one_sided_only_count': len(one_sided_sorted),
         'one_sided_cells': one_sided_sorted,
         'unknown_outcome_count': len(unknown_outcome_ids),
@@ -1856,6 +1966,10 @@ def _summarize_correct_score(
             entry['source_sha256'] = info['source_sha256']
         if 'source_sha256s' in info:
             entry['source_sha256s'] = list(info['source_sha256s'])
+        if 'raw_response_sha256' in info:
+            entry['raw_response_sha256'] = info['raw_response_sha256']
+        if 'raw_response_sha256s' in info:
+            entry['raw_response_sha256s'] = list(info['raw_response_sha256s'])
         book_cell_odds[bk] = entry
     return {
         'status': 'AVAILABLE',

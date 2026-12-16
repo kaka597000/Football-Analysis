@@ -65,7 +65,7 @@ def _oddspapi_payload(fid='id1000001761301153', *, home='Arsenal', away='Chelsea
                     '10336': {
                         'marketActive': True,
                         'outcomes': {
-                            '10344': {  # 1:0
+                            '10337': {  # 1:0 (home-fastest: 10336 + 1 + 0*8)
                                 'players': {
                                     '0': {
                                         'active': True,
@@ -78,7 +78,7 @@ def _oddspapi_payload(fid='id1000001761301153', *, home='Arsenal', away='Chelsea
                                     },
                                 },
                             },
-                            '10353': {  # 2:1
+                            '10346': {  # 2:1 (home-fastest: 10336 + 2 + 1*8)
                                 'players': {
                                     '0': {
                                         'active': True,
@@ -101,8 +101,8 @@ def _oddspapi_payload(fid='id1000001761301153', *, home='Arsenal', away='Chelsea
                     '10336': {
                         'marketActive': True,
                         'outcomes': {
-                            '10344': {'players': {'0': {'active': True, 'price': 7.45, 'changedAt': changed_at}}},
-                            '10353': {'players': {'0': {'active': True, 'price': 8.25, 'changedAt': changed_at}}},
+                            '10337': {'players': {'0': {'active': True, 'price': 7.45, 'changedAt': changed_at}}},
+                            '10346': {'players': {'0': {'active': True, 'price': 8.25, 'changedAt': changed_at}}},
                         },
                     },
                 },
@@ -355,6 +355,110 @@ class CandidateArchiveInputsOddsPapiTests(unittest.TestCase):
         self.assertEqual(cs_entry['status'], 'UNAVAILABLE')
         self.assertEqual(cs_entry['reason'], 'MISSING_RECEIPT')
         self.assertEqual(cs_entry['source_provider'], 'oddspapi')
+
+    def test_targeted_fixtures_429_and_timeout_register_target_and_failed_attempt_for_coverage_audit(self):
+        from datetime import datetime, timedelta, timezone
+        import io
+        from unittest.mock import MagicMock
+        from urllib.error import HTTPError
+        from urllib.parse import urlsplit
+        from runtime.automation import oddspapi_correct_score_snapshot as op
+        from runtime.automation.test_oddspapi_correct_score_snapshot import _FakeHTTPResponse
+
+        now = datetime.now(timezone.utc)
+        ko = (now + timedelta(hours=4)).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+        cutoff = (now + timedelta(hours=1)).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+        board = {
+            'leagues': [{'slug': 'eng.1'}],
+            'events': [
+                {
+                    'id': '920001',
+                    'date': ko,
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '359', 'displayName': 'Arsenal'}},
+                            {'homeAway': 'away', 'team': {'id': '363', 'displayName': 'Chelsea'}},
+                        ],
+                    }],
+                },
+                {
+                    'id': '920002',
+                    'date': ko,
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '364', 'displayName': 'Liverpool'}},
+                            {'homeAway': 'away', 'team': {'id': '382', 'displayName': 'Manchester City'}},
+                        ],
+                    }],
+                },
+            ],
+        }
+        for label, exc_factory in (
+            ('http_429', lambda u: HTTPError(u, 429, 'rate limit', None, io.BytesIO(b'{}'))),
+            ('timeout', lambda u: TimeoutError('timed out')),
+        ):
+            with self.subTest(fixtures_failure=label):
+                data_root = self.root / f'fx-fail-{label}'
+                run_dir = data_root / LEAGUE_RUNS / f'20261220-eng.1-oddspapi-{label}'
+
+                def fake_open(req, timeout=20, _factory=exc_factory):
+                    parsed = urlsplit(req.full_url)
+                    if parsed.netloc == 'site.api.espn.com':
+                        return _FakeHTTPResponse(board, status=200, url=req.full_url)
+                    if parsed.path == '/v4/fixtures':
+                        raise _factory(req.full_url)
+                    raise AssertionError(f'unexpected request {req.full_url}')
+
+                opener = MagicMock()
+                opener.open.side_effect = fake_open
+                op.collect(
+                    run_dir,
+                    competition='eng.1',
+                    date=now.strftime('%Y%m%d'),
+                    match_ids=['espn:920001'],
+                    request_interval_seconds=0,
+                    api_key='TEST_ODDSPAPI_FAIL_KEY_123456',
+                    opener=opener,
+                )
+                idx = load_native_market_index(data_root)
+                self.assertEqual(idx.problems, [])
+                # Exactly 1 target registered and 1 failed attempt recorded for espn:920001
+                self.assertEqual(len(idx.targets['oddspapi_correct_score']), 1)
+                self.assertIn('espn:920001', idx.targets['oddspapi_correct_score'])
+                self.assertEqual(len(idx.attempts['espn:920001']), 1)
+                self.assertEqual(len(idx.attempts.get('espn:920002', {})), 0)
+
+                fx = {
+                    'match_id': 'espn:920001',
+                    'home_id': 'espn:359',
+                    'away_id': 'espn:363',
+                    'home': 'Arsenal',
+                    'away': 'Chelsea',
+                    'kickoff_at': ko,
+                    'cutoff_at': cutoff,
+                    'competition': 'eng.1',
+                    'cohort': 'eng.1',
+                    'stage': 'regular',
+                    'score_basis': 'regulation_90',
+                }
+                fx_path = self.root / f'fx-{label}.json'
+                _write_json(fx_path, fx)
+                report = audit(data_root=data_root, fixture_paths=[fx_path], include_details=True)
+                cs_entry = report['cohorts']['fixture_files']['fixtures'][0]['modes']['retained_at_cutoff']['score_markets']['correct_score']
+                self.assertTrue(cs_entry['requested'])
+                self.assertEqual(cs_entry['status'], 'UNAVAILABLE')
+                self.assertEqual(cs_entry['reason'], 'MISSING_RECEIPT')
+                self.assertEqual(cs_entry['source_provider'], 'oddspapi')
+                # Native OddsPapi target cohort also reports denominator=1, requested=1, missing_receipt=1
+                native_cs = report['cohorts']['native_oddspapi_targets']['modes']['retained_at_cutoff']['all']['score_markets']['correct_score']
+                self.assertEqual(native_cs['total_fixtures'], 1)
+                self.assertEqual(native_cs['requested'], 1)
+                self.assertEqual(native_cs['missing_receipt'], 1)
+                self.assertEqual(native_cs['not_requested'], 0)
 
 
 if __name__ == '__main__':

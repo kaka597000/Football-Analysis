@@ -68,7 +68,7 @@ def _sample_raw_odds(fixture_id='id1000001761301153', *, kickoff='2026-12-20T20:
                     '10336': {
                         'marketActive': True,
                         'outcomes': {
-                            '10344': {  # 1:0
+                            '10337': {  # 1:0 (home-fastest: 10336 + 1 + 0*8)
                                 'players': {
                                     '0': {
                                         'active': True,
@@ -82,7 +82,7 @@ def _sample_raw_odds(fixture_id='id1000001761301153', *, kickoff='2026-12-20T20:
                                     },
                                 },
                             },
-                            '10353': {  # 2:1
+                            '10346': {  # 2:1 (home-fastest: 10336 + 2 + 1*8)
                                 'players': {
                                     '0': {
                                         'active': True,
@@ -107,8 +107,8 @@ def _sample_raw_odds(fixture_id='id1000001761301153', *, kickoff='2026-12-20T20:
                     '10336': {
                         'marketActive': True,
                         'outcomes': {
-                            '10344': {'players': {'0': {'active': True, 'price': 7.35, 'changedAt': changed_at}}},
-                            '10353': {'players': {'0': {'active': True, 'price': 8.15, 'changedAt': changed_at}}},
+                            '10337': {'players': {'0': {'active': True, 'price': 7.35, 'changedAt': changed_at}}},
+                            '10346': {'players': {'0': {'active': True, 'price': 8.15, 'changedAt': changed_at}}},
                         },
                     },
                 },
@@ -119,7 +119,7 @@ def _sample_raw_odds(fixture_id='id1000001761301153', *, kickoff='2026-12-20T20:
                     '10336': {
                         'marketActive': True,
                         'outcomes': {
-                            '10344': {'players': {'0': {'active': True, 'price': 6.9, 'changedAt': changed_at}}},
+                            '10337': {'players': {'0': {'active': True, 'price': 6.9, 'changedAt': changed_at}}},
                         },
                     },
                 },
@@ -136,10 +136,14 @@ class OddsPapiCorrectScoreCollectorTests(unittest.TestCase):
 
     def test_static_market_10336_map_and_optional_cache_loader(self):
         self.assertEqual(len(op.MARKET_10336_OUTCOME_MAP), 64)
+        # Live-verified home-fastest encoding: 10336 + home + away * 8
         self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10336'], '0:0')
-        self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10344'], '1:0')
+        self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10337'], '1:0')
+        self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10338'], '2:0')
+        self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10344'], '0:1')
         self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10345'], '1:1')
-        self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10353'], '2:1')
+        self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10346'], '2:1')
+        self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10353'], '1:2')
         self.assertEqual(op.MARKET_10336_OUTCOME_MAP['10399'], '7:7')
         self.assertNotIn('10400', op.MARKET_10336_OUTCOME_MAP)
 
@@ -151,13 +155,13 @@ class OddsPapiCorrectScoreCollectorTests(unittest.TestCase):
                 'marketId': 10336,
                 'outcomes': [
                     {'outcomeId': 10336, 'outcomeName': '0:0'},
-                    {'outcomeId': 10344, 'outcomeName': '1-0'},
+                    {'outcomeId': 10337, 'outcomeName': '1-0'},
                     {'outcomeId': 99999, 'outcomeName': 'Any Other Score'},
                 ],
             },
         ]), encoding='utf-8')
         loaded = op.load_market_10336_outcome_map(cache_file)
-        self.assertEqual(loaded, {'10336': '0:0', '10344': '1:0'})
+        self.assertEqual(loaded, {'10336': '0:0', '10337': '1:0'})
 
     def test_url_building_host_allowlist_and_apikey_sanitization(self):
         self.assertEqual(op.COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID['eng.1'], 17)
@@ -241,8 +245,14 @@ class OddsPapiCorrectScoreCollectorTests(unittest.TestCase):
         self.assertEqual(receipt['match_id'], 'espn:920001')
 
         persisted_bytes = out_file.read_bytes()
+        expected_raw_bytes = json.dumps(raw_payload, sort_keys=True).encode('utf-8')
         self.assertNotIn(TEST_API_KEY.encode('utf-8'), persisted_bytes)
         self.assertEqual(receipt['sha256'], hashlib.sha256(persisted_bytes).hexdigest())
+        self.assertEqual(receipt['raw_response_sha256'], hashlib.sha256(expected_raw_bytes).hexdigest())
+        self.assertEqual(receipt['raw_response_bytes'], len(expected_raw_bytes))
+        self.assertNotEqual(receipt['raw_response_sha256'], receipt['sha256'])
+        self.assertTrue(receipt['derived_from_raw_response'])
+        self.assertEqual(receipt['derivation'], 'pruned_market_10336_subset')
 
         persisted = json.loads(persisted_bytes.decode('utf-8'))
         self.assertEqual(persisted['fixtureId'], 'id1000001761301153')
@@ -439,6 +449,86 @@ class OddsPapiCorrectScoreCollectorTests(unittest.TestCase):
                 date='20261220',
                 api_key=TEST_API_KEY,
             )
+
+    def test_fixtures_endpoint_429_retains_selected_target_and_per_match_failed_receipt(self):
+        now = datetime.now(timezone.utc)
+        ko = (now + timedelta(hours=3)).replace(microsecond=0).isoformat().replace('+00:00', 'Z')
+        board = {
+            'leagues': [{'slug': 'eng.1'}],
+            'events': [
+                {
+                    'id': '920001',
+                    'date': ko,
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '359', 'displayName': 'Arsenal'}},
+                            {'homeAway': 'away', 'team': {'id': '363', 'displayName': 'Chelsea'}},
+                        ],
+                    }],
+                },
+                {
+                    'id': '920002',
+                    'date': ko,
+                    'season': {'slug': 'regular-season', 'type': 1},
+                    'status': {'type': {'state': 'pre', 'completed': False}},
+                    'competitions': [{
+                        'competitors': [
+                            {'homeAway': 'home', 'team': {'id': '364', 'displayName': 'Liverpool'}},
+                            {'homeAway': 'away', 'team': {'id': '382', 'displayName': 'Manchester City'}},
+                        ],
+                    }],
+                },
+            ],
+        }
+
+        def fake_open(req, timeout=20):
+            parsed = urlsplit(req.full_url)
+            if parsed.netloc == 'site.api.espn.com':
+                return _FakeHTTPResponse(board, status=200, url=req.full_url)
+            if parsed.path == '/v4/fixtures':
+                raise HTTPError(
+                    url=req.full_url,
+                    code=429,
+                    msg='rate limited',
+                    hdrs=None,
+                    fp=io.BytesIO(b'{"error":"rate_limit"}'),
+                )
+            raise AssertionError(f'unexpected call after /v4/fixtures 429: {req.full_url}')
+
+        opener = MagicMock()
+        opener.open.side_effect = fake_open
+        out_dir = self.root / 'fixtures-429'
+        result = op.collect(
+            out_dir,
+            competition='eng.1',
+            date=now.strftime('%Y%m%d'),
+            match_ids=['espn:920001'],
+            request_interval_seconds=0,
+            api_key=TEST_API_KEY,
+            opener=opener,
+        )
+        self.assertEqual(result['status'], 'STOPPED_UPSTREAM_LIMIT')
+        self.assertEqual(result['stopped_reason'], 'ODDSPAPI_HTTP_429')
+        self.assertEqual(result['eligible_fixture_count'], 1)
+        self.assertEqual(result['failed_events'], 1)
+        self.assertEqual(result['target_match_ids'], ['espn:920001'])
+
+        meta_text = (out_dir / 'source-metadata.json').read_text(encoding='utf-8')
+        self.assertNotIn(TEST_API_KEY, meta_text)
+        self.assertNotIn('apiKey', meta_text)
+        meta = json.loads(meta_text)
+        self.assertEqual(len(meta['targets']), 1)
+        self.assertEqual(meta['targets'][0]['match_id'], 'espn:920001')
+        self.assertEqual(meta['fixtures']['status'], 'FAILED')
+        self.assertEqual(meta['fixtures']['http_status'], 429)
+        self.assertEqual(meta['fixtures']['target_match_ids'], ['espn:920001'])
+        self.assertEqual(len(meta['odds']), 1)
+        self.assertEqual(meta['odds'][0]['status'], 'FAILED')
+        self.assertEqual(meta['odds'][0]['match_id'], 'espn:920001')
+        self.assertEqual(meta['odds'][0]['http_status'], 429)
+        self.assertEqual(meta['odds'][0]['failed_stage'], 'fixtures_discovery')
 
 
 if __name__ == '__main__':
