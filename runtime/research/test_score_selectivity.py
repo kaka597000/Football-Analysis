@@ -376,6 +376,68 @@ class MatchAlertsAndLegacyReviewIntegrationTests(unittest.TestCase):
             self.assertEqual(resolved['selective_score_tier'], SELECTIVE_TIER_POOL)
             self.assertEqual(p1, before_p1)
 
+    def test_top3_selection_reads_frozen_model_matrix_for_extreme_tail_when_model_output_omits_matrix(self):
+        from datetime import datetime, timezone
+        from runtime import single_model_review
+
+        mat = _poisson_matrix(1.3, 1.0)
+        # Actual score 0-4 has total goals = 4 (< 6) but matrix cell probability < 0.01
+        self.assertLess(float(mat[0, 4]), 0.01)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / 'freezes'
+            fx = _make_fixture('espn:990205', 'eng.1', 'Arsenal', 'Chelsea')
+            full_model = _make_payload(
+                comp='eng.1', primary='1-0', top3=('1-0', '1-1', '2-1'),
+                wdl='home', tier='tier1_sharp_consensus',
+            )
+            full_model['matrix'] = mat.tolist()
+            # Wrap under model so _frozen_model(payload) resolves to payload['model']
+            wrapped_payload = dict(full_model)
+            wrapped_payload['model'] = deepcopy(full_model)
+            wrapped_payload.pop('matrix')
+            model_receipt = analysis_freeze.save(
+                wrapped_payload, fx, root=root, stage='prematch', track='sharp-consensus-kernel',
+            )
+            batch_fixture = {
+                'match_id': 'slate:2026-12-16-top3',
+                'cutoff_at': datetime.now(timezone.utc).isoformat(),
+                'kickoff_at': fx['kickoff_at'],
+            }
+            top3_payload = {
+                'top3': [{
+                    'rank': 1,
+                    'match_id': 'espn:990205',
+                    'primary': '1-0',
+                    'top3': ['1-0', '1-1', '2-1'],
+                    'wdl': 'home',
+                    'total_line': full_model['full_win_total']['line'],
+                    'total_direction': full_model['full_win_total']['strict_full_win_direction'],
+                    'single_model_reference': model_receipt,
+                }],
+            }
+            analysis_freeze.save(
+                top3_payload, batch_fixture, root=root, stage='prematch', track='top3-selection',
+            )
+
+            eval_records, _ = single_model_review.resolve_top3_eval_records(root)
+            self.assertEqual(len(eval_records), 1)
+            self.assertNotIn('matrix', eval_records[0]['payload'])
+            self.assertNotIn('matrix', eval_records[0]['payload']['model_output'])
+            self.assertIn('matrix', eval_records[0]['payload']['model'])
+
+            results = {
+                'espn:990205': _ft('espn:990205', 0, 4, competition='eng.1', home='Arsenal', away='Chelsea'),
+            }
+            report = single_model_review.review_top3_selections(root, results)
+            row = report['matches'][0]
+            self.assertTrue(row['settled'])
+            self.assertEqual(row['score_error_category'], 'TOTAL_UNDERESTIMATED')
+            self.assertTrue(row['score_error_is_extreme_tail'])
+            self.assertIsNotNone(row['score_error_detail']['actual_cell_prob'])
+            self.assertLess(row['score_error_detail']['actual_cell_prob'], 0.01)
+            self.assertEqual(report['score_error_taxonomy']['full_batch']['extreme_tail_count'], 1)
+
 
 class CandidateArmChangeRateAndCliStderrTests(unittest.TestCase):
     def test_candidate_arm_review_tracks_top1_top3_set_and_wdl_change_rates(self):

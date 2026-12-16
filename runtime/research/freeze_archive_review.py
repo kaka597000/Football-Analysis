@@ -1880,11 +1880,17 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
                 row['wdl_brier'] = round(brier, 6)
             if total_line is not None and total_dir in ('over', 'under') and not total_exclusion:
                 row['asian_total_outcome'] = settle_asian_total(res['total_goals'], total_line, total_dir)
+            frozen_model = _frozen_model(payload)
+            err_matrix = None
+            for candidate_obj in (frozen_model, original, payload):
+                if isinstance(candidate_obj, dict) and candidate_obj.get('matrix') is not None:
+                    err_matrix = candidate_obj['matrix']
+                    break
             err_payload = {
                 'status': status,
                 'primary': primary,
                 'top3': top3,
-                'matrix': original.get('matrix') if isinstance(original, dict) else None,
+                'matrix': err_matrix,
             }
             err_detail = classify_score_error(err_payload, res['score'], primary=primary, top3=top3)
             row['score_error_category'] = err_detail['error_category']
