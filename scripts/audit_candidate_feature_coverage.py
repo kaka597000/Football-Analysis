@@ -50,6 +50,8 @@ COHORTS = {
                              'Cutoff is one microsecond before kickoff.',
     'native_api_football_targets': 'All distinct in-scope ESPN scheduled fixtures from readable API-Football '
                                    'channel boards. Cutoff is one microsecond before kickoff.',
+    'native_oddspapi_targets': 'All distinct targeted ESPN scheduled fixtures from readable OddsPapi Market 10336 '
+                               'correct-score runs. Cutoff is one microsecond before kickoff.',
 }
 DOCS = {
     'provider': 'The Odds API',
@@ -315,6 +317,11 @@ _SCORE_ATTEMPT_MISSING_RECEIPT_STATUSES = frozenset({
     'INVALID_LEAGUE_RESPONSE',
     'INVALID_API_FOOTBALL_REQUEST_CLOCK',
     'INVALID_API_FOOTBALL_RESPONSE',
+    'INVALID_ODDSPAPI_REQUEST_CLOCK',
+    'INVALID_ODDSPAPI_RESPONSE',
+    'ODDSPAPI_REQUEST_TIMEOUT',
+    'ODDSPAPI_HTTP_ERROR',
+    'ODDSPAPI_REQUEST_FAILED',
     'INVALID_ATTACHED_RESPONSE',
     'EXTRA_MARKET_REQUEST_TIMEOUT',
     'EXTRA_MARKET_HTTP_ERROR',
@@ -324,19 +331,26 @@ _SCORE_ATTEMPT_IDENTITY_CONFLICT_STATUSES = frozenset({
     'INVALID_EVENT_REQUEST_BINDING',
     'UNBOUND_ATTACHED_RESPONSE',
 })
+_SCORE_ATTEMPT_UNMATCHED_STATUSES = frozenset({
+    'NO_UPSTREAM_MATCH',
+    'NO_UNIQUE_PROVIDER_EVENT',
+    'UNMATCHED',
+})
 _SCORE_ATTEMPT_CLOCK_ERROR_STATUSES = frozenset({
     'INVALID_EVENT_REQUEST_CLOCK',
     'INVALID_LEAGUE_REQUEST_CLOCK',
     'INVALID_API_FOOTBALL_REQUEST_CLOCK',
+    'INVALID_ODDSPAPI_REQUEST_CLOCK',
 })
 
 
 def _attempt_score_market_fallback(key, attempts, cutoff):
-    """Map unmounted failed archive/attached MarketAttempts within cutoff to score-market reason codes."""
+    """Map unmounted failed or unmatched archive/attached MarketAttempts within cutoff to score-market reason codes."""
     if not cutoff or not attempts:
         return None, None
     missing_provider = None
     conflict_provider = None
+    unmatched_provider = None
     for attempt in attempts:
         if key not in attempt.markets:
             continue
@@ -351,17 +365,26 @@ def _attempt_score_market_fallback(key, attempts, cutoff):
         else:
             if avail_time is None or avail_time > cutoff:
                 continue
-        provider = 'api-football' if attempt.source == 'api_football_odds' else 'the-odds-api'
+        provider = (
+            'oddspapi' if attempt.source == 'oddspapi_correct_score'
+            else 'api-football' if attempt.source == 'api_football_odds'
+            else 'the-odds-api'
+        )
         if attempt.status in _SCORE_ATTEMPT_MISSING_RECEIPT_STATUSES:
             if missing_provider is None:
                 missing_provider = provider
         elif attempt.status in _SCORE_ATTEMPT_IDENTITY_CONFLICT_STATUSES:
             if conflict_provider is None:
                 conflict_provider = provider
+        elif attempt.status in _SCORE_ATTEMPT_UNMATCHED_STATUSES:
+            if unmatched_provider is None:
+                unmatched_provider = provider
     if missing_provider is not None:
         return 'MISSING_RECEIPT', missing_provider
     if conflict_provider is not None:
         return 'IDENTITY_CONFLICT', conflict_provider
+    if unmatched_provider is not None:
+        return 'NO_UPSTREAM_MATCH', unmatched_provider
     return None, None
 
 
@@ -448,6 +471,7 @@ def _mode_summary(rows):
         one_sided_only = sum(r['reason'] == 'ONE_SIDED_ONLY' for r in sm_rows)
         identity_conflict = sum(r['reason'] == 'IDENTITY_CONFLICT' for r in sm_rows)
         missing_receipt = sum(r['reason'] == 'MISSING_RECEIPT' for r in sm_rows)
+        no_upstream_match = sum(r['reason'] == 'NO_UPSTREAM_MATCH' for r in sm_rows)
         market_not_open = sum(r['reason'] == 'MARKET_NOT_OPEN' for r in sm_rows)
         not_requested = sum(r['reason'] == 'NOT_REQUESTED' for r in sm_rows)
         dual_sharp = sum(r['status'] == 'AVAILABLE' and r['has_dual_sharp_books'] for r in sm_rows)
@@ -461,6 +485,7 @@ def _mode_summary(rows):
             'one_sided_only': one_sided_only,
             'identity_conflict': identity_conflict,
             'missing_receipt': missing_receipt,
+            'no_upstream_match': no_upstream_match,
             'market_not_open': market_not_open,
             'not_requested': not_requested,
             'dual_sharp_book_count': dual_sharp,
@@ -582,6 +607,7 @@ def audit(*, data_root=None, freeze_root=None, fixture_paths=(), market_paths=()
         ('native_event_targets', 'event_odds'),
         ('native_league_targets', 'league_odds'),
         ('native_api_football_targets', 'api_football_odds'),
+        ('native_oddspapi_targets', 'oddspapi_correct_score'),
     ):
         if native.targets.get(source):
             cohorts[collection] = (list(native.targets[source].values()),

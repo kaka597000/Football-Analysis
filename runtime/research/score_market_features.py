@@ -1,12 +1,14 @@
-"""Read-only score-related market evidence parser (BTTS, alternate totals, API-Football).
+"""Read-only score-related market evidence parser (BTTS, alternate totals, OddsPapi & API-Football).
 
 Strictly pure-Python stdlib (no numpy/scipy) and strictly read-only:
 - Does NOT alter WCPP-SHARP-KERNEL-1 primary / top3 / wdl / full_win_total outputs.
 - Enforces the 60-minute genuine upstream quote freshness hard contract
   (``quoted_at < captured_at <= cutoff < kickoff`` and ``cutoff - quoted_at <= max_age``).
-- Never substitutes ``captured_at`` / ``query_time`` for genuine provider ``last_update`` / ``update``.
-- Rejects one-sided lines (e.g. Betfair 7.5/8.5 Over-only) explicitly as ``ONE_SIDED_ONLY``.
-- Extracts structural coverage metadata only for API-Football ``correct_score`` (no mechanical full-grid normalization).
+- Never substitutes ``captured_at`` / ``fetched_at`` / ``query_time`` for genuine provider
+  ``last_update`` / ``update`` / ``changedAt``.
+- Rejects one-sided lines/cells explicitly as ``ONE_SIDED_ONLY``.
+- Supports OddsPapi v4 Market 10336 (Correct Score Full Time) with Betfair Exchange
+  Back/Lay mid-probability pricing and Pinnacle active odds, plus API-Football fallback.
 """
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -25,20 +27,32 @@ if __package__ in (None, ''):
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 try:
+    from runtime.automation.oddspapi_correct_score_snapshot import (
+        COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID,
+        CORRECT_SCORE_MARKET_ID as ODDSPAPI_CORRECT_SCORE_MARKET_ID,
+        MARKET_10336_OUTCOME_MAP,
+        ODDSPAPI_HOST,
+        ODDSPAPI_SOCCER_SPORT_ID,
+        ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION,
+    )
     from runtime.quote_contract import (
         API_FOOTBALL_HOST,
         CAPTURE_CLOCK_FIELDS,
         COMPETITION_TO_API_FOOTBALL_LEAGUE_ID,
         COMPETITION_TO_ODDS_SPORT_KEY,
+        KICKOFF_TIME_TOLERANCE,
         _api_football_event_id,
         _api_football_has_errors,
         _find_api_football_odds_entries,
         _resolve_espn_board_sides,
         aware,
         canonical_bookmaker,
+        cross_competition_alias_sides_conflict,
         has_proxy_time_metadata,
         normalize_host,
         public_url,
+        resolve_fixture_team_identities,
+        resolve_reviewed_team_alias,
         retained_capture_time,
         safe_content,
         verify_raw_event_binding,
@@ -50,20 +64,32 @@ try:
         source_receipt_matches,
     )
 except ModuleNotFoundError:
+    from automation.oddspapi_correct_score_snapshot import (
+        COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID,
+        CORRECT_SCORE_MARKET_ID as ODDSPAPI_CORRECT_SCORE_MARKET_ID,
+        MARKET_10336_OUTCOME_MAP,
+        ODDSPAPI_HOST,
+        ODDSPAPI_SOCCER_SPORT_ID,
+        ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION,
+    )
     from quote_contract import (
         API_FOOTBALL_HOST,
         CAPTURE_CLOCK_FIELDS,
         COMPETITION_TO_API_FOOTBALL_LEAGUE_ID,
         COMPETITION_TO_ODDS_SPORT_KEY,
+        KICKOFF_TIME_TOLERANCE,
         _api_football_event_id,
         _api_football_has_errors,
         _find_api_football_odds_entries,
         _resolve_espn_board_sides,
         aware,
         canonical_bookmaker,
+        cross_competition_alias_sides_conflict,
         has_proxy_time_metadata,
         normalize_host,
         public_url,
+        resolve_fixture_team_identities,
+        resolve_reviewed_team_alias,
         retained_capture_time,
         safe_content,
         verify_raw_event_binding,
@@ -93,6 +119,14 @@ _SHA256 = re.compile(r'[a-f0-9]{64}')
 _SCORE_CELL_RE = re.compile(r'^\s*(\d+)\s*[:\-]\s*(\d+)\s*$')
 _OVER_UNDER_RE = re.compile(r'^\s*(over|under)\s+([0-9]+(?:\.[0-9]+)?)\s*$', re.IGNORECASE)
 _EXACT_GOALS_RE = re.compile(r'^\s*(?:(\d+)\+?|more\s+(\d+)|(\d+)\s+or\s+more)\s*$', re.IGNORECASE)
+_ODDSPAPI_FIXTURE_ID_RE = re.compile(r'[A-Za-z0-9_-]+')
+_ODDSPAPI_PREGAME_NAMES = frozenset({'pre-game', 'pregame', 'scheduled', 'not started', 'ns'})
+_ODDSPAPI_EXCHANGE_SLUGS = frozenset({'betfair-ex', 'orbitx', 'matchbook', 'smarkets', 'fair999-ex', 'piwi247-ex', 'sharpxch'})
+_REGIONAL_CHANNEL_SUFFIX_RE = re.compile(
+    r'(?:(?:[_\-\s]+)(?:ex|sb|exchange|sportsbook))?'
+    r'(?:[_\-\s]+)(?:uk|eu|us2?|au|ie|fr|de|es|it|se|nl)$',
+    re.IGNORECASE,
+)
 _INVALID_INPUT = (AttributeError, KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError)
 _LATEST = datetime.max.replace(tzinfo=timezone.utc)
 
@@ -102,13 +136,27 @@ def sharp_bookmaker_family(bookmaker):
     if not isinstance(bookmaker, str):
         return None
     norm = canonical_bookmaker(bookmaker).strip().casefold()
-    if norm == 'pinnacle':
+    if norm == 'pinnacle' or norm.startswith('pinnacle+'):
         return 'pinnacle'
     if norm == 'bet365':
         return 'bet365'
     if norm == 'betfair' or norm.startswith('betfair'):
         return 'betfair'
     return None
+
+
+def bookmaker_family(bookmaker):
+    """Collapse multi-region/multi-channel bookmaker keys to one independent bookmaker family."""
+    if not isinstance(bookmaker, str) or not bookmaker.strip():
+        return None
+    sharp = sharp_bookmaker_family(bookmaker)
+    if sharp is not None:
+        return sharp
+    norm = canonical_bookmaker(bookmaker).strip().casefold()
+    if not norm:
+        norm = bookmaker.strip().casefold()
+    stripped = _REGIONAL_CHANNEL_SUFFIX_RE.sub('', norm).strip(' _-')
+    return stripped or norm
 
 
 def power_devig_2way(odd_a, odd_b):
@@ -167,6 +215,21 @@ def _parse_decimal_odd(value):
     else:
         return None
     return num if math.isfinite(num) and num > 1.0 else None
+
+
+def _parse_nonneg_float(value):
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        num = float(value)
+    elif isinstance(value, str):
+        try:
+            num = float(value.strip())
+        except ValueError:
+            return None
+    else:
+        return None
+    return num if math.isfinite(num) and num >= 0.0 else None
 
 
 def _raw_object(items):
@@ -1039,6 +1102,597 @@ def _parse_api_football_markets(af_captures, cutoff, max_age):
     }
 
 
+def _iter_oddspapi_sources(fixture, retained):
+    """Yield all candidate OddsPapi v4 receipts; deduplication happens strictly post-verification."""
+    for key in ('score_market_captures', 'candidate_market_captures'):
+        captures = fixture.get(key)
+        if isinstance(captures, list):
+            for item in captures:
+                if isinstance(item, dict):
+                    url = item.get('source_url', item.get('url'))
+                    if normalize_host(url) == ODDSPAPI_HOST or item.get('provider') == 'oddspapi':
+                        yield item
+    for sha, proof in retained.items():
+        if not isinstance(proof, dict):
+            continue
+        url = proof.get('url', proof.get('source_url'))
+        if normalize_host(url) == ODDSPAPI_HOST and urlsplit(str(url or '')).path.rstrip('/') == '/v4/odds':
+            yield dict(proof, sha256=sha)
+
+
+def _oddspapi_capture_time(item, sha, url, cutoff):
+    """Read and validate capture/fetch receipt clock strictly at or before cutoff."""
+    if has_proxy_time_metadata(item):
+        raise ValueError('proxy time metadata on oddspapi receipt')
+    probe = dict(item, sha256=sha, url=url)
+    has_cap = any(k in item for k in ('captured_at', 'query_time'))
+    if not has_cap:
+        raw_fetched = item.get('fetched_at')
+        if not isinstance(raw_fetched, str) or not raw_fetched.strip():
+            raise ValueError('missing oddspapi capture clock')
+        probe['captured_at'] = raw_fetched
+    captured = retained_capture_time(probe, cutoff=cutoff).astimezone(timezone.utc)
+    if has_cap and item.get('fetched_at') is not None:
+        if aware(item['fetched_at']).astimezone(timezone.utc) != captured:
+            raise ValueError('oddspapi fetched_at disagrees with captured_at')
+    return captured
+
+
+def _oddspapi_fixture_meta_from_evidence(fixture, item, retained, cutoff, loaded, *, target_fid):
+    """Find verified /v4/fixtures metadata entries matching target_fid, if retained."""
+    candidates = []
+    for container in (item, fixture):
+        for key in ('provider_event_evidence', 'event_evidence'):
+            proof = container.get(key)
+            if isinstance(proof, dict):
+                candidates.append(proof)
+    for sha, proof in retained.items():
+        if isinstance(proof, dict):
+            url = proof.get('url', proof.get('source_url'))
+            if normalize_host(url) == ODDSPAPI_HOST and urlsplit(str(url or '')).path.rstrip('/') == '/v4/fixtures':
+                candidates.append(dict(proof, sha256=sha))
+    matched = []
+    seen_shas = set()
+    for proof in candidates:
+        try:
+            url = proof.get('url', proof.get('source_url'))
+            sha = proof.get('sha256', proof.get('source_sha256'))
+            if not isinstance(url, str) or not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+                continue
+            if sha in seen_shas:
+                continue
+            public_url(url)
+            parsed = urlsplit(url)
+            if normalize_host(url) != ODDSPAPI_HOST or parsed.port not in (None, 443) or parsed.path.rstrip('/') != '/v4/fixtures':
+                continue
+            if not source_receipt_matches(proof, sha, url):
+                continue
+            require_eligible_source_status(proof)
+            _oddspapi_capture_time(proof, sha, url, cutoff)
+            data = _read_verified_raw(proof, sha, loaded)
+            rows = data if isinstance(data, list) else (data.get('fixtures') if isinstance(data, dict) and isinstance(data.get('fixtures'), list) else None)
+            if rows is None:
+                continue
+            seen_shas.add(sha)
+            for entry in rows:
+                if isinstance(entry, dict) and str(entry.get('fixtureId', '')).strip() == target_fid:
+                    matched.append(entry)
+        except _INVALID_INPUT:
+            continue
+    return matched
+
+
+def _oddspapi_match_team_side(target_side, raw_name, *, competition, cutoff):
+    if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(target_side, dict):
+        return False, None
+    raw_norm = raw_name.strip().casefold()
+    t_name = target_side.get('name')
+    if isinstance(t_name, str) and t_name.strip() and not t_name.strip().casefold().startswith('espn:'):
+        if t_name.strip().casefold() == raw_norm:
+            return True, None
+    for prov in ('oddspapi', None):
+        rule = resolve_reviewed_team_alias(
+            target_side,
+            raw_name,
+            competition=competition,
+            provider=prov,
+            cutoff=cutoff,
+        )
+        if rule is not None:
+            return True, rule
+    return False, None
+
+
+def _verify_oddspapi_capture(fixture, item, retained, competition, cutoff, kickoff, loaded):
+    """Return ``(ok_tuple | None, failure_reason | None)`` with strict binding & clock verification."""
+    if not isinstance(item, dict):
+        return None, 'MISSING_RECEIPT'
+    url = item.get('source_url', item.get('url'))
+    sha = item.get('source_sha256', item.get('sha256'))
+    if not isinstance(url, str) or not isinstance(sha, str) or not _SHA256.fullmatch(sha):
+        return None, 'MISSING_RECEIPT'
+    try:
+        public_url(url)
+        parsed_url = urlsplit(url)
+        if (normalize_host(url) != ODDSPAPI_HOST
+                or parsed_url.port not in (None, 443)
+                or parsed_url.path.rstrip('/') != '/v4/odds'):
+            return None, 'MISSING_RECEIPT'
+        if not source_receipt_matches(item, sha, url):
+            return None, 'MISSING_RECEIPT'
+        require_eligible_source_status(item)
+        captured_at = _oddspapi_capture_time(item, sha, url, cutoff)
+        _reference_clocks(item, captured_at, cutoff)
+        query = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
+        url_fid = query.get('fixtureId')
+        item_fid = item.get('provider_match_id')
+        url_fid = url_fid.strip() if isinstance(url_fid, str) and url_fid.strip() else None
+        item_fid = str(item_fid).strip() if isinstance(item_fid, str) and item_fid.strip() else None
+        fid = item_fid or url_fid
+        if (fid is None or not _ODDSPAPI_FIXTURE_ID_RE.fullmatch(fid)
+                or (url_fid is not None and item_fid is not None and url_fid != item_fid)):
+            return None, 'IDENTITY_CONFLICT'
+        if item.get('match_id') not in (None, fixture['match_id']):
+            return None, 'IDENTITY_CONFLICT'
+        raw_response_sha = item.get('raw_response_sha256')
+        if raw_response_sha is not None and (not isinstance(raw_response_sha, str) or not _SHA256.fullmatch(raw_response_sha)):
+            return None, 'MISSING_RECEIPT'
+        response = _read_verified_raw(item, sha, loaded)
+        if not isinstance(response, dict) or response.get('error') or response.get('errors') or response.get('errorCode'):
+            return None, 'MISSING_RECEIPT'
+    except _INVALID_INPUT:
+        return None, 'MISSING_RECEIPT'
+
+    if has_proxy_time_metadata({k: v for k, v in response.items() if k != 'bookmakerOdds'}):
+        return None, 'MISSING_RECEIPT'
+    try:
+        require_eligible_source_status({k: v for k, v in response.items() if k != 'bookmakerOdds'})
+    except _INVALID_INPUT:
+        return None, 'IDENTITY_CONFLICT'
+
+    raw_fid = response.get('fixtureId')
+    if not isinstance(raw_fid, str) or raw_fid.strip() != fid:
+        return None, 'IDENTITY_CONFLICT'
+
+    # Merge event identity metadata from /v4/odds and any verified /v4/fixtures evidence (reject conflicts)
+    event_meta = {
+        k: response.get(k)
+        for k in ('sportId', 'tournamentId', 'participant1Name', 'participant2Name', 'startTime', 'statusId', 'statusName')
+        if response.get(k) is not None
+    }
+    fx_entries = _oddspapi_fixture_meta_from_evidence(fixture, item, retained, cutoff, loaded, target_fid=fid)
+    for fx_entry in fx_entries:
+        for k in ('sportId', 'tournamentId', 'participant1Name', 'participant2Name', 'startTime', 'statusId', 'statusName'):
+            val = fx_entry.get(k)
+            if val is None:
+                continue
+            if k in event_meta:
+                try:
+                    if k == 'startTime':
+                        if aware(event_meta[k]) != aware(val):
+                            return None, 'IDENTITY_CONFLICT'
+                    elif str(event_meta[k]).strip() != str(val).strip():
+                        return None, 'IDENTITY_CONFLICT'
+                except _INVALID_INPUT:
+                    return None, 'IDENTITY_CONFLICT'
+            else:
+                event_meta[k] = val
+
+    # 1. Pre-game, sport, and tournament/competition verification
+    sid = event_meta.get('statusId')
+    if sid is not None and (isinstance(sid, bool) or sid != 0):
+        return None, 'IDENTITY_CONFLICT'
+    sname = event_meta.get('statusName')
+    if sname is not None and (not isinstance(sname, str) or sname.strip().casefold() not in _ODDSPAPI_PREGAME_NAMES):
+        return None, 'IDENTITY_CONFLICT'
+    sport_id = event_meta.get('sportId')
+    if sport_id is not None and (isinstance(sport_id, bool) or sport_id != ODDSPAPI_SOCCER_SPORT_ID):
+        return None, 'IDENTITY_CONFLICT'
+    ev_tid = event_meta.get('tournamentId')
+    if ev_tid is not None:
+        if type(ev_tid) is not int or ev_tid <= 0:
+            return None, 'IDENTITY_CONFLICT'
+        expected_tid = COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID.get(competition)
+        if expected_tid is not None and ev_tid != expected_tid:
+            return None, 'IDENTITY_CONFLICT'
+        mapped_comp = ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION.get(ev_tid)
+        if mapped_comp is not None and mapped_comp != competition:
+            return None, 'IDENTITY_CONFLICT'
+
+    # 2. Strict kickoff verification (must be future prematch within tolerance)
+    raw_start = event_meta.get('startTime')
+    try:
+        start_dt = aware(raw_start).astimezone(timezone.utc)
+    except _INVALID_INPUT:
+        return None, 'IDENTITY_CONFLICT'
+    if not cutoff < start_dt or abs(start_dt - kickoff) > KICKOFF_TIME_TOLERANCE:
+        return None, 'IDENTITY_CONFLICT'
+
+    # 3. Directional home/away team identity (exact or trusted repository reviewed alias ONLY)
+    raw_home = event_meta.get('participant1Name')
+    raw_away = event_meta.get('participant2Name')
+    if (not isinstance(raw_home, str) or not raw_home.strip()
+            or not isinstance(raw_away, str) or not raw_away.strip()
+            or raw_home.strip().casefold() == raw_away.strip().casefold()):
+        return None, 'IDENTITY_CONFLICT'
+
+    board = _identity_board(fixture, item, retained, cutoff, loaded)
+    target_teams = resolve_fixture_team_identities(fixture, identity_board=board, provider='the-odds-api')
+    if (target_teams['home'].get('board_id_conflict') or target_teams['away'].get('board_id_conflict')
+            or any(team['identity_conflict'] for team in target_teams.values())):
+        return None, 'IDENTITY_CONFLICT'
+    if not ((target_teams['home'].get('name') or target_teams['home'].get('id'))
+            and (target_teams['away'].get('name') or target_teams['away'].get('id'))):
+        return None, 'IDENTITY_CONFLICT'
+
+    h_ok, h_rule = _oddspapi_match_team_side(target_teams['home'], raw_home, competition=competition, cutoff=cutoff)
+    a_ok, a_rule = _oddspapi_match_team_side(target_teams['away'], raw_away, competition=competition, cutoff=cutoff)
+    if not (h_ok and a_ok) or cross_competition_alias_sides_conflict(h_rule, a_rule, raw_home, raw_away):
+        return None, 'IDENTITY_CONFLICT'
+
+    return (captured_at, url, sha, fid, response, raw_response_sha), None
+
+
+def _oddspapi_player_zero_node(outcome_obj):
+    if not isinstance(outcome_obj, dict):
+        return None
+    players = outcome_obj.get('players')
+    if not isinstance(players, dict):
+        return None
+    raw_node = players.get('0')
+    if isinstance(raw_node, dict):
+        return raw_node
+    if isinstance(raw_node, list) and len(raw_node) == 1 and isinstance(raw_node[0], dict):
+        return raw_node[0]
+    return None
+
+
+def _parse_oddspapi_correct_score(oddspapi_captures, cutoff, max_age, *, outcome_map=None):
+    """Extract verified OddsPapi Market 10336 (Correct Score Full Time) cell odds.
+
+    Enforces strict per-outcome ``changedAt`` 60-minute freshness (never substitutes
+    ``captured_at`` / ``fetched_at``), Back/Lay mid-probability pricing for exchanges
+    (``betfair-ex``), and ``active=True`` + ``price > 1.0`` for sportsbooks (``pinnacle``).
+
+    Multi-snapshot resolution is strictly chronological and order-independent: if a newer
+    snapshot deactivates a bookmaker, deactivates Market 10336, sets an outcome ``active=False``,
+    or turns an exchange cell one-sided/unavailable, earlier quotes for that bookmaker/cell
+    are explicitly evicted so withdrawn prices can never leak back.
+    """
+    requested = bool(oddspapi_captures)
+    resolved_map = MARKET_10336_OUTCOME_MAP if outcome_map is None else outcome_map
+
+    earliest = datetime.min.replace(tzinfo=timezone.utc)
+    unknown_outcome_ids = set()
+
+    # Chronological per-bookmaker state (latest snapshot state supersedes withdrawn/inactive quotes)
+    book_last_captured = {}
+    book_cells = defaultdict(dict)        # bk_slug -> {score_key: (rank, lag_m, eff_odd, detail, q_dt, sha, url, raw_sha)}
+    book_revoked = defaultdict(dict)      # bk_slug -> {score_key: rank} (for same-captured_at ties)
+    book_one_sided = defaultdict(dict)    # bk_slug -> {score_key: (rank, one_sided_row)}
+    book_stale = Counter()
+    book_missing_clock = Counter()
+
+    ordered_captures = sorted(oddspapi_captures, key=lambda row: (row[0], row[2], row[1]))
+
+    def _evict_bookmaker(bk_slug, cap_dt, *, missing_clock_inc=0):
+        book_cells[bk_slug].clear()
+        book_revoked[bk_slug].clear()
+        book_one_sided[bk_slug].clear()
+        book_stale[bk_slug] = 0
+        book_missing_clock[bk_slug] = missing_clock_inc
+        book_last_captured[bk_slug] = cap_dt
+
+    for cap_row in ordered_captures:
+        captured_at, url, sha, fid, response = cap_row[:5]
+        raw_sha = cap_row[5] if len(cap_row) > 5 else None
+        bookmaker_odds = response.get('bookmakerOdds')
+        if not isinstance(bookmaker_odds, dict):
+            continue
+        for raw_slug, book_obj in sorted(bookmaker_odds.items()):
+            if not isinstance(raw_slug, str) or not raw_slug.strip() or not isinstance(book_obj, dict):
+                continue
+            bk_slug = raw_slug.strip().casefold()
+            prev_cap = book_last_captured.get(bk_slug)
+            is_strictly_newer = prev_cap is None or captured_at > prev_cap
+
+            if book_obj.get('bookmakerIsActive') is False:
+                _evict_bookmaker(bk_slug, captured_at)
+                continue
+            book_meta = {k: v for k, v in book_obj.items() if k != 'markets'}
+            if has_proxy_time_metadata(book_meta):
+                _evict_bookmaker(bk_slug, captured_at, missing_clock_inc=1)
+                continue
+            try:
+                require_eligible_source_status(book_meta)
+            except _INVALID_INPUT:
+                _evict_bookmaker(bk_slug, captured_at)
+                continue
+
+            markets = book_obj.get('markets')
+            if not isinstance(markets, dict):
+                _evict_bookmaker(bk_slug, captured_at)
+                continue
+            market_obj = markets.get(ODDSPAPI_CORRECT_SCORE_MARKET_ID)
+            if not isinstance(market_obj, dict) or market_obj.get('marketActive') is False:
+                _evict_bookmaker(bk_slug, captured_at)
+                continue
+            market_meta = {k: v for k, v in market_obj.items() if k != 'outcomes'}
+            if has_proxy_time_metadata(market_meta):
+                _evict_bookmaker(bk_slug, captured_at, missing_clock_inc=1)
+                continue
+            try:
+                require_eligible_source_status(market_meta)
+            except _INVALID_INPUT:
+                _evict_bookmaker(bk_slug, captured_at)
+                continue
+
+            outcomes = market_obj.get('outcomes')
+            if not isinstance(outcomes, dict):
+                _evict_bookmaker(bk_slug, captured_at)
+                continue
+
+            if is_strictly_newer:
+                cur_cells = {}
+                cur_revoked = {}
+                cur_one_sided = {}
+                cur_stale = 0
+                cur_missing = 0
+            else:
+                cur_cells = book_cells[bk_slug]
+                cur_revoked = book_revoked[bk_slug]
+                cur_one_sided = book_one_sided[bk_slug]
+                cur_stale = book_stale[bk_slug]
+                cur_missing = book_missing_clock[bk_slug]
+
+            def _record_revocation(score_key, rev_rank):
+                prev_rev = cur_revoked.get(score_key)
+                if prev_rev is None or rev_rank > prev_rev:
+                    cur_revoked[score_key] = rev_rank
+                existing = cur_cells.get(score_key)
+                if existing is not None and rev_rank >= existing[0]:
+                    cur_cells.pop(score_key, None)
+
+            for raw_oid, outcome_obj in sorted(outcomes.items()):
+                oid_str = str(raw_oid).strip()
+                score_key = resolved_map.get(oid_str)
+                if score_key is None:
+                    unknown_outcome_ids.add(oid_str)
+                    continue
+                if not isinstance(outcome_obj, dict):
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
+                    continue
+                if has_proxy_time_metadata({k: v for k, v in outcome_obj.items() if k != 'players'}):
+                    cur_missing += 1
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
+                    continue
+                player_node = _oddspapi_player_zero_node(outcome_obj)
+                if player_node is None:
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
+                    continue
+                if has_proxy_time_metadata(player_node):
+                    cur_missing += 1
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
+                    continue
+                try:
+                    require_eligible_source_status(player_node)
+                except _INVALID_INPUT:
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
+                    continue
+
+                ex_meta = player_node.get('exchangeMeta')
+                is_exchange = (
+                    bk_slug in _ODDSPAPI_EXCHANGE_SLUGS
+                    or bk_slug.endswith('-ex')
+                    or isinstance(ex_meta, dict)
+                    or 'availableToBack' in player_node
+                    or 'availableToLay' in player_node
+                )
+
+                # Explicit outcome deactivation supersedes older quotes without needing an active price
+                is_deactivated = (
+                    player_node.get('active') is False
+                    if is_exchange
+                    else player_node.get('active') is not True
+                )
+                raw_changed = player_node.get('changedAt')
+                if is_deactivated:
+                    rev_dt = earliest
+                    if isinstance(raw_changed, str) and raw_changed.strip():
+                        try:
+                            parsed_rev = aware(raw_changed).astimezone(timezone.utc)
+                            if parsed_rev < captured_at:
+                                rev_dt = parsed_rev
+                        except _INVALID_INPUT:
+                            pass
+                    _record_revocation(score_key, (rev_dt if not is_strictly_newer else captured_at, captured_at, sha))
+                    cur_one_sided.pop(score_key, None)
+                    continue
+
+                # Strict genuine per-outcome changedAt timestamp — NEVER substitute captured_at/fetched_at!
+                try:
+                    if not isinstance(raw_changed, str) or not raw_changed.strip():
+                        raise ValueError('missing outcome changedAt')
+                    quoted_at = aware(raw_changed).astimezone(timezone.utc)
+                    if quoted_at >= captured_at:
+                        raise ValueError('outcome changedAt must precede capture')
+                    if 'quoted_at' in player_node and aware(player_node['quoted_at']).astimezone(timezone.utc) != quoted_at:
+                        raise ValueError('conflicting outcome quoted_at')
+                    for clk in ('captured_at', 'query_time', 'fetched_at'):
+                        if clk in player_node and aware(player_node[clk]).astimezone(timezone.utc) != captured_at:
+                            raise ValueError('outcome capture clock mismatch')
+                except _INVALID_INPUT:
+                    cur_missing += 1
+                    _record_revocation(score_key, (captured_at, captured_at, sha))
+                    continue
+
+                lag_minutes = (cutoff - quoted_at).total_seconds() / 60.0
+                is_stale = max_age is not None and (cutoff - quoted_at) > max_age
+                rank = (quoted_at, captured_at, sha)
+
+                if is_exchange:
+                    book_depth = ex_meta if isinstance(ex_meta, dict) else player_node
+                    if has_proxy_time_metadata(book_depth):
+                        cur_missing += 1
+                        _record_revocation(score_key, rank)
+                        continue
+                    back_levels = book_depth.get('availableToBack')
+                    lay_levels = book_depth.get('availableToLay')
+                    back_price, back_size = None, None
+                    lay_price, lay_size = None, None
+                    if isinstance(back_levels, list) and back_levels and isinstance(back_levels[0], dict):
+                        back_price = _parse_decimal_odd(back_levels[0].get('price'))
+                        back_size = _parse_nonneg_float(back_levels[0].get('size'))
+                    if isinstance(lay_levels, list) and lay_levels and isinstance(lay_levels[0], dict):
+                        lay_price = _parse_decimal_odd(lay_levels[0].get('price'))
+                        lay_size = _parse_nonneg_float(lay_levels[0].get('size'))
+                    traded_volume = _parse_nonneg_float(
+                        book_depth.get('tradedVolume', player_node.get('tradedVolume'))
+                    )
+
+                    if back_price is not None and lay_price is not None:
+                        if back_price > lay_price:
+                            _record_revocation(score_key, rank)
+                            continue  # Crossed/corrupt exchange ladder
+                        if is_stale:
+                            cur_stale += 1
+                            _record_revocation(score_key, rank)
+                            continue
+                        prev_rev = cur_revoked.get(score_key)
+                        if prev_rev is not None and rank <= prev_rev:
+                            continue
+                        mid_prob = 0.5 * ((1.0 / back_price) + (1.0 / lay_price))
+                        effective_odd = 1.0 / mid_prob
+                        detail = {
+                            'pricing_basis': 'exchange_mid_probability',
+                            'effective_odd': round(effective_odd, 6),
+                            'implied_prob': round(mid_prob, 6),
+                            'back_price': back_price,
+                            'back_size': back_size,
+                            'lay_price': lay_price,
+                            'lay_size': lay_size,
+                            'traded_volume': traded_volume,
+                            'quoted_at': quoted_at.isoformat(),
+                            'captured_at': captured_at.isoformat(),
+                            'lag_minutes': round(lag_minutes, 3),
+                        }
+                        if score_key not in cur_cells or rank > cur_cells[score_key][0]:
+                            cur_cells[score_key] = (rank, lag_minutes, effective_odd, detail, quoted_at, sha, url, raw_sha)
+                            cur_one_sided.pop(score_key, None)
+                    elif back_price is not None or lay_price is not None:
+                        _record_revocation(score_key, rank)
+                        prev_os = cur_one_sided.get(score_key)
+                        if prev_os is None or rank > prev_os[0]:
+                            cur_one_sided[score_key] = (rank, {
+                                'bookmaker': bk_slug,
+                                'score': score_key,
+                                'available_side': 'back_only' if back_price is not None else 'lay_only',
+                                'back_price': back_price,
+                                'back_size': back_size,
+                                'lay_price': lay_price,
+                                'lay_size': lay_size,
+                                'traded_volume': traded_volume,
+                                'quoted_at': quoted_at.isoformat(),
+                                'stale': is_stale,
+                                'reason': 'ONE_SIDED_ONLY',
+                            })
+                    else:
+                        _record_revocation(score_key, rank)
+                else:
+                    price = _parse_decimal_odd(player_node.get('price'))
+                    if price is None:
+                        _record_revocation(score_key, rank)
+                        continue
+                    if is_stale:
+                        cur_stale += 1
+                        _record_revocation(score_key, rank)
+                        continue
+                    prev_rev = cur_revoked.get(score_key)
+                    if prev_rev is not None and rank <= prev_rev:
+                        continue
+                    detail = {
+                        'pricing_basis': 'sportsbook_decimal_odds',
+                        'effective_odd': price,
+                        'implied_prob': round(1.0 / price, 6),
+                        'active': True,
+                        'quoted_at': quoted_at.isoformat(),
+                        'captured_at': captured_at.isoformat(),
+                        'lag_minutes': round(lag_minutes, 3),
+                    }
+                    if score_key not in cur_cells or rank > cur_cells[score_key][0]:
+                        cur_cells[score_key] = (rank, lag_minutes, price, detail, quoted_at, sha, url, raw_sha)
+
+            book_cells[bk_slug] = cur_cells
+            book_revoked[bk_slug] = cur_revoked
+            book_one_sided[bk_slug] = cur_one_sided
+            book_stale[bk_slug] = cur_stale
+            book_missing_clock[bk_slug] = cur_missing
+            book_last_captured[bk_slug] = captured_at
+
+    books_map = {}
+    all_lags = []
+    for bk_slug in sorted(book_cells):
+        cells_for_book = book_cells[bk_slug]
+        if not cells_for_book:
+            continue
+        cells_dict = {}
+        details_dict = {}
+        bk_lags = []
+        bk_quoted = []
+        bk_shas = set()
+        bk_raw_shas = set()
+        bk_urls = set()
+        for score_key in sorted(cells_for_book):
+            _rank, lag_m, eff_odd, detail, q_dt, sha, url, raw_sha = cells_for_book[score_key]
+            cells_dict[score_key] = round(eff_odd, 6)
+            details_dict[score_key] = detail
+            bk_lags.append(lag_m)
+            bk_quoted.append(q_dt)
+            bk_shas.add(sha)
+            if isinstance(raw_sha, str):
+                bk_raw_shas.add(raw_sha)
+            bk_urls.add(url)
+        shas_sorted = sorted(bk_shas)
+        raw_shas_sorted = sorted(bk_raw_shas)
+        urls_sorted = sorted(bk_urls)
+        entry = {
+            'cells': cells_dict,
+            'cell_details': details_dict,
+            'quoted_at': max(bk_quoted).isoformat(),
+            'oldest_quoted_at': min(bk_quoted).isoformat(),
+            'lag_minutes': _lag_summary(bk_lags),
+            'source_sha256': shas_sorted[-1],
+            'source_sha256s': shas_sorted,
+            'source_url': urls_sorted[-1],
+        }
+        if raw_shas_sorted:
+            entry['raw_response_sha256'] = raw_shas_sorted[-1]
+            entry['raw_response_sha256s'] = raw_shas_sorted
+        books_map[bk_slug] = entry
+        all_lags.extend(bk_lags)
+
+    one_sided_cells = [
+        row
+        for bk_slug in sorted(book_one_sided)
+        for _rank, row in book_one_sided[bk_slug].values()
+    ]
+    one_sided_sorted = sorted(
+        one_sided_cells,
+        key=lambda r: (r['bookmaker'], r['score'], aware(r['quoted_at']).astimezone(timezone.utc), r['available_side']),
+    )
+    return {
+        'requested': requested,
+        'books': books_map,
+        'lags': all_lags,
+        'stale_count': sum(book_stale.values()),
+        'missing_clock_count': sum(book_missing_clock.values()),
+        'one_sided_only_count': len(one_sided_sorted),
+        'one_sided_cells': one_sided_sorted,
+        'unknown_outcome_count': len(unknown_outcome_ids),
+        'unknown_outcome_ids': sorted(unknown_outcome_ids),
+    }
+
+
 def _summarize_btts(quotes, *, source_provider, reason, one_sided_count, evidence):
     if quotes:
         p_yes = float(statistics.median(q['p_yes'] for q in quotes))
@@ -1227,15 +1881,27 @@ def _summarize_alternate_totals(quotes, *, reason, rejected_lines, evidence):
     }
 
 
-def _summarize_correct_score(books_map, lags, *, reason, evidence):
-    """Structural coverage metadata ONLY for correct_score — never mechanical full-grid normalization."""
+def _summarize_correct_score(
+    books_map,
+    lags,
+    *,
+    source_provider='api-football',
+    reason,
+    evidence,
+    one_sided_only_count=0,
+    one_sided_cells=(),
+    unknown_outcome_count=0,
+):
+    """Structural & relative-pricing metadata for correct_score — never mechanical full-grid normalization."""
     if not books_map:
         return {
             'status': 'UNAVAILABLE',
             'reason': reason,
-            'source_provider': 'api-football' if reason != 'NOT_REQUESTED' else None,
+            'source_provider': source_provider if reason != 'NOT_REQUESTED' else None,
             'book_count': 0,
             'books': [],
+            'bookmaker_family_count': 0,
+            'bookmaker_families': [],
             'sharp_book_count': 0,
             'sharp_families': [],
             'sharp_books': [],
@@ -1245,31 +1911,74 @@ def _summarize_correct_score(books_map, lags, *, reason, evidence):
             'median_inverse_odds_sum': None,
             'has_dual_book_shared_cell': False,
             'shared_cell_count': 0,
+            'dispersion': None,
+            'one_sided_only_count': one_sided_only_count,
+            'one_sided_cells': list(one_sided_cells),
+            'unknown_outcome_count': unknown_outcome_count,
             'book_cell_odds': {},
             'lag_minutes': None,
             'evidence': evidence,
         }
 
     books = sorted(books_map)
+    all_families = sorted({bookmaker_family(bk) for bk in books if bookmaker_family(bk) is not None})
     sharp_families = sorted({sharp_bookmaker_family(bk) for bk in books if sharp_bookmaker_family(bk) is not None})
     sharp_books = sorted(bk for bk in books if sharp_bookmaker_family(bk) is not None)
     per_book_counts = {}
     per_book_inv_sum = {}
-    cell_books = defaultdict(set)
+    cell_family_logs = defaultdict(lambda: defaultdict(list))
     for bk in books:
         cells = books_map[bk]['cells']
+        fam = bookmaker_family(bk)
         per_book_counts[bk] = len(cells)
         per_book_inv_sum[bk] = round(sum(1.0 / odd for odd in cells.values()), 6)
-        for score_cell in cells:
-            cell_books[score_cell].add(bk)
-    shared_cells = [cell for cell, bks in cell_books.items() if len(bks) >= 2]
+        if fam is not None:
+            for score_cell, odd in cells.items():
+                cell_family_logs[score_cell][fam].append(math.log(float(odd)))
+    shared_cells = sorted(cell for cell, fams in cell_family_logs.items() if len(fams) >= 2)
+    log_ranges = []
+    for cell in shared_cells:
+        fam_meds = [float(statistics.median(vals)) for vals in cell_family_logs[cell].values()]
+        log_ranges.append(max(fam_meds) - min(fam_meds))
+    dispersion = (
+        {
+            'shared_cell_count': len(shared_cells),
+            'median_log_odds_range': round(float(statistics.median(log_ranges)), 6),
+            'max_log_odds_range': round(float(max(log_ranges)), 6),
+        }
+        if log_ranges else None
+    )
     median_inv_sum = round(float(statistics.median(per_book_inv_sum.values())), 6)
+    book_cell_odds = {}
+    for bk in books:
+        info = books_map[bk]
+        sorted_cells = dict(sorted(info['cells'].items()))
+        entry = {
+            'quoted_at': info['quoted_at'],
+            'sharp_family': sharp_bookmaker_family(bk),
+            'bookmaker_family': bookmaker_family(bk),
+            'cells': sorted_cells,
+            'cell_implied_probs': {cell: round(1.0 / odd, 6) for cell, odd in sorted_cells.items()},
+        }
+        if 'cell_details' in info:
+            entry['cell_details'] = dict(sorted(info['cell_details'].items()))
+        if 'source_sha256' in info:
+            entry['source_sha256'] = info['source_sha256']
+        if 'source_sha256s' in info:
+            entry['source_sha256s'] = list(info['source_sha256s'])
+        if 'raw_response_sha256' in info:
+            entry['raw_response_sha256'] = info['raw_response_sha256']
+        if 'raw_response_sha256s' in info:
+            entry['raw_response_sha256s'] = list(info['raw_response_sha256s'])
+        book_cell_odds[bk] = entry
     return {
         'status': 'AVAILABLE',
         'reason': None,
-        'source_provider': 'api-football',
+        'source_provider': source_provider,
         'book_count': len(books),
         'books': books,
+        'bookmaker_family_count': len(all_families),
+        'bookmaker_families': all_families,
         'sharp_book_count': len(sharp_families),
         'sharp_families': sharp_families,
         'sharp_books': sharp_books,
@@ -1279,13 +1988,11 @@ def _summarize_correct_score(books_map, lags, *, reason, evidence):
         'median_inverse_odds_sum': median_inv_sum,
         'has_dual_book_shared_cell': len(shared_cells) > 0,
         'shared_cell_count': len(shared_cells),
-        'book_cell_odds': {
-            bk: {
-                'quoted_at': books_map[bk]['quoted_at'],
-                'cells': dict(sorted(books_map[bk]['cells'].items())),
-            }
-            for bk in books
-        },
+        'dispersion': dispersion,
+        'one_sided_only_count': one_sided_only_count,
+        'one_sided_cells': list(one_sided_cells),
+        'unknown_outcome_count': unknown_outcome_count,
+        'book_cell_odds': book_cell_odds,
         'lag_minutes': _lag_summary(lags),
         'evidence': evidence,
     }
@@ -1345,7 +2052,7 @@ def _unavailable_bundle(reason, evidence):
     return {
         'btts': _summarize_btts([], source_provider=None, reason=reason, one_sided_count=0, evidence=evidence),
         'alternate_totals': _summarize_alternate_totals([], reason=reason, rejected_lines=[], evidence=evidence),
-        'correct_score': _summarize_correct_score({}, [], reason=reason, evidence=evidence),
+        'correct_score': _summarize_correct_score({}, [], source_provider=None, reason=reason, evidence=evidence),
         'api_football_secondary': {
             'btts': _summarize_btts([], source_provider=None, reason=reason, one_sided_count=0, evidence=evidence),
             'exact_goals': _summarize_af_exact_goals({}, [], reason=reason),
@@ -1355,16 +2062,21 @@ def _unavailable_bundle(reason, evidence):
     }
 
 
-def score_market_features(fixture, *, max_age=MAXIMUM_QUOTE_AGE):
-    """Read-only extraction of BTTS, alternate_totals, and API-Football score-market evidence."""
+def score_market_features(fixture, *, max_age=MAXIMUM_QUOTE_AGE, oddspapi_outcome_map=None):
+    """Read-only extraction of BTTS, alternate_totals, OddsPapi Market 10336, and API-Football evidence."""
+    empty_ev = {
+        'verified_odds_api_captures': 0,
+        'verified_api_football_captures': 0,
+        'verified_oddspapi_captures': 0,
+    }
     if not isinstance(fixture, dict):
-        return _unavailable_bundle('IDENTITY_CONFLICT', {'verified_odds_api_captures': 0, 'verified_api_football_captures': 0})
+        return _unavailable_bundle('IDENTITY_CONFLICT', empty_ev)
     try:
         if max_age is not None and (not isinstance(max_age, timedelta) or max_age < timedelta(0)):
             raise ValueError('invalid max_age')
         raw_cutoff = fixture.get('cutoff_at')
         if raw_cutoff is None:
-            return _unavailable_bundle('MISSING_RECEIPT', {'verified_odds_api_captures': 0, 'verified_api_football_captures': 0})
+            return _unavailable_bundle('MISSING_RECEIPT', empty_ev)
         cutoff = aware(raw_cutoff).astimezone(timezone.utc)
         kickoff = aware(fixture['kickoff_at']).astimezone(timezone.utc)
         competition = (fixture.get('competition') or fixture['cohort']).split(':', 1)[0].strip().casefold()
@@ -1374,7 +2086,7 @@ def score_market_features(fixture, *, max_age=MAXIMUM_QUOTE_AGE):
                 or any(fixture.get(k) not in (None, 'regulation_90') for k in ('score_basis', 'period'))):
             raise ValueError('invalid fixture context')
     except _INVALID_INPUT:
-        return _unavailable_bundle('IDENTITY_CONFLICT', {'verified_odds_api_captures': 0, 'verified_api_football_captures': 0})
+        return _unavailable_bundle('IDENTITY_CONFLICT', empty_ev)
 
     sport = COMPETITION_TO_ODDS_SPORT_KEY.get(competition)
     retained = fixture.get('quote_source_evidence')
@@ -1421,16 +2133,40 @@ def score_market_features(fixture, *, max_age=MAXIMUM_QUOTE_AGE):
         af_failures['IDENTITY_CONFLICT'] += 1
         af_captures = []
 
+    # 3. Verify OddsPapi v4 Market 10336 captures (primary low-vig Correct Score source)
+    oddspapi_captures_by_key = {}
+    oddspapi_failures = Counter()
+    for item in _iter_oddspapi_sources(fixture, retained):
+        verified, fail_reason = _verify_oddspapi_capture(
+            fixture, item, retained, competition, cutoff, kickoff, loaded,
+        )
+        if verified is not None:
+            op_key = verified[:4]  # (captured_at, url, sha, fid)
+            oddspapi_captures_by_key.setdefault(op_key, verified)
+        elif fail_reason is not None:
+            oddspapi_failures[fail_reason] += 1
+    oddspapi_captures = list(oddspapi_captures_by_key.values())
+
+    oddspapi_event_conflict = len({row[3] for row in oddspapi_captures}) > 1
+    if oddspapi_event_conflict:
+        oddspapi_failures['IDENTITY_CONFLICT'] += 1
+        oddspapi_captures = []
+
     odds_parsed = _parse_odds_api_btts_and_alt_totals(odds_captures, cutoff, max_age)
     af_parsed = _parse_api_football_markets(af_captures, cutoff, max_age)
+    oddspapi_parsed = _parse_oddspapi_correct_score(
+        oddspapi_captures, cutoff, max_age, outcome_map=oddspapi_outcome_map,
+    )
 
     base_evidence = {
         'cutoff_at': cutoff.isoformat(),
         'max_quote_age_seconds': max_age.total_seconds() if max_age is not None else None,
         'verified_odds_api_captures': len(odds_captures),
         'verified_api_football_captures': len(af_captures),
+        'verified_oddspapi_captures': len(oddspapi_captures),
         'odds_api_capture_failures': dict(odds_failures),
         'api_football_capture_failures': dict(af_failures),
+        'oddspapi_capture_failures': dict(oddspapi_failures),
     }
 
     def _pick_odds_reason(mkey, parsed_section):
@@ -1463,6 +2199,21 @@ def score_market_features(fixture, *, max_age=MAXIMUM_QUOTE_AGE):
             return 'MARKET_NOT_OPEN'
         return 'NOT_REQUESTED'
 
+    def _pick_oddspapi_reason():
+        if oddspapi_parsed['stale_count'] > 0:
+            return 'STALE_OVER_60M'
+        if oddspapi_parsed['one_sided_only_count'] > 0:
+            return 'ONE_SIDED_ONLY'
+        if oddspapi_parsed['missing_clock_count'] > 0:
+            return 'MISSING_RECEIPT'
+        if oddspapi_event_conflict or oddspapi_failures.get('IDENTITY_CONFLICT'):
+            return 'IDENTITY_CONFLICT'
+        if oddspapi_failures.get('MISSING_RECEIPT'):
+            return 'MISSING_RECEIPT'
+        if oddspapi_parsed['requested']:
+            return 'MARKET_NOT_OPEN'
+        return 'NOT_REQUESTED'
+
     # Assemble alternate_totals (The Odds API)
     alt_data = odds_parsed['alternate_totals']
     alt_reason = None if alt_data['quotes'] else _pick_odds_reason('alternate_totals', alt_data)
@@ -1473,15 +2224,67 @@ def score_market_features(fixture, *, max_age=MAXIMUM_QUOTE_AGE):
         evidence=dict(base_evidence, market_requested=alt_data['requested']),
     )
 
-    # Assemble API-Football secondary markets
-    cs_data = af_parsed['correct_score']
-    cs_reason = None if cs_data['books'] else _pick_af_reason(cs_data['stale_count'])
-    correct_score_out = _summarize_correct_score(
-        cs_data['books'],
-        cs_data['lags'],
-        reason=cs_reason,
+    # Assemble Correct Score (OddsPapi Market 10336 primary, API-Football secondary fallback)
+    cs_af_data = af_parsed['correct_score']
+    cs_af_reason = None if cs_af_data['books'] else _pick_af_reason(cs_af_data['stale_count'])
+    af_cs_out = _summarize_correct_score(
+        cs_af_data['books'],
+        cs_af_data['lags'],
+        source_provider='api-football',
+        reason=cs_af_reason,
         evidence=dict(base_evidence, market_requested=af_parsed['requested']),
     )
+    if oddspapi_parsed['books']:
+        correct_score_out = _summarize_correct_score(
+            oddspapi_parsed['books'],
+            oddspapi_parsed['lags'],
+            source_provider='oddspapi',
+            reason=None,
+            evidence=dict(
+                base_evidence,
+                market_requested=True,
+                secondary_provider_status=af_cs_out['status'],
+                unknown_outcome_ids=oddspapi_parsed['unknown_outcome_ids'],
+            ),
+            one_sided_only_count=oddspapi_parsed['one_sided_only_count'],
+            one_sided_cells=oddspapi_parsed['one_sided_cells'],
+            unknown_outcome_count=oddspapi_parsed['unknown_outcome_count'],
+        )
+    elif cs_af_data['books']:
+        correct_score_out = dict(
+            af_cs_out,
+            evidence=dict(
+                af_cs_out['evidence'],
+                primary_oddspapi_reason=_pick_oddspapi_reason(),
+            ),
+        )
+    else:
+        oddspapi_cs_reason = _pick_oddspapi_reason()
+        if oddspapi_cs_reason != 'NOT_REQUESTED':
+            chosen_cs_reason = oddspapi_cs_reason
+            chosen_cs_provider = 'oddspapi'
+        elif cs_af_reason != 'NOT_REQUESTED':
+            chosen_cs_reason = cs_af_reason
+            chosen_cs_provider = 'api-football'
+        else:
+            chosen_cs_reason = 'NOT_REQUESTED'
+            chosen_cs_provider = None
+        correct_score_out = _summarize_correct_score(
+            {},
+            [],
+            source_provider=chosen_cs_provider,
+            reason=chosen_cs_reason,
+            evidence=dict(
+                base_evidence,
+                market_requested=oddspapi_parsed['requested'] or af_parsed['requested'],
+                oddspapi_reason=oddspapi_cs_reason,
+                api_football_reason=cs_af_reason,
+                unknown_outcome_ids=oddspapi_parsed['unknown_outcome_ids'],
+            ),
+            one_sided_only_count=oddspapi_parsed['one_sided_only_count'],
+            one_sided_cells=oddspapi_parsed['one_sided_cells'],
+            unknown_outcome_count=oddspapi_parsed['unknown_outcome_count'],
+        )
 
     af_btts_data = af_parsed['btts']
     af_btts_reason = None if af_btts_data['quotes'] else _pick_af_reason(
