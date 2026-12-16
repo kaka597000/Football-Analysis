@@ -120,7 +120,7 @@ _SCORE_CELL_RE = re.compile(r'^\s*(\d+)\s*[:\-]\s*(\d+)\s*$')
 _OVER_UNDER_RE = re.compile(r'^\s*(over|under)\s+([0-9]+(?:\.[0-9]+)?)\s*$', re.IGNORECASE)
 _EXACT_GOALS_RE = re.compile(r'^\s*(?:(\d+)\+?|more\s+(\d+)|(\d+)\s+or\s+more)\s*$', re.IGNORECASE)
 _ODDSPAPI_FIXTURE_ID_RE = re.compile(r'[A-Za-z0-9_-]+')
-_ODDSPAPI_PREGAME_NAMES = frozenset({'pre-game', 'pregame', 'scheduled', 'not started', 'ns'})
+_ODDSPAPI_PREGAME_NAMES = frozenset({'pre-game', 'pregame', 'scheduled', 'not started', 'ns', 'upcoming'})
 _ODDSPAPI_EXCHANGE_SLUGS = frozenset({'betfair-ex', 'orbitx', 'matchbook', 'smarkets', 'fair999-ex', 'piwi247-ex', 'sharpxch'})
 _REGIONAL_CHANNEL_SUFFIX_RE = re.compile(
     r'(?:(?:[_\-\s]+)(?:ex|sb|exchange|sportsbook))?'
