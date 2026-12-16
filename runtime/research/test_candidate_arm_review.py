@@ -364,7 +364,7 @@ class CandidateArmReviewTests(unittest.TestCase):
             self.assertEqual(full_arms[legacy]['metrics']['wdl']['paired_count'], 2, legacy)
         markdown = freeze_archive_review.render_markdown(report)
         self.assertIn(f'| 全批 | `{DRAW_AWARE_ARM}` | 0 / 0 / 0 / 2 / 0 |', markdown)
-        self.assertIn(f'| 全批 | `{DRAW_AWARE_ARM}` | 胜平负 | 0/2（0.0%） / 0/2（0.0%） | 0/0（-） | 0/0（-） | 0 / 0 / 待累积 |',
+        self.assertIn(f'| 全批 | `{DRAW_AWARE_ARM}` | 胜平负 | 0/2（0.0%） / 0/2（0.0%） | 0/0（-） | 0/0（-） | 0/0（-） | 0 / 0 / 待累积 |',
                       markdown)
 
     def test_draw_aware_wdl_forward_pairing_gained_lost_and_net_gain(self):

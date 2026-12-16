@@ -338,18 +338,31 @@ def _read_result(row):
 def _settle_metrics(baseline, candidate, result, settle):
     actual_score, actual_wdl, goals = (result[key] for key in ('actual_score', 'actual_wdl', 'actual_total_goals'))
     hits = {
-        'top1': (baseline['primary'] == actual_score, candidate['primary'] == actual_score),
-        'top3': (actual_score in baseline['top3'], actual_score in candidate['top3']),
-        'wdl': (baseline['wdl'] == actual_wdl, candidate['wdl'] == actual_wdl),
+        'top1': (
+            baseline['primary'] == actual_score,
+            candidate['primary'] == actual_score,
+            candidate['primary'] != baseline['primary'],
+        ),
+        'top3': (
+            actual_score in baseline['top3'],
+            actual_score in candidate['top3'],
+            set(candidate['top3']) != set(baseline['top3']),
+        ),
+        'wdl': (
+            baseline['wdl'] == actual_wdl,
+            candidate['wdl'] == actual_wdl,
+            candidate['wdl'] != baseline['wdl'],
+        ),
     }
-    metrics = {key: {'baseline_hit': a_hit, 'candidate_hit': arm_hit}
-               for key, (a_hit, arm_hit) in hits.items()}
+    metrics = {key: {'baseline_hit': a_hit, 'candidate_hit': arm_hit, 'changed': changed}
+               for key, (a_hit, arm_hit, changed) in hits.items()}
     a_total, arm_total = (settle(goals, baseline['line'], picks['total_direction']) for picks in (baseline, candidate))
     metrics['asian_total'] = {
         'baseline_outcome': a_total,
         'candidate_outcome': arm_total,
         'baseline_hit': None if a_total == 'push' else a_total == 'win',
         'candidate_hit': None if arm_total == 'push' else arm_total == 'win',
+        'changed': candidate['total_direction'] != baseline['total_direction'],
     }
     return metrics
 
@@ -411,6 +424,7 @@ def _wilson(hits, count):
 def _paired_metric(pairs, metric, cohort_count, batch_count, rate):
     paired = [pair for pair in pairs if pair['baseline_hit'] is not None and pair['candidate_hit'] is not None]
     count = len(paired)
+    changed_count = sum(1 for pair in paired if pair.get('changed'))
     baseline_hits = sum(pair['baseline_hit'] for pair in paired)
     candidate_hits = sum(pair['candidate_hit'] for pair in paired)
     gained_count = sum(pair['candidate_hit'] and not pair['baseline_hit'] for pair in paired)
@@ -419,6 +433,8 @@ def _paired_metric(pairs, metric, cohort_count, batch_count, rate):
         'paired_count': count,
         'cohort_coverage': rate(count, cohort_count),
         'batch_coverage': rate(count, batch_count),
+        'changed_count': changed_count,
+        'changed_rate': rate(changed_count, count),
         'baseline_hits': baseline_hits,
         'baseline_rate': rate(baseline_hits, count),
         'baseline_wilson_95': _wilson(baseline_hits, count),
@@ -472,17 +488,68 @@ def _arm_summary(matches, name, batch_count, rate):
         and match['result']['state'] == 'SETTLED'
         and set(match['arms'][name]['picks']['top3']) != set(match['arms'][BASELINE_ARM]['picks']['top3'])
     )
+    changed_wdl_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and match['arms'][name]['picks']['wdl'] != match['arms'][BASELINE_ARM]['picks']['wdl']
+    )
+    changed_wdl_settled_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and match['forward_pairable']
+        and match['result']['state'] == 'SETTLED'
+        and match['arms'][name]['picks']['wdl'] != match['arms'][BASELINE_ARM]['picks']['wdl']
+    )
+    changed_total_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and match['arms'][name]['picks']['total_direction'] != match['arms'][BASELINE_ARM]['picks']['total_direction']
+    )
+    changed_total_settled_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and match['forward_pairable']
+        and match['result']['state'] == 'SETTLED'
+        and match['arms'][name]['picks']['total_direction'] != match['arms'][BASELINE_ARM]['picks']['total_direction']
+    )
+    changed_any_count = sum(
+        1 for match in matches
+        if match['arms'][name]['status'] == 'AVAILABLE'
+        and match['arms'][BASELINE_ARM]['status'] == 'AVAILABLE'
+        and (
+            match['arms'][name]['picks']['primary'] != match['arms'][BASELINE_ARM]['picks']['primary']
+            or set(match['arms'][name]['picks']['top3']) != set(match['arms'][BASELINE_ARM]['picks']['top3'])
+            or match['arms'][name]['picks']['wdl'] != match['arms'][BASELINE_ARM]['picks']['wdl']
+            or match['arms'][name]['picks']['total_direction'] != match['arms'][BASELINE_ARM]['picks']['total_direction']
+        )
+    )
     return {
         'lifecycle_status': 'RETIRED' if name in RETIRED_SHADOW_ARMS else 'ACTIVE',
         **{f'{key.lower()}_count': statuses[key] for key in _STATUSES},
         'available_cohort_coverage': rate(statuses['AVAILABLE'], len(matches)),
         'available_batch_coverage': rate(statuses['AVAILABLE'], batch_count),
+        'changed_count': changed_any_count,
+        'changed_rate': rate(changed_any_count, statuses['AVAILABLE']),
+        'changed_top1_count': changed_primary_count,
+        'changed_top1_rate': rate(changed_primary_count, statuses['AVAILABLE']),
         'changed_primary_count': changed_primary_count,
         'changed_primary_settled_count': changed_primary_settled_count,
         'changed_primary_rate': rate(changed_primary_count, statuses['AVAILABLE']),
+        'changed_top3_set_count': changed_alternates_count,
+        'changed_top3_set_rate': rate(changed_alternates_count, statuses['AVAILABLE']),
         'changed_alternates_count': changed_alternates_count,
         'changed_alternates_settled_count': changed_alternates_settled_count,
         'changed_alternates_rate': rate(changed_alternates_count, statuses['AVAILABLE']),
+        'changed_wdl_count': changed_wdl_count,
+        'changed_wdl_settled_count': changed_wdl_settled_count,
+        'changed_wdl_rate': rate(changed_wdl_count, statuses['AVAILABLE']),
+        'changed_total_count': changed_total_count,
+        'changed_total_settled_count': changed_total_settled_count,
+        'changed_total_rate': rate(changed_total_count, statuses['AVAILABLE']),
         'forward_pairable_count': forward_count,
         'source_blocked_count': statuses['AVAILABLE'] - forward_count,
         'settled_count': results['AVAILABLE', 'SETTLED'],
@@ -599,12 +666,32 @@ def candidate_arms_markdown(section, fmt_pct):
                 f"/ {arm['rejected_result_count']} | {arm['fallback_settled_count']} / {arm['fallback_pending_count']} "
                 f"/ {arm['fallback_rejected_result_count']} |"
             )
+    lines.extend([
+        '',
+        '| 分组 | 冻结臂 | 有效覆盖率（分组 / 全批） | 总改单（场次 / 率） | Top1 改单 | Top3 集合改单 | 胜平负改单 |',
+        '| --- | --- | --- | --- | --- | --- | --- |',
+    ])
+    for key in groups:
+        group = cohorts[key]
+        for name, arm in _ordered_arm_items(group['arms']):
+            avail = arm['available_count']
+            cov = (
+                f"{avail}/{group['match_count']}（{fmt_pct(arm['available_cohort_coverage'])}） / "
+                f"{avail}/{section['batch_count']}（{fmt_pct(arm['available_batch_coverage'])}）"
+            )
+            any_chg = f"{arm['changed_count']}/{avail}（{fmt_pct(arm['changed_rate'])}）"
+            top1_chg = f"{arm['changed_top1_count']}/{avail}（{fmt_pct(arm['changed_top1_rate'])}）"
+            top3_chg = f"{arm['changed_top3_set_count']}/{avail}（{fmt_pct(arm['changed_top3_set_rate'])}）"
+            wdl_chg = f"{arm['changed_wdl_count']}/{avail}（{fmt_pct(arm['changed_wdl_rate'])}）"
+            lines.append(
+                f"| {_COHORTS[key]} | {_arm_label(name, arm)} | {cov} | {any_chg} | {top1_chg} | {top3_chg} | {wdl_chg} |"
+            )
     if not any(arm['metrics']['top1']['paired_count'] for arm in cohorts['full_batch']['arms'].values()):
         return [*lines, '', '候选同场结算证据待累积。']
     lines.extend([
         '',
-        '| 分组 | 冻结臂 | 指标 | 配对覆盖（分组 / 全批） | A 命中与区间 | 候选命中与区间 | 改对 / 改错 / 净增 |',
-        '| --- | --- | --- | --- | --- | --- | --- |',
+        '| 分组 | 冻结臂 | 指标 | 配对覆盖（分组 / 全批） | 改单（场次 / 率） | A 命中与区间 | 候选命中与区间 | 改对 / 改错 / 净增 |',
+        '| --- | --- | --- | --- | --- | --- | --- | --- |',
     ])
     for key in groups:
         group = cohorts[key]
@@ -617,10 +704,11 @@ def candidate_arms_markdown(section, fmt_pct):
                 coverage = f"{count}/{group['match_count']}（{cohort_coverage}） / {count}/{section['batch_count']}（{batch_coverage}）"
                 if metric == 'asian_total' and stats['push_count']:
                     coverage += f"（走盘 {stats['push_count']}）"
+                changed_cell = f"{stats['changed_count']}/{count}（{fmt_pct(stats['changed_rate'])}）"
                 net = '待累积' if stats['net_gain'] is None else f"{stats['net_gain']:+d}"
                 lines.append(
                     f"| {_COHORTS[key]} | {_arm_label(name, arm)} | {_METRICS[metric]} | {coverage} "
-                    f"| {_markdown_rate(stats, 'baseline', fmt_pct)} | {_markdown_rate(stats, 'candidate', fmt_pct)} "
+                    f"| {changed_cell} | {_markdown_rate(stats, 'baseline', fmt_pct)} | {_markdown_rate(stats, 'candidate', fmt_pct)} "
                     f"| {stats['gained_count']} / {stats['lost_count']} / {net} |"
                 )
     lines.extend([

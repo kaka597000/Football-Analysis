@@ -51,6 +51,13 @@ try:
     from runtime.research.published_freeze_reference import published_model_reference
     from runtime.research.review_evidence_dimensions import qualification_dimensions
     from runtime.research.review_market_diagnostics import market_diagnostics_markdown, review_market_diagnostics
+    from runtime.research.score_selectivity import (
+        ERROR_CATEGORIES,
+        SELECTIVE_TIER_POOL,
+        classify_score_error,
+        resolve_score_selectivity,
+        summarize_score_errors,
+    )
     from runtime.storage_lock import exclusive_lock
 except ModuleNotFoundError:
     from quote_contract import (
@@ -75,6 +82,13 @@ except ModuleNotFoundError:
     from research.published_freeze_reference import published_model_reference
     from research.review_evidence_dimensions import qualification_dimensions
     from research.review_market_diagnostics import market_diagnostics_markdown, review_market_diagnostics
+    from research.score_selectivity import (
+        ERROR_CATEGORIES,
+        SELECTIVE_TIER_POOL,
+        classify_score_error,
+        resolve_score_selectivity,
+        summarize_score_errors,
+    )
     from storage_lock import exclusive_lock
 
 
@@ -1741,6 +1755,24 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
             total_exclusion = ('SELECTED_TOTAL_LINE_NOT_IN_BOUND_QUOTE' if selection
                                else 'PUBLISHED_TOTAL_LINE_NOT_IN_BOUND_QUOTE')
     original_total = original.get('full_win_total') or {}
+    selectivity = resolve_score_selectivity(payload, fixture=fixture)
+    selectivity_summary = {
+        key: selectivity.get(key)
+        for key in (
+            'status',
+            'selective_score_tier',
+            'matrix_shannon_entropy',
+            'top3_cumulative_prob',
+            'total_goals_std',
+            'expected_goals',
+            'clean_sheet_any_prob',
+            'btts_yes_prob',
+            'score_regime',
+            'reasons',
+        )
+    }
+    if selectivity.get('reason') is not None:
+        selectivity_summary['reason'] = selectivity['reason']
     row = {
         'match_id': mid,
         'freeze_id': rec.get('freeze_id'),
@@ -1792,6 +1824,8 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         'predicted_wdl': pred_wdl,
         'predicted_wdl_probability': pred_wdl_prob,
         'wdl_confidence_tier': wdl_conf_tier,
+        'selective_score_tier': selectivity_summary['selective_score_tier'] or 'UNAVAILABLE',
+        'score_selectivity': selectivity_summary,
         'predicted_total_line': total_line,
         'predicted_total_direction': total_dir,
         'settled': False,
@@ -1813,6 +1847,9 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         'wdl_brier': None,
         'wdl_log_loss': None,
         'asian_total_outcome': None,
+        'score_error_category': 'UNAVAILABLE',
+        'score_error_is_extreme_tail': None,
+        'score_error_detail': None,
     }
 
     if total_exclusion:
@@ -1843,6 +1880,16 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
                 row['wdl_brier'] = round(brier, 6)
             if total_line is not None and total_dir in ('over', 'under') and not total_exclusion:
                 row['asian_total_outcome'] = settle_asian_total(res['total_goals'], total_line, total_dir)
+            err_payload = {
+                'status': status,
+                'primary': primary,
+                'top3': top3,
+                'matrix': original.get('matrix') if isinstance(original, dict) else None,
+            }
+            err_detail = classify_score_error(err_payload, res['score'], primary=primary, top3=top3)
+            row['score_error_category'] = err_detail['error_category']
+            row['score_error_is_extreme_tail'] = err_detail['is_extreme_tail']
+            row['score_error_detail'] = err_detail
     return row
 
 
@@ -2073,6 +2120,13 @@ def _evaluate_review(
             'high_scoring_alert': _bucket_breakdown(rows, lambda r: r['high_scoring_alert_level']),
             'upset_alert': _bucket_breakdown(rows, lambda r: r['upset_alert_level']),
             'wdl_confidence_tier': _bucket_breakdown(rows, lambda r: r['wdl_confidence_tier']),
+            'selective_score_tier': _bucket_breakdown(rows, lambda r: r['selective_score_tier']),
+        },
+        'score_error_taxonomy': {
+            'full_batch': summarize_score_errors(rows),
+            'selective_score_pool': summarize_score_errors(
+                [r for r in rows if r.get('selective_score_tier') == SELECTIVE_TIER_POOL]
+            ),
         },
         'matches': rows,
     }
@@ -2218,6 +2272,7 @@ def render_markdown(report):
         ('high_scoring_alert', '大比分/打穿预警 (`high_scoring_alert`)'),
         ('upset_alert', '冷门预警 (`upset_alert`)'),
         ('wdl_confidence_tier', '胜平负置信度×冷门预警分层 (`wdl_confidence_tier`)'),
+        ('selective_score_tier', '比分精选池分桶 (`selective_score_tier`)'),
     ]
     for key, title in bucket_titles:
         lines.extend([
@@ -2238,6 +2293,44 @@ def render_markdown(report):
                 f"| `{tot['strict_full_win']}/{tot['non_push_count']}` ({_fmt_pct(tot['strict_full_win_rate'])}) "
                 f"| {_fmt_pct(obs['total_ge_4_rate'])} / {_fmt_pct(obs['margin_ge_3_rate'])} / {_fmt_pct(obs['favorite_upset_rate'])} |"
             )
+
+    error_taxonomy = report.get('score_error_taxonomy')
+    if isinstance(error_taxonomy, dict):
+        full_err = error_taxonomy.get('full_batch') or {}
+        pool_err = error_taxonomy.get('selective_score_pool') or {}
+        err_labels = {
+            'HIT_TOP1': '首选命中 (`HIT_TOP1`)',
+            'RANKING_ERROR': '排序误差：中Top3未中首选 (`RANKING_ERROR`)',
+            'TOTAL_UNDERESTIMATED': '总球低估 (`TOTAL_UNDERESTIMATED`)',
+            'TOTAL_OVERESTIMATED': '总球高估 (`TOTAL_OVERESTIMATED`)',
+            'CLEAN_SHEET_MISS': '零封/双方进球判反 (`CLEAN_SHEET_MISS`)',
+            'SPLIT_MISS': '主客比分分配错 (`SPLIT_MISS`)',
+            'UNAVAILABLE': '不可用/未结算/弃权 (`UNAVAILABLE`)',
+        }
+        lines.extend([
+            '',
+            '### 赛后比分错误归因统计 (`score_error_taxonomy`)',
+            '',
+            '各类错误互斥统计；非 `UNAVAILABLE` 类别占比以已评估完场数为分母，极端长尾（实测总球 ≥ 6 或矩阵概率 < 1%）作为独立叠加标记另列。',
+            '',
+            '| 错误类别 | 全批（次数 / 占比） | 比分精选池 `SELECTIVE_SCORE_POOL`（次数 / 占比） |',
+            '| --- | --- | --- |',
+        ])
+        full_cats = full_err.get('categories') or {}
+        pool_cats = pool_err.get('categories') or {}
+        for cat in ERROR_CATEGORIES:
+            fc = full_cats.get(cat) or {'count': 0, 'rate': None}
+            pc = pool_cats.get(cat) or {'count': 0, 'rate': None}
+            lines.append(
+                f"| {err_labels.get(cat, cat)} "
+                f"| `{fc['count']}` ({_fmt_pct(fc['rate'])}) "
+                f"| `{pc['count']}` ({_fmt_pct(pc['rate'])}) |"
+            )
+        lines.append(
+            f"| 极端长尾叠加标记 (`is_extreme_tail`) "
+            f"| `{full_err.get('extreme_tail_count', 0)}/{full_err.get('evaluated_count', 0)}` ({_fmt_pct(full_err.get('extreme_tail_rate'))}) "
+            f"| `{pool_err.get('extreme_tail_count', 0)}/{pool_err.get('evaluated_count', 0)}` ({_fmt_pct(pool_err.get('extreme_tail_rate'))}) |"
+        )
 
     lines.extend([
         '',

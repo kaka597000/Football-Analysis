@@ -1,6 +1,7 @@
 """Single-model active prediction and durable publication CLI (WCPP-SHARP-KERNEL-1)."""
 import argparse
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -63,11 +64,31 @@ def build_shadow_arm_summary(output, *, candidate_data_root_provided=None):
             flag = _CHANGE_FLAGS[name]
             row[flag] = arm.get(flag)
         rows[name] = row
+    alerts = output.get('match_alerts') if isinstance(output.get('match_alerts'), dict) else {}
+    ss = alerts.get('score_selectivity') if isinstance(alerts.get('score_selectivity'), dict) else {}
+    if ss.get('status') == 'AVAILABLE':
+        selectivity_summary = {
+            'status': 'AVAILABLE',
+            'tier': ss.get('selective_score_tier') or 'UNAVAILABLE',
+            'entropy': ss.get('matrix_shannon_entropy'),
+            'top3_cum_prob': ss.get('top3_cumulative_prob'),
+            'total_goals_std': ss.get('total_goals_std'),
+            'regime': ss.get('score_regime'),
+            'reasons': list(ss.get('reasons') or ()),
+        }
+    else:
+        selectivity_summary = {
+            'status': 'UNAVAILABLE',
+            'tier': 'UNAVAILABLE',
+            'reason': ss.get('reason') or 'MISSING_SCORE_SELECTIVITY',
+            'reasons': list(ss.get('reasons') or ()),
+        }
     return {
         'match_id': output.get('match_id'),
         'market_quality_tier': output.get('market_quality_tier'),
         'candidate_data_root_provided': candidate_data_root_provided,
         'arms': rows,
+        'score_selectivity': selectivity_summary,
     }
 
 
@@ -94,6 +115,22 @@ def format_shadow_arm_summary(summary):
         if flag:
             fields.append(f"{flag}={row[flag] if row[flag] is not None else 'N/A'}")
         lines.append(' '.join(fields))
+    sel = summary.get('score_selectivity') or {}
+    if sel.get('status') == 'AVAILABLE':
+        def _fmt_num(val):
+            return f'{val:.4f}' if type(val) in (int, float) and math.isfinite(val) else 'N/A'
+
+        ent = _fmt_num(sel.get('entropy'))
+        top3p = _fmt_num(sel.get('top3_cum_prob'))
+        std = _fmt_num(sel.get('total_goals_std'))
+        reasons = ','.join(sel.get('reasons') or ()) or 'none'
+        lines.append(
+            f"[score selectivity] tier={sel.get('tier', 'UNAVAILABLE')} entropy={ent} "
+            f"top3_cum_prob={top3p} total_goals_std={std} regime={sel.get('regime') or 'N/A'} reasons={reasons}"
+        )
+    else:
+        reason = sel.get('reason') or 'MISSING_SCORE_SELECTIVITY'
+        lines.append(f"[score selectivity] tier=UNAVAILABLE reason={reason}")
     return '\n'.join(lines)
 
 

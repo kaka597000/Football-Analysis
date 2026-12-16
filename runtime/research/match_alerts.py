@@ -21,6 +21,10 @@ try:
     from runtime.quote_contract import aware
     from runtime.research.alert_aware_top3 import build_shadow_top3_arms
     from runtime.research.market_movement import analyze as analyze_market
+    from runtime.research.score_selectivity import (
+        evaluate_score_selectivity,
+        unavailable_score_selectivity,
+    )
     from runtime.research.verified_favorite_drift import evaluate as evaluate_favorite_drift
     from runtime.sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE,
@@ -36,6 +40,10 @@ except ModuleNotFoundError:
     from quote_contract import aware
     from research.alert_aware_top3 import build_shadow_top3_arms
     from research.market_movement import analyze as analyze_market
+    from research.score_selectivity import (
+        evaluate_score_selectivity,
+        unavailable_score_selectivity,
+    )
     from research.verified_favorite_drift import evaluate as evaluate_favorite_drift
     from sharp_consensus_kernel import (
         MAXIMUM_QUOTE_AGE,
@@ -478,6 +486,7 @@ def analyze(prediction, fixture=None, market_movement=None):
             'high_scoring_alert': {'status': 'UNAVAILABLE', 'level': 'none', 'reason': reason, 'triggered_signals': []},
             'upset_alert': {'status': 'UNAVAILABLE', 'level': 'none', 'reason': reason, 'triggered_signals': []},
             'selection_focus': {'status': 'UNAVAILABLE', 'reason': reason, 'recommended_dimensions': []},
+            'score_selectivity': unavailable_score_selectivity(reason),
             'shadow_top3_arms': build_shadow_top3_arms(prediction, None, {}, {}),
         }
 
@@ -500,6 +509,9 @@ def analyze(prediction, fixture=None, market_movement=None):
     high_scoring = _build_high_scoring_alert(prediction, matrix, wdl_probs, source_fixture, effective_movement)
     upset = _build_upset_alert(prediction, matrix, wdl_probs, high_scoring['total_mean'], source_fixture)
     selection_focus = _build_selection_focus(prediction, wdl_probs, high_scoring, upset)
+    score_selectivity = evaluate_score_selectivity(
+        prediction, matrix=matrix, fixture=source_fixture, high_scoring_alert=high_scoring,
+    )
 
     return {
         'version': VERSION,
@@ -508,5 +520,6 @@ def analyze(prediction, fixture=None, market_movement=None):
         'high_scoring_alert': high_scoring,
         'upset_alert': upset,
         'selection_focus': selection_focus,
+        'score_selectivity': score_selectivity,
         'shadow_top3_arms': build_shadow_top3_arms(prediction, matrix, wdl_probs, upset),
     }
