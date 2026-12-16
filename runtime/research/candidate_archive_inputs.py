@@ -17,12 +17,22 @@ try:
     )
     from runtime.automation.market_identity import scheduled_competition
     from runtime.automation.market_snapshot import SCOPES, scheduled_targets, team_identity
+    from runtime.automation.oddspapi_correct_score_snapshot import (
+        COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID,
+        CORRECT_SCORE_MARKET_ID as ODDSPAPI_CS_MARKET_ID,
+        ODDSPAPI_HOST,
+        ODDSPAPI_SOCCER_SPORT_ID,
+        ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION,
+        _is_oddspapi_pregame,
+        _oddspapi_team_matches,
+        match_oddspapi_fixtures,
+    )
     from runtime.research.candidate_market_contract import (
         ODDS_HOST, native_odds_request, require_eligible_source_status, source_receipt_matches,
     )
     from runtime.quote_contract import (
-        API_FOOTBALL_HOST, _api_football_event_id, _api_football_has_errors,
-        aware, digest, has_proxy_time_metadata, normalize_host, public_url,
+        API_FOOTBALL_HOST, KICKOFF_TIME_TOLERANCE, _api_football_event_id, _api_football_has_errors,
+        _resolve_espn_board_sides, aware, digest, has_proxy_time_metadata, normalize_host, public_url,
         resolve_fixture_team_identities, retained_capture_time, safe_content,
     )
 except ModuleNotFoundError:
@@ -33,12 +43,22 @@ except ModuleNotFoundError:
     )
     from automation.market_identity import scheduled_competition
     from automation.market_snapshot import SCOPES, scheduled_targets, team_identity
+    from automation.oddspapi_correct_score_snapshot import (
+        COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID,
+        CORRECT_SCORE_MARKET_ID as ODDSPAPI_CS_MARKET_ID,
+        ODDSPAPI_HOST,
+        ODDSPAPI_SOCCER_SPORT_ID,
+        ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION,
+        _is_oddspapi_pregame,
+        _oddspapi_team_matches,
+        match_oddspapi_fixtures,
+    )
     from research.candidate_market_contract import (
         ODDS_HOST, native_odds_request, require_eligible_source_status, source_receipt_matches,
     )
     from quote_contract import (
-        API_FOOTBALL_HOST, _api_football_event_id, _api_football_has_errors,
-        aware, digest, has_proxy_time_metadata, normalize_host, public_url,
+        API_FOOTBALL_HOST, KICKOFF_TIME_TOLERANCE, _api_football_event_id, _api_football_has_errors,
+        _resolve_espn_board_sides, aware, digest, has_proxy_time_metadata, normalize_host, public_url,
         resolve_fixture_team_identities, retained_capture_time, safe_content,
     )
 
@@ -186,6 +206,7 @@ class MarketAttempt:
 class NativeMarketIndex:
     targets: dict = field(default_factory=lambda: defaultdict(dict))
     attempts: dict = field(default_factory=lambda: defaultdict(dict))
+    unkeyed_oddspapi_attempts: dict = field(default_factory=dict)
     target_conflicts: set = field(default_factory=set)
     registered_rows: Counter = field(default_factory=Counter)
     runs: Counter = field(default_factory=Counter)
@@ -209,6 +230,9 @@ class NativeMarketIndex:
 
     def add(self, match_id, attempt):
         self.attempts[match_id][attempt.signature] = attempt
+
+    def add_unkeyed_oddspapi(self, meta_target, attempt):
+        self.unkeyed_oddspapi_attempts[attempt.signature] = (meta_target, attempt)
 
 
 def _event_scope(event, endpoint, event_id):
@@ -693,6 +717,346 @@ def _api_football_run(run, index, channel, meta):
                 ))
 
 
+def _oddspapi_receipt_capture_time(receipt):
+    if not isinstance(receipt, dict) or has_proxy_time_metadata(receipt):
+        return None
+    has_cap = any(k in receipt for k in ('captured_at', 'query_time'))
+    if has_cap:
+        cap = _receipt_capture_time(receipt)
+        if cap is None:
+            return None
+        if receipt.get('fetched_at') is not None:
+            fetched = _time(receipt.get('fetched_at'))
+            if fetched is None or fetched != cap:
+                return None
+        return cap
+    raw_fetched = receipt.get('fetched_at')
+    if not isinstance(raw_fetched, str) or not raw_fetched.strip():
+        return None
+    return _receipt_capture_time(dict(receipt, captured_at=raw_fetched))
+
+
+def _oddspapi_observed_markets(payload):
+    if not isinstance(payload, dict):
+        return ()
+    books = payload.get('bookmakerOdds')
+    if not isinstance(books, dict):
+        return ()
+    for book_obj in books.values():
+        if not isinstance(book_obj, dict) or book_obj.get('bookmakerIsActive') is False:
+            continue
+        markets = book_obj.get('markets')
+        if not isinstance(markets, dict):
+            continue
+        cs = markets.get(ODDSPAPI_CS_MARKET_ID)
+        if isinstance(cs, dict) and cs.get('marketActive') is not False:
+            outcomes = cs.get('outcomes')
+            if isinstance(outcomes, dict) and outcomes:
+                return ('correct_score',)
+    return ()
+
+
+def _oddspapi_run(run, index, channel, meta):
+    now = _time(channel.get('created_at')) if isinstance(channel, dict) else None
+    channel_status_view = {key: value for key, value in (channel or {}).items() if key != 'status'}
+    if isinstance(channel, dict) and channel.get('quote_time_inferred_from_capture'):
+        raise ArchiveInputError('INVALID_ODDSPAPI_REQUEST_CLOCK')
+
+    # Optional ESPN identity board (present when collected via ESPN schedule matching)
+    board_proof, board_capture, eligible_by_match = None, None, {}
+    competition = channel.get('competition') if isinstance(channel, dict) else None
+    identity = meta.get('identity')
+    if isinstance(identity, dict):
+        board_capture = _oddspapi_receipt_capture_time(identity)
+        if board_capture is None or (now is not None and board_capture > now):
+            raise ValueError('oddspapi identity receipt predates or lacks clock')
+        board_proof, board = _identity_proof(run, identity, board_capture)
+        if isinstance(board, dict):
+            if competition is None:
+                leagues = _objects(board.get('leagues'))
+                if len(leagues) == 1 and isinstance(leagues[0].get('slug'), str):
+                    competition = leagues[0]['slug']
+            if competition and any(lg.get('slug') == competition for lg in _objects(board.get('leagues'))):
+                ref_time = now or board_capture
+                eligible, _ = af_eligible_targets(board, competition=competition, cutoff=ref_time.isoformat(), now=ref_time)
+                for target, sides in eligible:
+                    reg = dict(
+                        target,
+                        score_basis='regulation_90',
+                        home_name=sides['home']['displayName'],
+                        away_name=sides['away']['displayName'],
+                    )
+                    eligible_by_match[target['match_id']] = (reg, sides)
+
+    # Optional /v4/fixtures evidence (present when collected via /v4/fixtures window)
+    fx_proof, fx_capture, fx_by_fid = None, None, {}
+    fixtures_meta = meta.get('fixtures')
+    if isinstance(fixtures_meta, dict) and fixtures_meta.get('status') != 'FAILED':
+        fx_url = fixtures_meta.get('url', fixtures_meta.get('source_url'))
+        public_url(fx_url)
+        parsed_fx = urlsplit(fx_url)
+        if normalize_host(fx_url) != ODDSPAPI_HOST or parsed_fx.path.rstrip('/') != '/v4/fixtures':
+            raise ValueError('unexpected oddspapi fixtures endpoint')
+        fx_capture = _oddspapi_receipt_capture_time(fixtures_meta)
+        if fx_capture is None or (now is not None and fx_capture > now):
+            raise ValueError('invalid oddspapi fixtures capture clock')
+        fx_proof, fx_data = _verified_response(run, fixtures_meta, fx_capture)
+        fx_rows = fx_data if isinstance(fx_data, list) else (
+            fx_data.get('fixtures') if isinstance(fx_data, dict) and isinstance(fx_data.get('fixtures'), list) else None
+        )
+        if fx_rows is None:
+            raise ValueError('invalid oddspapi fixtures payload')
+        for entry in fx_rows:
+            if isinstance(entry, dict) and isinstance(entry.get('fixtureId'), str) and entry['fixtureId'].strip():
+                fx_by_fid[entry['fixtureId'].strip()] = entry
+
+    odds_entries = meta.get('odds')
+    if not isinstance(odds_entries, list):
+        return
+
+    for row in odds_entries:
+        if not isinstance(row, dict):
+            index.problems.append({'path': str(run), 'reason': 'INVALID_ODDSPAPI_RECEIPT'})
+            continue
+        url = row.get('url', row.get('source_url'))
+        match_id = row.get('match_id') if isinstance(row.get('match_id'), str) and row.get('match_id').strip() else None
+        if row.get('status') == 'FAILED':
+            failure = row.get('failure') if isinstance(row.get('failure'), dict) else {}
+            category = str(failure.get('category') or '').strip().upper()
+            if category == 'TIMEOUT':
+                fail_status = 'ODDSPAPI_REQUEST_TIMEOUT'
+            elif isinstance(row.get('http_status'), int) or isinstance(failure.get('http_status'), int):
+                fail_status = 'ODDSPAPI_HTTP_ERROR'
+            else:
+                fail_status = 'ODDSPAPI_REQUEST_FAILED'
+            attempt = MarketAttempt(
+                'oddspapi_correct_score',
+                url if isinstance(url, str) else '',
+                row.get('requested_at'),
+                None,
+                ('correct_score',),
+                fail_status,
+                (),
+                None,
+                schedule_captured_at=board_capture,
+            )
+            if match_id and match_id in eligible_by_match:
+                reg, _sides = eligible_by_match[match_id]
+                index.register('oddspapi_correct_score', reg)
+                index.add(match_id, attempt)
+            elif board_proof is None and match_id:
+                index.add_unkeyed_oddspapi({
+                    'match_id': match_id,
+                    'competition': row.get('competition') or competition,
+                    'tournament_id': row.get('tournament_id') if type(row.get('tournament_id')) is int else None,
+                    'failed_only': True,
+                }, attempt)
+            continue
+
+        o_cap = None
+        try:
+            public_url(url)
+            parsed_url = urlsplit(url)
+            if (normalize_host(url) != ODDSPAPI_HOST
+                    or parsed_url.port not in (None, 443)
+                    or parsed_url.path.rstrip('/') != '/v4/odds'):
+                raise ValueError('unexpected oddspapi odds endpoint')
+            query = dict(parse_qsl(parsed_url.query, keep_blank_values=True))
+            url_fid = query.get('fixtureId')
+            item_fid = row.get('provider_match_id')
+            url_fid = url_fid.strip() if isinstance(url_fid, str) and url_fid.strip() else None
+            item_fid = str(item_fid).strip() if isinstance(item_fid, str) and item_fid.strip() else None
+            fid = item_fid or url_fid
+            if fid is None or (url_fid is not None and item_fid is not None and url_fid != item_fid):
+                raise ArchiveInputError('INVALID_EVENT_REQUEST_BINDING')
+            o_cap = _oddspapi_receipt_capture_time(row)
+            if o_cap is None or (now is not None and o_cap > now):
+                raise ArchiveInputError('INVALID_ODDSPAPI_REQUEST_CLOCK')
+            require_eligible_source_status(channel_status_view)
+            o_proof, payload = _verified_response(run, row, o_cap)
+            if (not isinstance(payload, dict)
+                    or str(payload.get('fixtureId', '')).strip() != fid
+                    or payload.get('error') or payload.get('errors') or payload.get('errorCode')):
+                raise ValueError('invalid oddspapi odds response')
+            fx_meta = fx_by_fid.get(fid)
+            ev_meta = dict(fx_meta or {})
+            for k in ('sportId', 'tournamentId', 'participant1Name', 'participant2Name', 'startTime', 'statusId', 'statusName'):
+                val = payload.get(k)
+                if val is None:
+                    continue
+                if k in ev_meta and ev_meta[k] is not None:
+                    if k == 'startTime':
+                        if _time(ev_meta[k]) != _time(val):
+                            raise ValueError('oddspapi fixtures/odds startTime conflict')
+                    elif str(ev_meta[k]).strip() != str(val).strip():
+                        raise ValueError(f'oddspapi fixtures/odds {k} conflict')
+                ev_meta[k] = val
+            if not _is_oddspapi_pregame(ev_meta):
+                raise ValueError('oddspapi fixture is not pre-game')
+            sport_id = ev_meta.get('sportId')
+            if sport_id is not None and (isinstance(sport_id, bool) or sport_id != ODDSPAPI_SOCCER_SPORT_ID):
+                raise ValueError('oddspapi non-soccer sportId')
+            start_dt = _time(ev_meta.get('startTime'))
+            home_name = ev_meta.get('participant1Name')
+            away_name = ev_meta.get('participant2Name')
+            if (start_dt is None
+                    or not isinstance(home_name, str) or not home_name.strip()
+                    or not isinstance(away_name, str) or not away_name.strip()):
+                raise ValueError('missing oddspapi event identity metadata')
+            tid = ev_meta.get('tournamentId') if type(ev_meta.get('tournamentId')) is int else row.get('tournament_id')
+            row_comp = (
+                row.get('competition')
+                or competition
+                or (ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION.get(tid) if type(tid) is int else None)
+            )
+            observed = _oddspapi_observed_markets(payload)
+            if observed:
+                index.inventory['oddspapi_correct_score', f'oddspapi:{tid or row_comp or "unknown"}', 'correct_score'].add(fid)
+
+            # Attach portable capture receipt
+            capture = {
+                'provider': 'oddspapi',
+                'provider_match_id': fid,
+                'market_id': ODDSPAPI_CS_MARKET_ID,
+                'markets': ['correct_score'],
+                **o_proof,
+            }
+            if row_comp:
+                capture['competition'] = row_comp
+            if type(tid) is int and tid > 0:
+                capture['tournament_id'] = tid
+            if board_proof is not None:
+                capture['identity_evidence'] = board_proof
+            if fx_proof is not None and fid in fx_by_fid:
+                capture['provider_event_evidence'] = fx_proof
+
+            sched_cap = max(
+                (t for t in (board_capture, fx_capture) if t is not None),
+                default=None,
+            )
+
+            # Match against ESPN eligible targets if identity board was retained
+            matched_reg = None
+            if match_id and match_id in eligible_by_match:
+                reg, sides = eligible_by_match[match_id]
+                if match_oddspapi_fixtures([dict(ev_meta, fixtureId=fid)], reg, sides, tournament_id=tid, cutoff=o_cap.isoformat()):
+                    matched_reg = reg
+            elif eligible_by_match:
+                hits = [
+                    reg for reg, sides in eligible_by_match.values()
+                    if match_oddspapi_fixtures([dict(ev_meta, fixtureId=fid)], reg, sides, tournament_id=tid, cutoff=o_cap.isoformat())
+                ]
+                if len(hits) == 1:
+                    matched_reg = hits[0]
+                    match_id = matched_reg['match_id']
+
+            if matched_reg is not None:
+                capture['match_id'] = matched_reg['match_id']
+                index.register('oddspapi_correct_score', matched_reg)
+                index.add(matched_reg['match_id'], MarketAttempt(
+                    'oddspapi_correct_score',
+                    url,
+                    row.get('requested_at'),
+                    o_proof['captured_at'],
+                    ('correct_score',),
+                    'VERIFIED',
+                    observed,
+                    capture,
+                    schedule_captured_at=sched_cap,
+                ))
+            elif board_proof is not None:
+                # Run included an ESPN identity board, yet OddsPapi event did not uniquely match it: fail closed.
+                if match_id and match_id in eligible_by_match:
+                    reg, _sides = eligible_by_match[match_id]
+                    index.register('oddspapi_correct_score', reg)
+                    index.add(match_id, MarketAttempt(
+                        'oddspapi_correct_score',
+                        url,
+                        row.get('requested_at'),
+                        o_proof['captured_at'],
+                        ('correct_score',),
+                        'INVALID_EVENT_REQUEST_BINDING',
+                        (),
+                        None,
+                        schedule_captured_at=sched_cap,
+                    ))
+            else:
+                meta_target = {
+                    'match_id': match_id,
+                    'competition': row_comp,
+                    'tournament_id': tid if type(tid) is int else None,
+                    'kickoff_at': start_dt.isoformat(),
+                    'home_name': home_name.strip(),
+                    'away_name': away_name.strip(),
+                }
+                if match_id:
+                    capture['match_id'] = match_id
+                index.add_unkeyed_oddspapi(meta_target, MarketAttempt(
+                    'oddspapi_correct_score',
+                    url,
+                    row.get('requested_at'),
+                    o_proof['captured_at'],
+                    ('correct_score',),
+                    'VERIFIED',
+                    observed,
+                    capture,
+                    schedule_captured_at=sched_cap,
+                ))
+        except ArchiveInputError as error:
+            if match_id and match_id in eligible_by_match:
+                reg, _sides = eligible_by_match[match_id]
+                index.register('oddspapi_correct_score', reg)
+                index.add(match_id, MarketAttempt(
+                    'oddspapi_correct_score',
+                    url if isinstance(url, str) else '',
+                    row.get('requested_at'),
+                    o_cap.isoformat() if o_cap is not None else None,
+                    ('correct_score',),
+                    str(error),
+                    (),
+                    None,
+                    schedule_captured_at=board_capture,
+                ))
+        except FileNotFoundError:
+            if match_id and match_id in eligible_by_match:
+                reg, _sides = eligible_by_match[match_id]
+                index.register('oddspapi_correct_score', reg)
+                index.add(match_id, MarketAttempt(
+                    'oddspapi_correct_score',
+                    url if isinstance(url, str) else '',
+                    row.get('requested_at'),
+                    None,
+                    ('correct_score',),
+                    'MISSING_NATIVE_RESPONSE_FILE',
+                    (),
+                    None,
+                    schedule_captured_at=board_capture,
+                ))
+        except (OSError, ValueError, TypeError):
+            if match_id and match_id in eligible_by_match:
+                reg, _sides = eligible_by_match[match_id]
+                index.register('oddspapi_correct_score', reg)
+                index.add(match_id, MarketAttempt(
+                    'oddspapi_correct_score',
+                    url if isinstance(url, str) else '',
+                    row.get('requested_at'),
+                    None,
+                    ('correct_score',),
+                    'INVALID_ODDSPAPI_RESPONSE',
+                    (),
+                    None,
+                    schedule_captured_at=board_capture,
+                ))
+
+
+def _standalone_oddspapi_run(run, index):
+    meta = _read_json(run / 'source-metadata.json')
+    if not isinstance(meta, dict):
+        raise ValueError('missing oddspapi source metadata')
+    index.runs['oddspapi:STANDALONE'] += 1
+    _oddspapi_run(run, index, {'provider': 'oddspapi', 'status': 'VALIDATED'}, meta)
+
+
 def _league_run(run, index):
     channel = _read_json(run / 'market-channel.json')
     if not isinstance(channel, dict):
@@ -702,6 +1066,8 @@ def _league_run(run, index):
         provider = 'infersports'
     elif raw_provider == 'api-football':
         provider = 'api-football'
+    elif raw_provider == 'oddspapi':
+        provider = 'oddspapi'
     else:
         provider = 'the-odds-api'
     status = channel.get('status')
@@ -718,6 +1084,19 @@ def _league_run(run, index):
         if not isinstance(category, str) or not re.fullmatch(r'[A-Z_]+', category):
             category = 'OTHER'
         index.failures[provider, category, http_status if type(http_status) == int else 0] += 1
+    if provider == 'oddspapi':
+        if status in ('MISSING_CREDENTIAL', 'NO_ELIGIBLE_FIXTURES'):
+            return
+        meta_path = run / 'source-metadata.json'
+        if not meta_path.is_file():
+            if status in ('COLLECTION_FAILED', 'STOPPED_UPSTREAM_LIMIT'):
+                return
+            raise ValueError('missing oddspapi source metadata')
+        meta = _read_json(meta_path)
+        if not isinstance(meta, dict):
+            raise ValueError('missing oddspapi source metadata')
+        _oddspapi_run(run, index, channel, meta)
+        return
     if provider == 'api-football':
         if status in ('COLLECTION_FAILED', 'MISSING_CREDENTIAL', 'NO_ELIGIBLE_FIXTURES'):
             return
@@ -734,6 +1113,19 @@ def _league_run(run, index):
     _league_result(run, index, channel, meta['odds'], meta['identity'], extra_odds=meta.get('extra_odds'))
 
 
+def _is_standalone_oddspapi_metadata(path):
+    parent = path.parent
+    if (parent / 'market-channel.json').is_file() or (parent / 'requests.json').is_file():
+        return False
+    if any(parent.glob('oddspapi-cs-*.json')):
+        return True
+    try:
+        meta = _read_json(path)
+        return isinstance(meta, dict) and meta.get('provider') == 'oddspapi'
+    except (OSError, ValueError, TypeError):
+        return False
+
+
 def load_native_market_index(data_root=None, *, market_paths=()):
     """Index event/league run roots, run directories, or their primary JSON files."""
     index = NativeMarketIndex()
@@ -743,13 +1135,17 @@ def load_native_market_index(data_root=None, *, market_paths=()):
         roots.extend(path for path in (root / TEAM_RUNS, root / LEAGUE_RUNS) if path.is_dir())
     manifests = set()
     for path in roots:
-        if path.is_file() and path.name in ('requests.json', 'market-channel.json'):
+        if path.is_file() and path.name in ('requests.json', 'market-channel.json', 'source-metadata.json'):
             manifests.add(path.resolve())
         elif path.is_dir():
             found = set()
             for name in ('requests.json', 'market-channel.json'):
                 found.update(p.resolve() for pattern in (name, '*/' + name, 'runs/*/' + name)
                              for p in path.glob(pattern) if p.is_file())
+            for pattern in ('source-metadata.json', '*/source-metadata.json', 'runs/*/source-metadata.json'):
+                for p in path.glob(pattern):
+                    if p.is_file() and _is_standalone_oddspapi_metadata(p):
+                        found.add(p.resolve())
             if not found:
                 index.problems.append({'path': str(path), 'reason': 'NO_NATIVE_RUN_MANIFESTS'})
             manifests.update(found)
@@ -757,7 +1153,12 @@ def load_native_market_index(data_root=None, *, market_paths=()):
             index.problems.append({'path': str(path), 'reason': 'NATIVE_ARCHIVE_MISSING_OR_UNRECOGNIZED'})
     for path in sorted(manifests):
         try:
-            loader = _team_run if path.name == 'requests.json' else _league_run
+            if path.name == 'requests.json':
+                loader = _team_run
+            elif path.name == 'source-metadata.json':
+                loader = _standalone_oddspapi_run
+            else:
+                loader = _league_run
             loader(path.parent, index)
         except ArchiveInputError as error:
             index.problems.append({'path': str(path), 'reason': str(error)})
@@ -783,6 +1184,72 @@ def _linked_target(fixture, target):
     return True
 
 
+def _fixture_espn_board(fixture):
+    """Find a retained verified ESPN scoreboard inside fixture evidence to resolve espn:<id> team names."""
+    comp = (fixture.get('competition') or fixture.get('cohort') or '').split(':', 1)[0].strip().casefold()
+    sources = []
+    if isinstance(fixture.get('identity_evidence'), dict):
+        sources.append((fixture['identity_evidence'].get('sha256'), fixture['identity_evidence']))
+    retained = fixture.get('quote_source_evidence')
+    if isinstance(retained, dict):
+        sources.extend(retained.items())
+    for sha, proof in sources:
+        if not isinstance(proof, dict) or not isinstance(sha, str):
+            continue
+        url = proof.get('url', proof.get('source_url'))
+        raw = proof.get('payload')
+        if not isinstance(url, str) or not isinstance(raw, str):
+            continue
+        try:
+            public_url(url)
+            parsed_url = urlsplit(url)
+            if (parsed_url.netloc != 'site.api.espn.com'
+                    or (comp and parsed_url.path.rstrip('/') != f'/apis/site/v2/sports/soccer/{comp}/scoreboard')):
+                continue
+            if hashlib.sha256(raw.encode('utf-8')).hexdigest() != sha:
+                continue
+            board = json.loads(raw)
+            if isinstance(board, dict) and _resolve_espn_board_sides(board, fixture):
+                return board
+        except (OSError, ValueError, TypeError, KeyError):
+            continue
+    return None
+
+
+def _linked_unkeyed_oddspapi_target(fixture, target):
+    """Strictly match a standalone / --fixture-id OddsPapi capture against one target fixture."""
+    target_mid = target.get('match_id')
+    if target_mid is not None and target_mid != fixture.get('match_id'):
+        return False
+    fx_comp = (fixture.get('competition') or fixture.get('cohort') or '').split(':', 1)[0].strip().casefold()
+    tg_comp = target.get('competition')
+    if tg_comp and fx_comp and tg_comp.strip().casefold() != fx_comp:
+        return False
+    tg_tid = target.get('tournament_id')
+    if type(tg_tid) is int:
+        expected_tid = COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID.get(fx_comp)
+        if expected_tid is not None and tg_tid != expected_tid:
+            return False
+        mapped_comp = ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION.get(tg_tid)
+        if mapped_comp is not None and fx_comp and mapped_comp != fx_comp:
+            return False
+    if target.get('failed_only'):
+        return target_mid is not None and target_mid == fixture.get('match_id')
+    fx_ko = _time(fixture.get('kickoff_at'))
+    tg_ko = _time(target.get('kickoff_at'))
+    if fx_ko is None or tg_ko is None or abs(fx_ko - tg_ko) > KICKOFF_TIME_TOLERANCE:
+        return False
+    board = _fixture_espn_board(fixture)
+    teams = resolve_fixture_team_identities(fixture, identity_board=board)
+    if any(team['identity_conflict'] for team in teams.values()):
+        return False
+    cutoff = fixture.get('cutoff_at')
+    return (
+        _oddspapi_team_matches(teams['home'], target.get('home_name'), competition=fx_comp, cutoff=cutoff)
+        and _oddspapi_team_matches(teams['away'], target.get('away_name'), competition=fx_comp, cutoff=cutoff)
+    )
+
+
 def fixture_attempts(fixture, index):
     """Yield attempts linked to the same match, competition, kickoff and directions."""
     match_id = fixture.get('match_id')
@@ -792,6 +1259,9 @@ def fixture_attempts(fixture, index):
         target = index.targets.get(attempt.source, {}).get(match_id)
         if target and (attempt.source, match_id) not in index.target_conflicts and _linked_target(fixture, target):
             yield attempt, target
+    for meta_target, attempt in index.unkeyed_oddspapi_attempts.values():
+        if _linked_unkeyed_oddspapi_target(fixture, meta_target):
+            yield attempt, meta_target
 
 
 def _capture_key(capture):
@@ -821,7 +1291,7 @@ def supplement_fixture(fixture, native_index, *, as_of=None, sources=None):
             continue
         known = attempt.available_at
         if attempt.capture and known and known <= cutoff:
-            if attempt.source == 'api_football_odds':
+            if attempt.source in ('api_football_odds', 'oddspapi_correct_score'):
                 secondary.append((known, attempt.capture))
             else:
                 native.append((known, attempt.capture))

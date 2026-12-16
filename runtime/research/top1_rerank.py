@@ -91,9 +91,25 @@ def _score_market_evidence_summary(score_features, *, skipped_signals=None, sign
         if key == 'correct_score' and status == 'AVAILABLE':
             entry['shared_cell_count'] = sec.get('shared_cell_count', 0)
             entry['median_inverse_odds_sum'] = sec.get('median_inverse_odds_sum')
+            if sec.get('dispersion') is not None:
+                entry['dispersion'] = sec.get('dispersion')
         quotes = sec.get('quotes')
         if isinstance(quotes, list) and quotes:
             shas = sorted({q['source_sha256'] for q in quotes if isinstance(q, dict) and isinstance(q.get('source_sha256'), str)})
+            if shas:
+                entry['source_sha256s'] = shas
+        elif key == 'correct_score' and isinstance(sec.get('book_cell_odds'), dict):
+            sha_set = set()
+            for info in sec['book_cell_odds'].values():
+                if not isinstance(info, dict):
+                    continue
+                if isinstance(info.get('source_sha256'), str):
+                    sha_set.add(info['source_sha256'])
+                if isinstance(info.get('source_sha256s'), list):
+                    for s in info['source_sha256s']:
+                        if isinstance(s, str):
+                            sha_set.add(s)
+            shas = sorted(sha_set)
             if shas:
                 entry['source_sha256s'] = shas
         markets[key] = entry

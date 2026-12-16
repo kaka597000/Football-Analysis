@@ -1,0 +1,1133 @@
+"""Opt-in OddsPapi v4 (api.oddspapi.io/v4) low-vig Correct Score collector.
+
+Strictly read-only and on-demand (adapted to the 250 req/month free tier):
+- Reads API key ONLY from the ``ODDSPAPI_API_KEY`` environment variable.
+- Never persists, logs, or embeds plaintext API keys; strips ``apiKey`` from all URLs.
+- Uses ``NoRedirect`` and ``public_url`` validation with host strictly restricted to
+  ``api.oddspapi.io``.
+- Requests ``Accept-Encoding: gzip`` and safely decompresses gzipped responses.
+- Immediately halts remaining requests on HTTP 401/403/429 and records an auditable
+  ``status='FAILED'`` receipt.
+- Queries ``/v4/fixtures`` ONLY by ``tournamentId`` + narrow UTC time window, and
+  queries ``/v4/odds`` ONLY for explicitly targeted / matched fixtures, persisting
+  Market ``10336`` (Correct Score Full Time) plus essential event metadata to
+  ``oddspapi-cs-<fixture_id>.json`` alongside ``source-metadata.json``.
+- Never alters WCPP-SHARP-KERNEL-1 primary predictions.
+"""
+import argparse
+from collections import Counter
+from datetime import datetime, timedelta, timezone
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import re
+import stat
+import time
+from urllib.error import HTTPError
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+from urllib.request import Request, build_opener
+import zlib
+
+try:
+    from runtime.automation.api_football_market_snapshot import eligible_targets as espn_eligible_targets
+    from runtime.automation.collection_status import classify_failure
+    from runtime.data_sources.clients import NoRedirect
+    from runtime.quote_contract import (
+        KICKOFF_TIME_TOLERANCE,
+        SENSITIVE,
+        aware,
+        normalize_host,
+        public_url as validate_public_url,
+        resolve_reviewed_team_alias,
+        safe_content,
+    )
+except ModuleNotFoundError:
+    from automation.api_football_market_snapshot import eligible_targets as espn_eligible_targets
+    from automation.collection_status import classify_failure
+    from data_sources.clients import NoRedirect
+    from quote_contract import (
+        KICKOFF_TIME_TOLERANCE,
+        SENSITIVE,
+        aware,
+        normalize_host,
+        public_url as validate_public_url,
+        resolve_reviewed_team_alias,
+        safe_content,
+    )
+
+
+ODDSPAPI_HOST = 'api.oddspapi.io'
+ODDSPAPI_BASE_URL = f'https://{ODDSPAPI_HOST}/v4'
+ODDSPAPI_API_KEY_ENV = 'ODDSPAPI_API_KEY'
+ODDSPAPI_SOCCER_SPORT_ID = 10
+CORRECT_SCORE_MARKET_ID = '10336'
+DEFAULT_BOOKMAKERS = ('betfair-ex', 'pinnacle')
+SERVICE_STOP_HTTP_STATUSES = frozenset({401, 403, 429})
+MAX_RESPONSE_BYTES = 20_000_000
+MAX_DECOMPRESSED_BYTES = 20_000_000
+DEFAULT_REQUEST_INTERVAL_SECONDS = 1.0
+DEFAULT_WINDOW_PADDING_HOURS = 2
+ESPN_TEMPLATE = 'https://site.api.espn.com/apis/site/v2/sports/soccer/{competition}/scoreboard'
+
+# Big-5 soccer tournament IDs on OddsPapi v4 (sportId=10).
+COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID = {
+    'eng.1': 17,   # Premier League
+    'esp.1': 8,    # LaLiga
+    'ita.1': 23,   # Serie A
+    'ger.1': 35,   # Bundesliga
+    'fra.1': 34,   # Ligue 1
+}
+ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION = {
+    tid: comp for comp, tid in COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID.items()
+}
+
+# Static 8x8 Correct Score Full Time outcomeId -> "H:A" mapping for Market 10336 (0:0 .. 7:7).
+# Avoids calling /v4/markets on every run. Unknown outcomeIds are strictly skipped (never guessed).
+MARKET_10336_OUTCOME_MAP = {
+    str(10336 + home * 8 + away): f'{home}:{away}'
+    for home in range(8)
+    for away in range(8)
+}
+
+_FIXTURE_ID_RE = re.compile(r'[A-Za-z0-9_-]+')
+_BOOKMAKER_RE = re.compile(r'[a-z0-9_-]+')
+_SCORE_CELL_RE = re.compile(r'^\s*(\d+)\s*[:\-]\s*(\d+)\s*$')
+_CREDENTIAL_FIELDS = frozenset({
+    'api_key', 'apikey', 'api-key', 'x-api-key', 'token', 'access_token',
+    'password', 'authorization', 'secret', 'x-auth-token',
+    'x-apisports-key', 'x-rapidapi-key', 'x-therundown-key',
+})
+_PREGAME_STATUS_NAMES = frozenset({'pre-game', 'pregame', 'scheduled', 'not started', 'ns'})
+_EVENT_METADATA_FIELDS = (
+    'fixtureId',
+    'sportId',
+    'tournamentId',
+    'tournamentName',
+    'tournamentSlug',
+    'participant1Id',
+    'participant1Name',
+    'participant2Id',
+    'participant2Name',
+    'startTime',
+    'statusId',
+    'statusName',
+    'hasOdds',
+)
+
+
+def _split_csv_or_iterable(value, *, label, lower=True):
+    if isinstance(value, str):
+        raw_items = [part.strip() for part in value.split(',')]
+    elif isinstance(value, (list, tuple, set, frozenset)):
+        raw_items = []
+        for entry in value:
+            if not isinstance(entry, str):
+                raise ValueError(f'{label} entries must be strings')
+            for part in entry.split(','):
+                raw_items.append(part.strip())
+    else:
+        raise ValueError(f'{label} must be a string or iterable of strings')
+    deduped = []
+    seen = set()
+    for item in raw_items:
+        if not item:
+            continue
+        norm = item.casefold() if lower else item
+        if norm not in seen:
+            seen.add(norm)
+            deduped.append(norm)
+    return tuple(deduped)
+
+
+def normalize_bookmakers(bookmakers=None):
+    """Validate and deduplicate OddsPapi bookmaker slugs (default: betfair-ex, pinnacle)."""
+    if bookmakers is None:
+        return DEFAULT_BOOKMAKERS
+    parsed = _split_csv_or_iterable(bookmakers, label='bookmakers', lower=True)
+    if not parsed:
+        raise ValueError('bookmakers must not be empty')
+    invalid = [b for b in parsed if not _BOOKMAKER_RE.fullmatch(b)]
+    if invalid:
+        raise ValueError(f'invalid oddspapi bookmaker slugs: {invalid}')
+    return parsed
+
+
+def load_market_10336_outcome_map(cache_path=None):
+    """Return static 8x8 Market 10336 outcome map or load from an optional local JSON cache.
+
+    Supports either:
+    - a direct JSON object ``{"10336": "0:0", ...}``, or
+    - a cached ``/v4/markets`` JSON list containing a ``marketId == 10336`` entry.
+    Unknown or non-score outcomes are ignored cleanly and never guessed.
+    """
+    if cache_path is None:
+        return dict(MARKET_10336_OUTCOME_MAP)
+    path = Path(cache_path)
+    st = path.stat()
+    if not stat.S_ISREG(st.st_mode):
+        raise ValueError('markets cache path must be a regular file')
+    raw = path.read_bytes()
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ValueError('markets cache file too large')
+    parsed = json.loads(raw.decode('utf-8'))
+    safe_content(parsed, allow_business_key=True)
+
+    mapping = {}
+    if isinstance(parsed, dict):
+        items = parsed.get('outcomes') if 'outcomes' in parsed else parsed
+        if isinstance(items, dict):
+            for oid, label in items.items():
+                if not isinstance(label, str):
+                    continue
+                m = _SCORE_CELL_RE.fullmatch(label)
+                if m:
+                    mapping[str(oid).strip()] = f'{int(m.group(1))}:{int(m.group(2))}'
+        elif isinstance(items, list):
+            for entry in items:
+                if not isinstance(entry, dict):
+                    continue
+                oid = entry.get('outcomeId')
+                label = entry.get('outcomeName') or entry.get('name')
+                if oid is None or not isinstance(label, str):
+                    continue
+                m = _SCORE_CELL_RE.fullmatch(label)
+                if m:
+                    mapping[str(oid).strip()] = f'{int(m.group(1))}:{int(m.group(2))}'
+    elif isinstance(parsed, list):
+        for market in parsed:
+            if not isinstance(market, dict):
+                continue
+            mid = market.get('marketId')
+            if isinstance(mid, bool) or str(mid) != CORRECT_SCORE_MARKET_ID:
+                continue
+            for entry in market.get('outcomes') or ():
+                if not isinstance(entry, dict):
+                    continue
+                oid = entry.get('outcomeId')
+                label = entry.get('outcomeName') or entry.get('name')
+                if oid is None or not isinstance(label, str):
+                    continue
+                m = _SCORE_CELL_RE.fullmatch(label)
+                if m:
+                    mapping[str(oid).strip()] = f'{int(m.group(1))}:{int(m.group(2))}'
+    else:
+        raise ValueError('invalid markets cache JSON structure')
+
+    if not mapping:
+        raise ValueError('markets cache contains no valid Market 10336 score outcomes')
+    return mapping
+
+
+def sanitize_oddspapi_url(url):
+    """Strip credential query parameters and enforce the api.oddspapi.io HTTPS allowlist."""
+    if not isinstance(url, str) or not url.strip():
+        raise ValueError('URL required')
+    parsed = urlsplit(url.strip())
+    if parsed.scheme != 'https' or normalize_host(url) != ODDSPAPI_HOST or parsed.port not in (None, 443):
+        raise ValueError('host restricted to https://api.oddspapi.io')
+    if parsed.username or parsed.password or parsed.fragment:
+        raise ValueError('public credential-free HTTPS source required')
+    clean_query = [
+        (k, v)
+        for k, v in parse_qsl(parsed.query, keep_blank_values=True)
+        if k.casefold() not in _CREDENTIAL_FIELDS and k.casefold() not in SENSITIVE
+    ]
+    sanitized = urlunsplit((
+        'https',
+        ODDSPAPI_HOST,
+        parsed.path,
+        urlencode(clean_query),
+        '',
+    ))
+    validate_public_url(sanitized)
+    return sanitized
+
+
+def _iso_utc(value, *, label):
+    if isinstance(value, datetime):
+        dt = value
+        if dt.tzinfo is None:
+            raise ValueError(f'{label} must be timezone-aware')
+    else:
+        dt = aware(value)
+    return dt.astimezone(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'), dt.astimezone(timezone.utc)
+
+
+def build_fixtures_url(
+    tournament_id,
+    *,
+    from_time,
+    to_time,
+    sport_id=ODDSPAPI_SOCCER_SPORT_ID,
+    status_id=0,
+    has_odds=True,
+):
+    """Build and validate a credential-free OddsPapi /v4/fixtures URL."""
+    if type(tournament_id) is not int or tournament_id <= 0:
+        raise ValueError('positive integer tournament_id required')
+    if type(sport_id) is not int or sport_id <= 0:
+        raise ValueError('positive integer sport_id required')
+    from_iso, from_dt = _iso_utc(from_time, label='from_time')
+    to_iso, to_dt = _iso_utc(to_time, label='to_time')
+    if not from_dt < to_dt:
+        raise ValueError('from_time must strictly precede to_time')
+    params = {
+        'sportId': sport_id,
+        'tournamentId': tournament_id,
+        'from': from_iso,
+        'to': to_iso,
+    }
+    if status_id is not None:
+        if type(status_id) is not int or status_id < 0:
+            raise ValueError('non-negative integer status_id required')
+        params['statusId'] = status_id
+    if has_odds is not None:
+        if not isinstance(has_odds, bool):
+            raise ValueError('has_odds must be a bool')
+        params['hasOdds'] = 'true' if has_odds else 'false'
+    public = f'{ODDSPAPI_BASE_URL}/fixtures?{urlencode(params)}'
+    validate_public_url(public)
+    if normalize_host(public) != ODDSPAPI_HOST:
+        raise ValueError('unapproved oddspapi host')
+    return public
+
+
+def build_odds_url(fixture_id, *, bookmakers=DEFAULT_BOOKMAKERS):
+    """Build and validate a credential-free OddsPapi /v4/odds URL."""
+    if not isinstance(fixture_id, str) or not _FIXTURE_ID_RE.fullmatch(fixture_id.strip()):
+        raise ValueError('valid oddspapi fixture_id required')
+    fid = fixture_id.strip()
+    resolved_books = normalize_bookmakers(bookmakers)
+    params = {
+        'fixtureId': fid,
+        'bookmakers': ','.join(resolved_books),
+    }
+    public = f'{ODDSPAPI_BASE_URL}/odds?{urlencode(params)}'
+    validate_public_url(public)
+    if normalize_host(public) != ODDSPAPI_HOST:
+        raise ValueError('unapproved oddspapi host')
+    return public, fid, resolved_books
+
+
+def _validate_response_credentials(value, secrets):
+    if isinstance(value, dict):
+        for name, item in value.items():
+            if isinstance(name, str) and name.lower() in _CREDENTIAL_FIELDS:
+                raise ValueError('credential fields prohibited')
+            _validate_response_credentials(name, secrets)
+            _validate_response_credentials(item, secrets)
+    elif isinstance(value, list):
+        for item in value:
+            _validate_response_credentials(item, secrets)
+    elif isinstance(value, str) and any(secret and secret in value for secret in secrets):
+        raise ValueError('credential echoed by provider')
+
+
+def _header_value(headers, name):
+    if headers is None:
+        return None
+    if hasattr(headers, 'get'):
+        val = headers.get(name)
+        if val is not None:
+            return val
+    if hasattr(headers, 'items'):
+        for k, v in headers.items():
+            if isinstance(k, str) and k.casefold() == name.casefold():
+                return v
+    return None
+
+
+def _decode_response_body(raw, headers):
+    """Automatically decompress gzipped responses with a strict upper bound."""
+    encoding = str(_header_value(headers, 'Content-Encoding') or '')
+    is_gzip = 'gzip' in encoding.casefold() or raw[:2] == b'\x1f\x8b'
+    if not is_gzip:
+        return raw
+    decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    out = decompressor.decompress(raw, MAX_DECOMPRESSED_BYTES + 1)
+    if len(out) > MAX_DECOMPRESSED_BYTES or decompressor.unconsumed_tail:
+        raise ValueError('decompressed response too large')
+    tail = decompressor.flush()
+    if len(out) + len(tail) > MAX_DECOMPRESSED_BYTES:
+        raise ValueError('decompressed response too large')
+    return out + tail
+
+
+def _http_get_oddspapi_json(public_url_str, *, api_key, timeout=20, opener=None):
+    """Execute a credential-safe, NoRedirect, gzip-aware GET against api.oddspapi.io."""
+    if not isinstance(api_key, str) or not api_key.strip():
+        raise ValueError('ODDSPAPI_API_KEY required')
+    sanitized = sanitize_oddspapi_url(public_url_str)
+    parsed_pub = urlsplit(sanitized)
+    if parsed_pub.path.rstrip('/') not in ('/v4/fixtures', '/v4/odds'):
+        raise ValueError('unsupported oddspapi endpoint path')
+    sep = '&' if parsed_pub.query else '?'
+    request_url = f"{sanitized}{sep}{urlencode({'apiKey': api_key})}"
+    parsed_req = urlsplit(request_url)
+    if parsed_req._replace(query='') != parsed_pub._replace(query=''):
+        raise ValueError('unapproved oddspapi request endpoint')
+    req_query = parse_qsl(parsed_req.query, keep_blank_values=True)
+    pub_query = parse_qsl(parsed_pub.query, keep_blank_values=True)
+    if [item for item in req_query if item[0] != 'apiKey'] != pub_query:
+        raise ValueError('unexpected oddspapi query parameters')
+
+    req = Request(
+        request_url,
+        headers={
+            'Accept': 'application/json',
+            'Accept-Encoding': 'gzip',
+            'User-Agent': 'WCPP-research',
+        },
+    )
+    http_opener = opener if opener is not None else build_opener(NoRedirect())
+    requested_at = datetime.now(timezone.utc).isoformat()
+    with http_opener.open(req, timeout=timeout) as resp:
+        if hasattr(resp, 'geturl'):
+            resolved_url = resp.geturl()
+            if isinstance(resolved_url, str) and resolved_url.split('?', 1)[0] != sanitized.split('?', 1)[0]:
+                raise ValueError('unexpected redirect on oddspapi request')
+        http_status = getattr(resp, 'status', None)
+        if http_status is None and hasattr(resp, 'getcode'):
+            http_status = resp.getcode()
+        http_status = int(http_status if http_status is not None else 200)
+        headers = getattr(resp, 'headers', None)
+        raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ValueError('response too large')
+    if http_status != 200:
+        raise HTTPError(sanitized, http_status, f'HTTP {http_status}', headers, None)
+    body = _decode_response_body(raw, headers)
+    if api_key.encode('utf-8') in body:
+        raise ValueError('credential echoed by provider')
+    data = json.loads(body.decode('utf-8'))
+    _validate_response_credentials(data, [api_key])
+    safe_content(data, allow_business_key=True)
+    if isinstance(data, dict) and (data.get('error') or data.get('errors') or data.get('errorCode')):
+        raise ValueError('oddspapi error payload')
+    captured_at = datetime.now(timezone.utc).isoformat()
+    return data, body, http_status, requested_at, captured_at
+
+
+def _fetch_espn_board(url, path, *, timeout=20, opener=None):
+    """Fetch free public ESPN scoreboard JSON (0 OddsPapi credits)."""
+    validate_public_url(url)
+    parsed = urlsplit(url)
+    if parsed.netloc != 'site.api.espn.com' or not parsed.path.startswith('/apis/site/v2/sports/soccer/'):
+        raise ValueError('unapproved ESPN scoreboard endpoint')
+    req = Request(url, headers={'Accept': 'application/json', 'Accept-Encoding': 'gzip', 'User-Agent': 'WCPP-research'})
+    http_opener = opener if opener is not None else build_opener(NoRedirect())
+    requested_at = datetime.now(timezone.utc).isoformat()
+    with http_opener.open(req, timeout=timeout) as resp:
+        headers = getattr(resp, 'headers', None)
+        raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    if len(raw) > MAX_RESPONSE_BYTES:
+        raise ValueError('ESPN response too large')
+    body = _decode_response_body(raw, headers)
+    parsed_board = json.loads(body.decode('utf-8'))
+    safe_content(parsed_board, allow_business_key=True)
+    captured_at = datetime.now(timezone.utc).isoformat()
+    target = Path(path)
+    with target.open('xb') as handle:
+        handle.write(body)
+    return parsed_board, {
+        'file': target.name,
+        'sha256': hashlib.sha256(body).hexdigest(),
+        'url': url,
+        'requested_at': requested_at,
+        'captured_at': captured_at,
+        'fetched_at': captured_at,
+        'http_status': 200,
+        'status': 'OK',
+    }
+
+
+def prune_correct_score_payload(
+    raw_payload,
+    *,
+    fixture_id,
+    bookmakers=DEFAULT_BOOKMAKERS,
+    fixture_meta=None,
+    market_id=CORRECT_SCORE_MARKET_ID,
+):
+    """Keep only Market 10336 (Correct Score Full Time) and essential event metadata."""
+    if not isinstance(raw_payload, dict):
+        raise ValueError('oddspapi /v4/odds payload must be a JSON object')
+    raw_fid = raw_payload.get('fixtureId')
+    if raw_fid is None or str(raw_fid).strip() != str(fixture_id).strip():
+        raise ValueError('oddspapi payload fixtureId mismatch')
+
+    pruned = {}
+    for key in _EVENT_METADATA_FIELDS:
+        if key in raw_payload and raw_payload[key] is not None:
+            pruned[key] = raw_payload[key]
+
+    if isinstance(fixture_meta, dict):
+        meta_fid = fixture_meta.get('fixtureId')
+        if meta_fid is not None and str(meta_fid).strip() != str(fixture_id).strip():
+            raise ValueError('oddspapi fixture_meta fixtureId conflict')
+        for key in _EVENT_METADATA_FIELDS:
+            if key not in fixture_meta or fixture_meta[key] is None:
+                continue
+            if key in pruned:
+                if key == 'startTime':
+                    if aware(pruned[key]) != aware(fixture_meta[key]):
+                        raise ValueError('oddspapi fixture_meta startTime conflict')
+                elif str(pruned[key]).strip() != str(fixture_meta[key]).strip():
+                    raise ValueError(f'oddspapi fixture_meta {key} conflict')
+            else:
+                pruned[key] = fixture_meta[key]
+
+    allowed_books = {b.casefold() for b in normalize_bookmakers(bookmakers)}
+    raw_books = raw_payload.get('bookmakerOdds')
+    if raw_books is not None and not isinstance(raw_books, dict):
+        raise ValueError('oddspapi bookmakerOdds must be an object')
+    kept_books = {}
+    mid_str = str(market_id)
+    for slug, bdata in sorted((raw_books or {}).items()):
+        if not isinstance(slug, str) or slug.strip().casefold() not in allowed_books:
+            continue
+        if not isinstance(bdata, dict):
+            continue
+        raw_markets = bdata.get('markets')
+        kept_markets = {}
+        if isinstance(raw_markets, dict) and mid_str in raw_markets and isinstance(raw_markets[mid_str], dict):
+            kept_markets[mid_str] = raw_markets[mid_str]
+        book_entry = {
+            k: v for k, v in bdata.items()
+            if k != 'markets'
+        }
+        book_entry['markets'] = kept_markets
+        kept_books[slug.strip().casefold()] = book_entry
+
+    pruned['fixtureId'] = str(fixture_id).strip()
+    pruned['bookmakerOdds'] = kept_books
+    return pruned
+
+
+def fetch_fixtures_window(
+    tournament_id,
+    out_path,
+    *,
+    api_key,
+    from_time,
+    to_time,
+    sport_id=ODDSPAPI_SOCCER_SPORT_ID,
+    status_id=0,
+    has_odds=True,
+    timeout=20,
+    opener=None,
+):
+    """Fetch OddsPapi /v4/fixtures for one tournament and narrow UTC window."""
+    public = build_fixtures_url(
+        tournament_id,
+        from_time=from_time,
+        to_time=to_time,
+        sport_id=sport_id,
+        status_id=status_id,
+        has_odds=has_odds,
+    )
+    data, body, http_status, requested_at, captured_at = _http_get_oddspapi_json(
+        public, api_key=api_key, timeout=timeout, opener=opener,
+    )
+    if isinstance(data, list):
+        fixtures = data
+    elif isinstance(data, dict) and isinstance(data.get('fixtures'), list):
+        fixtures = data['fixtures']
+    else:
+        raise ValueError('unexpected oddspapi /v4/fixtures payload shape')
+    target = Path(out_path)
+    with target.open('xb') as handle:
+        handle.write(body)
+    receipt = {
+        'file': target.name,
+        'sha256': hashlib.sha256(body).hexdigest(),
+        'url': public,
+        'provider': 'oddspapi',
+        'sport_id': sport_id,
+        'tournament_id': tournament_id,
+        'requested_at': requested_at,
+        'captured_at': captured_at,
+        'fetched_at': captured_at,
+        'http_status': http_status,
+        'status': 'OK',
+    }
+    return fixtures, receipt
+
+
+def fetch_correct_score_odds(
+    fixture_id,
+    out_path,
+    *,
+    api_key,
+    bookmakers=DEFAULT_BOOKMAKERS,
+    match_id=None,
+    competition=None,
+    tournament_id=None,
+    fixture_meta=None,
+    timeout=20,
+    opener=None,
+):
+    """Fetch, prune to Market 10336, and atomically persist one fixture's Correct Score odds."""
+    public, fid, resolved_books = build_odds_url(fixture_id, bookmakers=bookmakers)
+    data, _raw_body, http_status, requested_at, captured_at = _http_get_oddspapi_json(
+        public, api_key=api_key, timeout=timeout, opener=opener,
+    )
+    pruned = prune_correct_score_payload(
+        data,
+        fixture_id=fid,
+        bookmakers=resolved_books,
+        fixture_meta=fixture_meta,
+        market_id=CORRECT_SCORE_MARKET_ID,
+    )
+    persisted_bytes = json.dumps(pruned, ensure_ascii=False, sort_keys=True, allow_nan=False).encode('utf-8')
+    if api_key.encode('utf-8') in persisted_bytes:
+        raise ValueError('credential echoed in persisted payload')
+    _validate_response_credentials(pruned, [api_key])
+    target = Path(out_path)
+    with target.open('xb') as handle:
+        handle.write(persisted_bytes)
+    receipt = {
+        'file': target.name,
+        'sha256': hashlib.sha256(persisted_bytes).hexdigest(),
+        'url': public,
+        'provider': 'oddspapi',
+        'provider_match_id': fid,
+        'market_id': CORRECT_SCORE_MARKET_ID,
+        'markets': ['correct_score'],
+        'bookmakers': list(resolved_books),
+        'requested_at': requested_at,
+        'captured_at': captured_at,
+        'fetched_at': captured_at,
+        'http_status': http_status,
+        'status': 'OK',
+    }
+    if isinstance(match_id, str) and match_id.strip():
+        receipt['match_id'] = match_id.strip()
+    resolved_tid = tournament_id if type(tournament_id) is int else pruned.get('tournamentId')
+    if type(resolved_tid) is int and resolved_tid > 0:
+        receipt['tournament_id'] = resolved_tid
+    resolved_comp = (
+        competition.strip().casefold()
+        if isinstance(competition, str) and competition.strip()
+        else ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION.get(resolved_tid)
+    )
+    if resolved_comp:
+        receipt['competition'] = resolved_comp
+    return receipt
+
+
+def _oddspapi_team_matches(target_side, raw_name, *, competition, cutoff):
+    """Verify exact or trusted repository reviewed-alias match (never fuzzy)."""
+    if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(target_side, dict):
+        return False
+    raw_norm = raw_name.strip().casefold()
+    t_name = target_side.get('name') or target_side.get('displayName')
+    if isinstance(t_name, str) and t_name.strip() and t_name.strip().casefold() == raw_norm:
+        return True
+    target_obj = {'id': target_side.get('id'), 'name': t_name}
+    for prov in ('oddspapi', None):
+        rule = resolve_reviewed_team_alias(
+            target_obj,
+            raw_name,
+            competition=competition,
+            provider=prov,
+            cutoff=cutoff,
+        )
+        if rule is not None:
+            return True
+    return False
+
+
+def _is_oddspapi_pregame(entry):
+    if not isinstance(entry, dict):
+        return False
+    sid = entry.get('statusId')
+    if sid is not None:
+        if isinstance(sid, bool) or sid != 0:
+            return False
+    sname = entry.get('statusName')
+    if sname is not None:
+        if not isinstance(sname, str) or sname.strip().casefold() not in _PREGAME_STATUS_NAMES:
+            return False
+    return True
+
+
+def match_oddspapi_fixtures(oddspapi_fixtures, target, sides, *, tournament_id=None, cutoff):
+    """Strictly match OddsPapi /v4/fixtures records to one ESPN prematch target."""
+    found = {}
+    competition = target['competition']
+    kickoff_dt = aware(target['kickoff_at'])
+    home_side = {'id': sides['home']['id'], 'name': sides['home']['displayName']}
+    away_side = {'id': sides['away']['id'], 'name': sides['away']['displayName']}
+
+    for entry in oddspapi_fixtures or ():
+        if not isinstance(entry, dict):
+            continue
+        fid = entry.get('fixtureId')
+        if not isinstance(fid, str) or not _FIXTURE_ID_RE.fullmatch(fid.strip()):
+            continue
+        fid = fid.strip()
+        if not _is_oddspapi_pregame(entry):
+            continue
+        sport_id = entry.get('sportId')
+        if sport_id is not None and (isinstance(sport_id, bool) or sport_id != ODDSPAPI_SOCCER_SPORT_ID):
+            continue
+        ev_tid = entry.get('tournamentId')
+        if tournament_id is not None and ev_tid is not None:
+            if isinstance(ev_tid, bool) or ev_tid != tournament_id:
+                continue
+        start_raw = entry.get('startTime')
+        try:
+            start_dt = aware(start_raw)
+        except (TypeError, ValueError):
+            continue
+        if abs(start_dt - kickoff_dt) > KICKOFF_TIME_TOLERANCE:
+            continue
+        p1 = entry.get('participant1Name')
+        p2 = entry.get('participant2Name')
+        if not (isinstance(p1, str) and p1.strip() and isinstance(p2, str) and p2.strip()):
+            continue
+        if p1.strip().casefold() == p2.strip().casefold():
+            continue
+        if (
+            _oddspapi_team_matches(home_side, p1, competition=competition, cutoff=cutoff)
+            and _oddspapi_team_matches(away_side, p2, competition=competition, cutoff=cutoff)
+        ):
+            found.setdefault(fid, entry)
+    return list(found.items())
+
+
+def load_selective_match_ids(paths):
+    """Collect match_ids whose frozen match_alerts.score_selectivity is SELECTIVE_SCORE_POOL."""
+    selected = []
+    seen = set()
+    if isinstance(paths, (str, Path)):
+        paths = [paths]
+    for raw_path in paths or ():
+        p = Path(raw_path)
+        files = [p] if p.is_file() else sorted(p.rglob('*.json')) if p.is_dir() else []
+        for fpath in files:
+            try:
+                data = json.loads(fpath.read_text(encoding='utf-8'))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(data, dict):
+                continue
+            payload = data.get('payload') if isinstance(data.get('payload'), dict) else data
+            alerts = payload.get('match_alerts') if isinstance(payload.get('match_alerts'), dict) else {}
+            sel = alerts.get('score_selectivity') if isinstance(alerts.get('score_selectivity'), dict) else {}
+            if sel.get('selective_score_tier') != 'SELECTIVE_SCORE_POOL':
+                continue
+            mid = data.get('match_id') or (data.get('fixture') or {}).get('match_id') or payload.get('match_id')
+            if isinstance(mid, str) and mid.strip() and mid.strip() not in seen:
+                seen.add(mid.strip())
+                selected.append(mid.strip())
+    return tuple(selected)
+
+
+def _write_json_new(path, value):
+    with Path(path).open('x', encoding='utf-8') as handle:
+        json.dump(value, handle, ensure_ascii=False, indent=2, allow_nan=False)
+
+
+def _failed_receipt(*, url, requested_at, failure, bookmakers=None, provider_match_id=None,
+                    match_id=None, competition=None, tournament_id=None):
+    receipt = {
+        'status': 'FAILED',
+        'url': sanitize_oddspapi_url(url),
+        'provider': 'oddspapi',
+        'market_id': CORRECT_SCORE_MARKET_ID,
+        'markets': ['correct_score'],
+        'requested_at': requested_at,
+        'http_status': failure.get('http_status'),
+        'failure': failure,
+    }
+    if bookmakers is not None:
+        receipt['bookmakers'] = list(bookmakers)
+    if isinstance(provider_match_id, str) and provider_match_id.strip():
+        receipt['provider_match_id'] = provider_match_id.strip()
+    if isinstance(match_id, str) and match_id.strip():
+        receipt['match_id'] = match_id.strip()
+    if isinstance(competition, str) and competition.strip():
+        receipt['competition'] = competition.strip().casefold()
+    if type(tournament_id) is int and tournament_id > 0:
+        receipt['tournament_id'] = tournament_id
+    return receipt
+
+
+def collect(
+    out,
+    *,
+    competition=None,
+    tournament_id=None,
+    date=None,
+    from_time=None,
+    to_time=None,
+    fixture_ids=None,
+    match_ids=None,
+    selective_from=None,
+    allow_all_scheduled=False,
+    bookmakers=DEFAULT_BOOKMAKERS,
+    max_events=10,
+    request_interval_seconds=DEFAULT_REQUEST_INTERVAL_SECONDS,
+    api_key=None,
+    opener=None,
+    espn_fetcher=None,
+):
+    """On-demand OddsPapi v4 Market 10336 (Correct Score) collector with strict quota & security guards."""
+    resolved_books = normalize_bookmakers(bookmakers)
+    if type(max_events) is not int or not 1 <= max_events <= 50:
+        raise ValueError('bounded max_events (1..50) required')
+    if (isinstance(request_interval_seconds, bool)
+            or not isinstance(request_interval_seconds, (int, float))
+            or not math.isfinite(request_interval_seconds)
+            or request_interval_seconds < 0):
+        raise ValueError('non-negative request_interval_seconds required')
+
+    comp_norm = competition.strip().casefold() if isinstance(competition, str) and competition.strip() else None
+    resolved_tid = tournament_id
+    if resolved_tid is None and comp_norm is not None:
+        resolved_tid = COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID.get(comp_norm)
+    if resolved_tid is not None and (type(resolved_tid) is not int or resolved_tid <= 0):
+        raise ValueError('positive integer tournament_id required')
+
+    explicit_fids = _split_csv_or_iterable(fixture_ids, label='fixture_ids', lower=False) if fixture_ids else ()
+    for fid in explicit_fids:
+        if not _FIXTURE_ID_RE.fullmatch(fid):
+            raise ValueError(f'invalid oddspapi fixture_id: {fid}')
+
+    target_match_ids = list(_split_csv_or_iterable(match_ids, label='match_ids', lower=False)) if match_ids else []
+    if selective_from:
+        for mid in load_selective_match_ids(selective_from):
+            if mid not in target_match_ids:
+                target_match_ids.append(mid)
+
+    if not explicit_fids and not target_match_ids and not allow_all_scheduled:
+        raise ValueError(
+            'on-demand target required: specify --fixture-id, --match-id, --selective-from, or --all-scheduled'
+        )
+    if not explicit_fids and (comp_norm is None or resolved_tid is None):
+        raise ValueError('competition and tournament_id are required when matching via ESPN schedule')
+
+    out_dir = Path(out)
+    out_dir.mkdir(parents=True, exist_ok=False)
+
+    credential = api_key if isinstance(api_key, str) and api_key.strip() else os.environ.get(ODDSPAPI_API_KEY_ENV)
+    if not credential or not credential.strip():
+        result = {
+            'schema': 'WCPP-MARKET-CHANNEL-1',
+            'status': 'MISSING_CREDENTIAL',
+            'created_at': datetime.now(timezone.utc).isoformat(),
+            'provider': 'oddspapi',
+            'competition': comp_norm,
+            'tournament_id': resolved_tid,
+            'market_id': CORRECT_SCORE_MARKET_ID,
+            'markets': ['correct_score'],
+            'bookmakers': list(resolved_books),
+            'attempted_events': 0,
+            'collected_events': 0,
+            'failed_events': 0,
+            'skipped_after_service_stop': 0,
+            'requests': 0,
+            'snapshots': [],
+            'market_model_ready': False,
+            'verified_quote_count': 0,
+            'quote_time_inferred_from_capture': False,
+            'active_model_changed': False,
+        }
+        _write_json_new(out_dir / 'market-channel.json', result)
+        return result
+    credential = credential.strip()
+
+    metadata = {
+        'provider': 'oddspapi',
+        'market_id': CORRECT_SCORE_MARKET_ID,
+        'bookmakers': list(resolved_books),
+        'odds': [],
+    }
+    requests_made = 0
+    stopped_reason = None
+    skipped_after_stop = 0
+    failures = []
+    odds_targets = []  # list of (match_id_or_None, fixture_id, fixture_meta_or_None)
+
+    if explicit_fids:
+        for idx, fid in enumerate(explicit_fids[:max_events]):
+            mid = target_match_ids[idx] if idx < len(target_match_ids) and len(target_match_ids) == len(explicit_fids) else None
+            odds_targets.append((mid, fid, None))
+    else:
+        # 1. Free ESPN scoreboard pre-scan (0 OddsPapi credits)
+        day = date or datetime.now(timezone.utc).strftime('%Y%m%d')
+        datetime.strptime(day, '%Y%m%d')
+        espn_url = f"{ESPN_TEMPLATE.format(competition=comp_norm)}?dates={day}&limit=1000"
+        try:
+            if espn_fetcher is not None:
+                board, identity_meta = espn_fetcher(espn_url, out_dir / 'identity.json')
+            else:
+                board, identity_meta = _fetch_espn_board(espn_url, out_dir / 'identity.json', opener=opener)
+            metadata['identity'] = identity_meta
+        except Exception as exc:
+            failure = classify_failure(exc)
+            _write_json_new(out_dir / 'source-metadata.json', metadata)
+            result = {
+                'schema': 'WCPP-MARKET-CHANNEL-1',
+                'status': 'COLLECTION_FAILED',
+                'created_at': datetime.now(timezone.utc).isoformat(),
+                'provider': 'oddspapi',
+                'competition': comp_norm,
+                'tournament_id': resolved_tid,
+                'market_id': CORRECT_SCORE_MARKET_ID,
+                'markets': ['correct_score'],
+                'bookmakers': list(resolved_books),
+                'attempted_events': 0,
+                'collected_events': 0,
+                'failed_events': 1,
+                'skipped_after_service_stop': 0,
+                'requests': 0,
+                'failure': failure,
+                'snapshots': [],
+                'market_model_ready': False,
+                'verified_quote_count': 0,
+                'quote_time_inferred_from_capture': False,
+                'active_model_changed': False,
+            }
+            _write_json_new(out_dir / 'market-channel.json', result)
+            return result
+
+        now = datetime.now(timezone.utc)
+        eligible, _ = espn_eligible_targets(board, competition=comp_norm, cutoff=now.isoformat(), now=now)
+        if target_match_ids:
+            wanted = set(target_match_ids)
+            eligible = [(t, s) for t, s in eligible if t['match_id'] in wanted]
+        if not eligible:
+            _write_json_new(out_dir / 'source-metadata.json', metadata)
+            result = {
+                'schema': 'WCPP-MARKET-CHANNEL-1',
+                'status': 'NO_ELIGIBLE_FIXTURES',
+                'created_at': now.isoformat(),
+                'provider': 'oddspapi',
+                'competition': comp_norm,
+                'tournament_id': resolved_tid,
+                'market_id': CORRECT_SCORE_MARKET_ID,
+                'markets': ['correct_score'],
+                'bookmakers': list(resolved_books),
+                'eligible_fixture_count': 0,
+                'attempted_events': 0,
+                'collected_events': 0,
+                'failed_events': 0,
+                'skipped_after_service_stop': 0,
+                'requests': 0,
+                'snapshots': [],
+                'market_model_ready': False,
+                'verified_quote_count': 0,
+                'quote_time_inferred_from_capture': False,
+                'active_model_changed': False,
+            }
+            _write_json_new(out_dir / 'market-channel.json', result)
+            return result
+
+        # 2. Narrow UTC window around target kickoffs for 1 bounded /v4/fixtures call
+        kickoffs = [aware(t['kickoff_at']).astimezone(timezone.utc) for t, _ in eligible]
+        pad = timedelta(hours=DEFAULT_WINDOW_PADDING_HOURS)
+        win_from = from_time if from_time is not None else (min(kickoffs) - pad)
+        win_to = to_time if to_time is not None else (max(kickoffs) + pad)
+        fx_public_url = build_fixtures_url(
+            resolved_tid, from_time=win_from, to_time=win_to,
+            sport_id=ODDSPAPI_SOCCER_SPORT_ID, status_id=0, has_odds=True,
+        )
+        fx_attempted_at = datetime.now(timezone.utc).isoformat()
+        requests_made += 1
+        try:
+            oddspapi_fixtures, fx_receipt = fetch_fixtures_window(
+                resolved_tid,
+                out_dir / 'fixtures.json',
+                api_key=credential,
+                from_time=win_from,
+                to_time=win_to,
+                opener=opener,
+            )
+            metadata['fixtures'] = fx_receipt
+        except Exception as exc:
+            failure = classify_failure(exc)
+            http_status = failure.get('http_status')
+            metadata['fixtures'] = _failed_receipt(
+                url=fx_public_url,
+                requested_at=fx_attempted_at,
+                failure=failure,
+                competition=comp_norm,
+                tournament_id=resolved_tid,
+            )
+            _write_json_new(out_dir / 'source-metadata.json', metadata)
+            is_stop = http_status in SERVICE_STOP_HTTP_STATUSES
+            result = {
+                'schema': 'WCPP-MARKET-CHANNEL-1',
+                'status': 'STOPPED_UPSTREAM_LIMIT' if is_stop else 'COLLECTION_FAILED',
+                'created_at': datetime.now(timezone.utc).isoformat(),
+                'provider': 'oddspapi',
+                'competition': comp_norm,
+                'tournament_id': resolved_tid,
+                'market_id': CORRECT_SCORE_MARKET_ID,
+                'markets': ['correct_score'],
+                'bookmakers': list(resolved_books),
+                'eligible_fixture_count': len(eligible),
+                'attempted_events': 0,
+                'collected_events': 0,
+                'failed_events': 1,
+                'skipped_after_service_stop': len(eligible) if is_stop else 0,
+                'stopped_reason': f'ODDSPAPI_HTTP_{http_status}' if is_stop else None,
+                'requests': requests_made,
+                'failure': failure,
+                'snapshots': [],
+                'market_model_ready': False,
+                'verified_quote_count': 0,
+                'quote_time_inferred_from_capture': False,
+                'active_model_changed': False,
+            }
+            _write_json_new(out_dir / 'market-channel.json', result)
+            return result
+
+        seen_fids = set()
+        for target, sides in eligible:
+            matched = match_oddspapi_fixtures(
+                oddspapi_fixtures, target, sides, tournament_id=resolved_tid, cutoff=now.isoformat(),
+            )
+            if len(matched) != 1:
+                continue
+            fid, fx_meta = matched[0]
+            if fid in seen_fids or len(odds_targets) >= max_events:
+                continue
+            seen_fids.add(fid)
+            odds_targets.append((target['match_id'], fid, fx_meta))
+
+    # 3. Fetch /v4/odds ONLY for targeted fixtures, with immediate 401/403/429 circuit breaker
+    collected_count = 0
+    attempted_count = 0
+    for idx, (match_id, fid, fx_meta) in enumerate(odds_targets):
+        if request_interval_seconds > 0 and requests_made > 0:
+            time.sleep(request_interval_seconds)
+        attempted_count += 1
+        requests_made += 1
+        public_odds_url, _, _ = build_odds_url(fid, bookmakers=resolved_books)
+        attempted_at = datetime.now(timezone.utc).isoformat()
+        target_file = out_dir / f'oddspapi-cs-{fid}.json'
+        try:
+            receipt = fetch_correct_score_odds(
+                fid,
+                target_file,
+                api_key=credential,
+                bookmakers=resolved_books,
+                match_id=match_id,
+                competition=comp_norm,
+                tournament_id=resolved_tid,
+                fixture_meta=fx_meta,
+                opener=opener,
+            )
+            metadata['odds'].append(receipt)
+            collected_count += 1
+        except Exception as exc:
+            failure = classify_failure(exc)
+            http_status = failure.get('http_status')
+            failed = _failed_receipt(
+                url=public_odds_url,
+                requested_at=attempted_at,
+                failure=failure,
+                bookmakers=resolved_books,
+                provider_match_id=fid,
+                match_id=match_id,
+                competition=comp_norm,
+                tournament_id=resolved_tid,
+            )
+            metadata['odds'].append(failed)
+            failures.append({
+                'match_id': match_id,
+                'provider_match_id': fid,
+                'failure': failure,
+            })
+            if http_status in SERVICE_STOP_HTTP_STATUSES:
+                stopped_reason = f'ODDSPAPI_HTTP_{http_status}'
+                skipped_after_stop = len(odds_targets) - (idx + 1)
+                break
+
+    _write_json_new(out_dir / 'source-metadata.json', metadata)
+    if stopped_reason:
+        status = 'STOPPED_UPSTREAM_LIMIT'
+    elif not odds_targets:
+        status = 'NO_ELIGIBLE_FIXTURES'
+    elif collected_count and not failures:
+        status = 'VALIDATED'
+    elif collected_count:
+        status = 'PARTIAL'
+    else:
+        status = 'COLLECTION_FAILED'
+
+    result = {
+        'schema': 'WCPP-MARKET-CHANNEL-1',
+        'status': status,
+        'created_at': datetime.now(timezone.utc).isoformat(),
+        'provider': 'oddspapi',
+        'competition': comp_norm,
+        'tournament_id': resolved_tid,
+        'market_id': CORRECT_SCORE_MARKET_ID,
+        'markets': ['correct_score'],
+        'bookmakers': list(resolved_books),
+        'attempted_events': attempted_count,
+        'collected_events': collected_count,
+        'failed_events': len(failures),
+        'skipped_after_service_stop': skipped_after_stop,
+        'stopped_reason': stopped_reason,
+        'requests': requests_made,
+        'failures': failures,
+        'snapshots': [],
+        'market_model_ready': False,
+        'verified_quote_count': 0,
+        'quote_time_inferred_from_capture': False,
+        'active_model_changed': False,
+    }
+    _write_json_new(out_dir / 'market-channel.json', result)
+    return result
+
+
+def build_arg_parser():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--out', required=True, help='New output run directory under market/runs/')
+    parser.add_argument('--competition', default=None, help='ESPN competition code (e.g. eng.1, esp.1, ger.1, ita.1, fra.1)')
+    parser.add_argument('--tournament-id', type=int, default=None, help='Explicit OddsPapi tournamentId override')
+    parser.add_argument('--date', default=None, help='UTC scoreboard day in YYYYMMDD format (for ESPN schedule matching)')
+    parser.add_argument('--from', dest='from_time', default=None, help='Optional ISO-8601 UTC window start for /v4/fixtures')
+    parser.add_argument('--to', dest='to_time', default=None, help='Optional ISO-8601 UTC window end for /v4/fixtures')
+    parser.add_argument('--fixture-id', action='append', dest='fixture_ids', default=None,
+                        help='Explicit OddsPapi fixtureId(s) to fetch directly without scanning full league')
+    parser.add_argument('--match-id', action='append', dest='match_ids', default=None,
+                        help='Target ESPN match_id(s) (e.g. espn:740999) for on-demand selective collection')
+    parser.add_argument('--selective-from', action='append', dest='selective_from', default=None,
+                        help='Freeze JSON file/dir to auto-filter match_ids in SELECTIVE_SCORE_POOL')
+    parser.add_argument('--all-scheduled', action='store_true',
+                        help='Opt-in: collect all matched pre-game fixtures for the date/competition')
+    parser.add_argument('--bookmakers', default=','.join(DEFAULT_BOOKMAKERS),
+                        help='Comma-separated OddsPapi bookmaker slugs (default: betfair-ex,pinnacle)')
+    parser.add_argument('--max-events', type=int, default=10, help='Maximum fixtures to query per run (1..50)')
+    parser.add_argument('--request-interval-seconds', type=float, default=DEFAULT_REQUEST_INTERVAL_SECONDS,
+                        help='Minimum pause in seconds between consecutive OddsPapi requests')
+    return parser
+
+
+if __name__ == '__main__':
+    args = build_arg_parser().parse_args()
+    out_result = collect(
+        args.out,
+        competition=args.competition,
+        tournament_id=args.tournament_id,
+        date=args.date,
+        from_time=args.from_time,
+        to_time=args.to_time,
+        fixture_ids=args.fixture_ids,
+        match_ids=args.match_ids,
+        selective_from=args.selective_from,
+        allow_all_scheduled=args.all_scheduled,
+        bookmakers=args.bookmakers,
+        max_events=args.max_events,
+        request_interval_seconds=args.request_interval_seconds,
+    )
+    print(json.dumps({k: v for k, v in out_result.items() if k != 'snapshots'}, ensure_ascii=False))

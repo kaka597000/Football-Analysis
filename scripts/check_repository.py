@@ -14,7 +14,7 @@ from data_sources.clients import PROVIDERS, QUARANTINED_CREDENTIAL_NAMES
 BINDINGS = tuple(sorted(set(QUARANTINED_CREDENTIAL_NAMES) | {
     name for provider in PROVIDERS.values()
     for name in (provider.get('env'), *provider.get('aliases', [])) if name
-} | {'WCPP_ODDS_API_KEY', 'WCPP_INFERSPORTS_KEY', 'infer_yapan_zhishu',
+} | {'WCPP_ODDS_API_KEY', 'WCPP_INFERSPORTS_KEY', 'ODDSPAPI_API_KEY', 'infer_yapan_zhishu',
      'yapan_infersports', 'WCPP_SMTP_PASSWORD'}))
 PATTERNS = {
     'private_key': re.compile(r'-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----'),

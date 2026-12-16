@@ -523,6 +523,164 @@ class Top1RerankUnitTests(unittest.TestCase):
         self.assertEqual(res_mixed['primary'], res_only_25['primary'])
         self.assertEqual(res_mixed['top3'], res_only_25['top3'])
 
+    def test_end_to_end_oddspapi_archive_to_prepare_to_f_top1_rerank_without_mutating_baseline(self):
+        import tempfile
+        from pathlib import Path
+        from unittest.mock import MagicMock
+        from runtime.automation import oddspapi_correct_score_snapshot as op
+        from runtime.automation.test_oddspapi_correct_score_snapshot import _FakeHTTPResponse
+        from runtime.research.candidate_archive_inputs import LEAGUE_RUNS, prepare_candidate_fixture
+        from runtime.research.score_market_features import score_market_features
+
+        # Build a certified live fixture whose baseline top3 has a narrow gap between s0 and s1
+        base = _live_certified_fixture(
+            'espn:940888', line=2.5,
+            h2h={'home': 2.05, 'draw': 3.45, 'away': 3.85},
+        )
+        out_base = prediction_service.run(base)
+        self.assertEqual(out_base['status'], 'AVAILABLE')
+        s0, s1, s2 = out_base['top3']
+        # Confirm baseline without OddsPapi does NOT use correct_score
+        f_base = out_base['candidate_arms']['arms'][TOP1_RERANK_ARM]
+        self.assertEqual(f_base['status'], 'FALLBACK')
+        self.assertNotIn('correct_score', f_base.get('signals_used') or [])
+
+        # Map s0, s1, s2 to Market 10336 outcomeIds
+        score_to_oid = {v: k for k, v in op.MARKET_10336_OUTCOME_MAP.items()}
+        oid_s0 = score_to_oid[s0.replace('-', ':')]
+        oid_s1 = score_to_oid[s1.replace('-', ':')]
+        oid_s2 = score_to_oid[s2.replace('-', ':')]
+
+        # Choose genuine changedAt strictly before captured_at and within 60m of base['cutoff_at']
+        cutoff_dt = datetime.fromisoformat(base['cutoff_at'].replace('Z', '+00:00'))
+        captured_iso = (cutoff_dt - timedelta(minutes=2)).astimezone(timezone.utc).isoformat()
+        changed_iso = (cutoff_dt - timedelta(minutes=8)).astimezone(timezone.utc).isoformat()
+        # Construct OddsPapi Market 10336 where BOTH betfair-ex (Back/Lay mid) and pinnacle strongly favor s1 over s0
+        raw_oddspapi = {
+            'fixtureId': 'id100000940888',
+            'sportId': 10,
+            'tournamentId': 17,
+            'participant1Name': base['home'],
+            'participant2Name': base['away'],
+            'startTime': base['kickoff_at'],
+            'statusId': 0,
+            'statusName': 'Pre-Game',
+            'hasOdds': True,
+            'bookmakerOdds': {
+                'betfair-ex': {
+                    'bookmakerIsActive': True,
+                    'markets': {
+                        '10336': {
+                            'marketActive': True,
+                            'outcomes': {
+                                oid_s0: {'players': {'0': {
+                                    'active': True, 'changedAt': changed_iso,
+                                    'exchangeMeta': {
+                                        'availableToBack': [{'price': 11.5, 'size': 200.0}],
+                                        'availableToLay': [{'price': 12.0, 'size': 150.0}],
+                                        'tradedVolume': 4100.0,
+                                    },
+                                }}},
+                                oid_s1: {'players': {'0': {
+                                    'active': True, 'changedAt': changed_iso,
+                                    'exchangeMeta': {
+                                        'availableToBack': [{'price': 5.4, 'size': 310.0}],
+                                        'availableToLay': [{'price': 5.6, 'size': 280.0}],
+                                        'tradedVolume': 8900.0,
+                                    },
+                                }}},
+                                oid_s2: {'players': {'0': {
+                                    'active': True, 'changedAt': changed_iso,
+                                    'exchangeMeta': {
+                                        'availableToBack': [{'price': 9.8, 'size': 140.0}],
+                                        'availableToLay': [{'price': 10.2, 'size': 120.0}],
+                                        'tradedVolume': 2600.0,
+                                    },
+                                }}},
+                            },
+                        },
+                    },
+                },
+                'pinnacle': {
+                    'bookmakerIsActive': True,
+                    'markets': {
+                        '10336': {
+                            'marketActive': True,
+                            'outcomes': {
+                                oid_s0: {'players': {'0': {'active': True, 'price': 11.6, 'changedAt': changed_iso}}},
+                                oid_s1: {'players': {'0': {'active': True, 'price': 5.5, 'changedAt': changed_iso}}},
+                                oid_s2: {'players': {'0': {'active': True, 'price': 9.9, 'changedAt': changed_iso}}},
+                            },
+                        },
+                    },
+                },
+            },
+        }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            data_root = Path(tmp) / 'data-repo'
+            run_dir = data_root / LEAGUE_RUNS / '20261220-eng.1-oddspapi-cs-live'
+            opener = MagicMock()
+            opener.open.side_effect = lambda req, timeout=20: _FakeHTTPResponse(
+                raw_oddspapi, status=200, url=req.full_url,
+                headers={'Content-Encoding': 'gzip'}, compress_gzip=True,
+            )
+            # 1) Collect via oddspapi_correct_score_snapshot.collect()
+            col_res = op.collect(
+                run_dir,
+                competition='eng.1',
+                fixture_ids=['id100000940888'],
+                match_ids=[base['match_id']],
+                request_interval_seconds=0,
+                api_key='TEST_ODDSPAPI_E2E_KEY_123456',
+                opener=opener,
+            )
+            self.assertEqual(col_res['status'], 'VALIDATED')
+            # Align captured_at/fetched_at/created_at strictly <= base['cutoff_at'] for deterministic cutoff window
+            meta_path = run_dir / 'source-metadata.json'
+            meta = json.loads(meta_path.read_text(encoding='utf-8'))
+            meta['odds'][0]['requested_at'] = captured_iso
+            meta['odds'][0]['captured_at'] = captured_iso
+            meta['odds'][0]['fetched_at'] = captured_iso
+            meta_path.write_text(json.dumps(meta, indent=2), encoding='utf-8')
+            chan_path = run_dir / 'market-channel.json'
+            chan = json.loads(chan_path.read_text(encoding='utf-8'))
+            chan['created_at'] = captured_iso
+            chan_path.write_text(json.dumps(chan, indent=2), encoding='utf-8')
+
+            # 2) Auto-mount via prepare_candidate_fixture()
+            prepared = prepare_candidate_fixture(base, data_root)
+            self.assertIn('score_market_captures', prepared)
+            self.assertEqual(len(prepared['score_market_captures']), 1)
+
+            # 3) Verify score_market_features() extracts OddsPapi correct_score cleanly
+            sf = score_market_features(prepared)
+            self.assertEqual(sf['correct_score']['status'], 'AVAILABLE')
+            self.assertEqual(sf['correct_score']['source_provider'], 'oddspapi')
+            self.assertEqual(sf['correct_score']['sharp_families'], ['betfair', 'pinnacle'])
+
+            # 4) Run full prediction_service.run() -> F_top1_rerank uses signals_used=['correct_score']
+            out_enriched = prediction_service.run(prepared)
+            f_arm = out_enriched['candidate_arms']['arms'][TOP1_RERANK_ARM]
+            self.assertEqual(f_arm['status'], 'AVAILABLE')
+            self.assertEqual(f_arm['signals_used'], ['correct_score'])
+            self.assertEqual(f_arm['evidence']['markets']['correct_score']['source_provider'], 'oddspapi')
+            self.assertTrue(f_arm['evidence']['markets']['correct_score'].get('source_sha256s'))
+            self.assertEqual(set(f_arm['top3']), set(out_base['top3']))
+            self.assertEqual(f_arm['primary'], f_arm['top3'][0])
+
+            # 5) Active WCPP-SHARP-KERNEL-1 and A_baseline MUST remain 100% unchanged!
+            for key in (
+                'status', 'primary', 'primary_probability', 'top3', 'wdl', 'wdl_probabilities',
+                'full_win_total', 'matrix_hash', 'consensus_matrix_sha256', 'kernel_matrix_sha256',
+                'match_alerts',
+            ):
+                self.assertEqual(out_enriched[key], out_base[key], key)
+            self.assertEqual(
+                out_enriched['candidate_arms']['arms'][BASELINE_ARM],
+                out_base['candidate_arms']['arms'][BASELINE_ARM],
+            )
+
 
 if __name__ == '__main__':
     unittest.main()

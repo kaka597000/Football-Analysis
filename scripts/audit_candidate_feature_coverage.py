@@ -50,6 +50,8 @@ COHORTS = {
                              'Cutoff is one microsecond before kickoff.',
     'native_api_football_targets': 'All distinct in-scope ESPN scheduled fixtures from readable API-Football '
                                    'channel boards. Cutoff is one microsecond before kickoff.',
+    'native_oddspapi_targets': 'All distinct targeted ESPN scheduled fixtures from readable OddsPapi Market 10336 '
+                               'correct-score runs. Cutoff is one microsecond before kickoff.',
 }
 DOCS = {
     'provider': 'The Odds API',
@@ -315,6 +317,11 @@ _SCORE_ATTEMPT_MISSING_RECEIPT_STATUSES = frozenset({
     'INVALID_LEAGUE_RESPONSE',
     'INVALID_API_FOOTBALL_REQUEST_CLOCK',
     'INVALID_API_FOOTBALL_RESPONSE',
+    'INVALID_ODDSPAPI_REQUEST_CLOCK',
+    'INVALID_ODDSPAPI_RESPONSE',
+    'ODDSPAPI_REQUEST_TIMEOUT',
+    'ODDSPAPI_HTTP_ERROR',
+    'ODDSPAPI_REQUEST_FAILED',
     'INVALID_ATTACHED_RESPONSE',
     'EXTRA_MARKET_REQUEST_TIMEOUT',
     'EXTRA_MARKET_HTTP_ERROR',
@@ -328,6 +335,7 @@ _SCORE_ATTEMPT_CLOCK_ERROR_STATUSES = frozenset({
     'INVALID_EVENT_REQUEST_CLOCK',
     'INVALID_LEAGUE_REQUEST_CLOCK',
     'INVALID_API_FOOTBALL_REQUEST_CLOCK',
+    'INVALID_ODDSPAPI_REQUEST_CLOCK',
 })
 
 
@@ -351,7 +359,11 @@ def _attempt_score_market_fallback(key, attempts, cutoff):
         else:
             if avail_time is None or avail_time > cutoff:
                 continue
-        provider = 'api-football' if attempt.source == 'api_football_odds' else 'the-odds-api'
+        provider = (
+            'oddspapi' if attempt.source == 'oddspapi_correct_score'
+            else 'api-football' if attempt.source == 'api_football_odds'
+            else 'the-odds-api'
+        )
         if attempt.status in _SCORE_ATTEMPT_MISSING_RECEIPT_STATUSES:
             if missing_provider is None:
                 missing_provider = provider
@@ -582,6 +594,7 @@ def audit(*, data_root=None, freeze_root=None, fixture_paths=(), market_paths=()
         ('native_event_targets', 'event_odds'),
         ('native_league_targets', 'league_odds'),
         ('native_api_football_targets', 'api_football_odds'),
+        ('native_oddspapi_targets', 'oddspapi_correct_score'),
     ):
         if native.targets.get(source):
             cohorts[collection] = (list(native.targets[source].values()),
