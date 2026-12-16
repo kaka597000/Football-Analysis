@@ -164,11 +164,29 @@ class OddsPapiCorrectScoreCollectorTests(unittest.TestCase):
         self.assertEqual(loaded, {'10336': '0:0', '10337': '1:0'})
 
     def test_url_building_host_allowlist_and_apikey_sanitization(self):
-        self.assertEqual(op.COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID['eng.1'], 17)
-        self.assertEqual(op.COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID['esp.1'], 8)
-        self.assertEqual(op.COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID['ita.1'], 23)
-        self.assertEqual(op.COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID['ger.1'], 35)
-        self.assertEqual(op.COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID['fra.1'], 34)
+        expected_tournaments = {
+            'eng.1': 17,
+            'esp.1': 8,
+            'ita.1': 23,
+            'ger.1': 35,
+            'fra.1': 34,
+            'eng.2': 18,
+            'ned.1': 37,
+            'por.1': 238,
+            'aus.1': 136,
+            'jpn.1': 196,
+            'kor.1': 410,
+            'uefa.champions': 7,
+            'uefa.europa': 679,
+            'uefa.europa.conf': 34480,
+        }
+        for comp, tid in expected_tournaments.items():
+            self.assertEqual(op.COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID[comp], tid, comp)
+            self.assertEqual(op.ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION[tid], comp, tid)
+        self.assertEqual(
+            len(op.COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID),
+            len(op.ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION),
+        )
 
         fx_url = op.build_fixtures_url(
             17,

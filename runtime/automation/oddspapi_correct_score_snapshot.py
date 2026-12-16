@@ -71,13 +71,22 @@ DEFAULT_REQUEST_INTERVAL_SECONDS = 1.0
 DEFAULT_WINDOW_PADDING_HOURS = 2
 ESPN_TEMPLATE = 'https://site.api.espn.com/apis/site/v2/sports/soccer/{competition}/scoreboard'
 
-# Big-5 soccer tournament IDs on OddsPapi v4 (sportId=10).
+# Live-verified soccer tournament IDs on OddsPapi v4 (/v4/tournaments?sportId=10).
 COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID = {
-    'eng.1': 17,   # Premier League
-    'esp.1': 8,    # LaLiga
-    'ita.1': 23,   # Serie A
-    'ger.1': 35,   # Bundesliga
-    'fra.1': 34,   # Ligue 1
+    'eng.1': 17,             # Premier League
+    'esp.1': 8,              # LaLiga
+    'ita.1': 23,             # Serie A
+    'ger.1': 35,             # Bundesliga
+    'fra.1': 34,             # Ligue 1
+    'eng.2': 18,             # EFL Championship
+    'ned.1': 37,             # Eredivisie
+    'por.1': 238,            # Primeira Liga
+    'aus.1': 136,            # A-League
+    'jpn.1': 196,            # J1 League
+    'kor.1': 410,            # K League 1
+    'uefa.champions': 7,     # UEFA Champions League
+    'uefa.europa': 679,      # UEFA Europa League
+    'uefa.europa.conf': 34480,  # UEFA Conference League
 }
 ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION = {
     tid: comp for comp, tid in COMPETITION_TO_ODDSPAPI_TOURNAMENT_ID.items()
