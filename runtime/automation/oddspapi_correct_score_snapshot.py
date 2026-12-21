@@ -23,9 +23,11 @@ import math
 import os
 from pathlib import Path
 import re
+import ssl
 import stat
 import time
-from urllib.error import HTTPError
+import unicodedata
+from urllib.error import HTTPError, URLError
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 from urllib.request import Request, build_opener
 import zlib
@@ -38,6 +40,8 @@ try:
         KICKOFF_TIME_TOLERANCE,
         SENSITIVE,
         aware,
+        cross_competition_alias_sides_conflict,
+        is_club_competition,
         normalize_host,
         public_url as validate_public_url,
         resolve_reviewed_team_alias,
@@ -51,6 +55,8 @@ except ModuleNotFoundError:
         KICKOFF_TIME_TOLERANCE,
         SENSITIVE,
         aware,
+        cross_competition_alias_sides_conflict,
+        is_club_competition,
         normalize_host,
         public_url as validate_public_url,
         resolve_reviewed_team_alias,
@@ -366,7 +372,61 @@ def _decode_response_body(raw, headers):
     return out + tail
 
 
-def _http_get_oddspapi_json(public_url_str, *, api_key, timeout=20, opener=None):
+class _CountedOpener:
+    """Count every OddsPapi wire attempt, including retries and failed connections."""
+
+    def __init__(self, opener):
+        self.opener = opener if opener is not None else build_opener(NoRedirect())
+        self.attempts = 0
+
+    def open(self, request, *, timeout):
+        self.attempts += 1
+        return self.opener.open(request, timeout=timeout)
+
+
+def _transient_disconnect(exc):
+    if isinstance(exc, HTTPError):
+        return False
+    cause = exc.reason if isinstance(exc, URLError) else exc
+    # RemoteDisconnected is a ConnectionResetError. Never retry a certificate error.
+    return isinstance(cause, (ssl.SSLEOFError, ConnectionResetError)) or (
+        isinstance(cause, ssl.SSLError) and not isinstance(cause, ssl.SSLCertVerificationError)
+        and (getattr(cause, 'reason', None) == 'UNEXPECTED_EOF_WHILE_READING'
+             or 'UNEXPECTED_EOF_WHILE_READING' in str(cause))
+    )
+
+
+def _read_get(req, public, *, timeout, opener, max_retries=1, backoff_seconds=0.25):
+    """Retry only interrupted GET transport. Parsing and archive writes stay outside the loop."""
+    if req.get_method() != 'GET' or type(max_retries) is not int or not 0 <= max_retries <= 2:
+        raise ValueError('GET with at most two retries required')
+    if type(backoff_seconds) not in (int, float) or not 0 <= backoff_seconds <= 2:
+        raise ValueError('invalid GET retry backoff')
+    client = opener if opener is not None else build_opener(NoRedirect())
+    for attempt in range(max_retries + 1):
+        requested_at = datetime.now(timezone.utc).isoformat()
+        try:
+            with client.open(req, timeout=timeout) as resp:
+                resolved = resp.geturl() if hasattr(resp, 'geturl') else None
+                if isinstance(resolved, str) and resolved.split('?', 1)[0] != public.split('?', 1)[0]:
+                    raise ValueError('unexpected redirect on GET')
+                status = getattr(resp, 'status', None)
+                if status is None and hasattr(resp, 'getcode'):
+                    status = resp.getcode()
+                status = int(status if status is not None else 200)
+                headers = getattr(resp, 'headers', None)
+                if status != 200:
+                    raise HTTPError(public, status, f'HTTP {status}', headers, None)
+                return resp.read(MAX_RESPONSE_BYTES + 1), headers, requested_at
+        except OSError as exc:
+            if attempt == max_retries or not _transient_disconnect(exc):
+                raise
+            if backoff_seconds:
+                time.sleep(backoff_seconds * (attempt + 1))
+
+
+def _http_get_oddspapi_json(public_url_str, *, api_key, timeout=20, opener=None,
+                            max_retries=1, backoff_seconds=0.25):
     """Execute a credential-safe, NoRedirect, gzip-aware GET against api.oddspapi.io."""
     if not isinstance(api_key, str) or not api_key.strip():
         raise ValueError('ODDSPAPI_API_KEY required')
@@ -392,23 +452,11 @@ def _http_get_oddspapi_json(public_url_str, *, api_key, timeout=20, opener=None)
             'User-Agent': 'WCPP-research',
         },
     )
-    http_opener = opener if opener is not None else build_opener(NoRedirect())
-    requested_at = datetime.now(timezone.utc).isoformat()
-    with http_opener.open(req, timeout=timeout) as resp:
-        if hasattr(resp, 'geturl'):
-            resolved_url = resp.geturl()
-            if isinstance(resolved_url, str) and resolved_url.split('?', 1)[0] != sanitized.split('?', 1)[0]:
-                raise ValueError('unexpected redirect on oddspapi request')
-        http_status = getattr(resp, 'status', None)
-        if http_status is None and hasattr(resp, 'getcode'):
-            http_status = resp.getcode()
-        http_status = int(http_status if http_status is not None else 200)
-        headers = getattr(resp, 'headers', None)
-        raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    raw, headers, requested_at = _read_get(
+        req, sanitized, timeout=timeout, opener=opener, max_retries=max_retries, backoff_seconds=backoff_seconds,
+    )
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError('response too large')
-    if http_status != 200:
-        raise HTTPError(sanitized, http_status, f'HTTP {http_status}', headers, None)
     body = _decode_response_body(raw, headers)
     if api_key.encode('utf-8') in body:
         raise ValueError('credential echoed by provider')
@@ -418,7 +466,7 @@ def _http_get_oddspapi_json(public_url_str, *, api_key, timeout=20, opener=None)
     if isinstance(data, dict) and (data.get('error') or data.get('errors') or data.get('errorCode')):
         raise ValueError('oddspapi error payload')
     captured_at = datetime.now(timezone.utc).isoformat()
-    return data, body, http_status, requested_at, captured_at
+    return data, body, 200, requested_at, captured_at
 
 
 def _fetch_espn_board(url, path, *, timeout=20, opener=None):
@@ -428,11 +476,7 @@ def _fetch_espn_board(url, path, *, timeout=20, opener=None):
     if parsed.netloc != 'site.api.espn.com' or not parsed.path.startswith('/apis/site/v2/sports/soccer/'):
         raise ValueError('unapproved ESPN scoreboard endpoint')
     req = Request(url, headers={'Accept': 'application/json', 'Accept-Encoding': 'gzip', 'User-Agent': 'WCPP-research'})
-    http_opener = opener if opener is not None else build_opener(NoRedirect())
-    requested_at = datetime.now(timezone.utc).isoformat()
-    with http_opener.open(req, timeout=timeout) as resp:
-        headers = getattr(resp, 'headers', None)
-        raw = resp.read(MAX_RESPONSE_BYTES + 1)
+    raw, headers, requested_at = _read_get(req, url, timeout=timeout, opener=opener)
     if len(raw) > MAX_RESPONSE_BYTES:
         raise ValueError('ESPN response too large')
     body = _decode_response_body(raw, headers)
@@ -636,26 +680,60 @@ def fetch_correct_score_odds(
     return receipt
 
 
+_CLUB_AFFIXES = frozenset({'fc', 'afc', 'cf', 'cfc', 'sc', 'sad', 'calcio', 'bc', 'vv', 'hnk'})
+
+
+def _club_name_tokens(name):
+    """Compare whole tokens only. Never drop interior tokens or city/derby qualifiers."""
+    if not isinstance(name, str) or name.strip().casefold().startswith('espn:'):
+        return ()
+    folded = unicodedata.normalize('NFD', name.casefold().replace('ø', 'o'))
+    tokens = ''.join(c for c in folded if c != '.' and not unicodedata.combining(c)).split()
+    start, end = 0, len(tokens)
+    while start < end and tokens[start] in _CLUB_AFFIXES:
+        start += 1
+    while start < end and tokens[end - 1] in _CLUB_AFFIXES:
+        end -= 1
+    return tuple(tokens[start:end])
+
+
+def _oddspapi_match_team_side(target_side, raw_name, *, competition, cutoff):
+    """Shared by discovery and quote verification. Aliases are provider- and time-bound."""
+    if not isinstance(target_side, dict) or not isinstance(raw_name, str) or not raw_name.strip():
+        return False, None
+    name = target_side.get('name') or target_side.get('displayName')
+    if isinstance(name, str) and not name.strip().casefold().startswith('espn:'):
+        if name.strip().casefold() == raw_name.strip().casefold():
+            return True, None
+        if is_club_competition(competition):
+            tokens = _club_name_tokens(name)
+            if tokens and tokens == _club_name_tokens(raw_name):
+                return True, None
+    rule = resolve_reviewed_team_alias(
+        target_side, raw_name, competition=competition, provider='oddspapi', cutoff=cutoff,
+    )
+    return rule is not None, rule
+
+
 def _oddspapi_team_matches(target_side, raw_name, *, competition, cutoff):
-    """Verify exact or trusted repository reviewed-alias match (never fuzzy)."""
-    if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(target_side, dict):
+    matched, _ = _oddspapi_match_team_side(target_side, raw_name, competition=competition, cutoff=cutoff)
+    return matched
+
+
+def oddspapi_sides_match(home, away, raw_home, raw_away, *, competition, cutoff):
+    """Require distinct teams on both sides of the directional binding."""
+    home_tokens, away_tokens = _club_name_tokens(raw_home), _club_name_tokens(raw_away)
+    if not home_tokens or not away_tokens or home_tokens == away_tokens:
         return False
-    raw_norm = raw_name.strip().casefold()
-    t_name = target_side.get('name') or target_side.get('displayName')
-    if isinstance(t_name, str) and t_name.strip() and t_name.strip().casefold() == raw_norm:
-        return True
-    target_obj = {'id': target_side.get('id'), 'name': t_name}
-    for prov in ('oddspapi', None):
-        rule = resolve_reviewed_team_alias(
-            target_obj,
-            raw_name,
-            competition=competition,
-            provider=prov,
-            cutoff=cutoff,
-        )
-        if rule is not None:
-            return True
-    return False
+    home_id, away_id = (str(side.get('id') or '').removeprefix('espn:') for side in (home, away))
+    if home_id and home_id == away_id:
+        return False
+    h_name, a_name = (_club_name_tokens(side.get('name') or side.get('displayName')) for side in (home, away))
+    if h_name and h_name == a_name:
+        return False
+    h_ok, h_rule = _oddspapi_match_team_side(home, raw_home, competition=competition, cutoff=cutoff)
+    a_ok, a_rule = _oddspapi_match_team_side(away, raw_away, competition=competition, cutoff=cutoff)
+    return h_ok and a_ok and not cross_competition_alias_sides_conflict(h_rule, a_rule, raw_home, raw_away)
 
 
 def _is_oddspapi_pregame(entry):
@@ -705,14 +783,7 @@ def match_oddspapi_fixtures(oddspapi_fixtures, target, sides, *, tournament_id=N
             continue
         p1 = entry.get('participant1Name')
         p2 = entry.get('participant2Name')
-        if not (isinstance(p1, str) and p1.strip() and isinstance(p2, str) and p2.strip()):
-            continue
-        if p1.strip().casefold() == p2.strip().casefold():
-            continue
-        if (
-            _oddspapi_team_matches(home_side, p1, competition=competition, cutoff=cutoff)
-            and _oddspapi_team_matches(away_side, p2, competition=competition, cutoff=cutoff)
-        ):
+        if oddspapi_sides_match(home_side, away_side, p1, p2, competition=competition, cutoff=cutoff):
             found.setdefault(fid, entry)
     return list(found.items())
 
@@ -902,7 +973,7 @@ def collect(
         'odds': [],
         'unmatched_targets': [],
     }
-    requests_made = 0
+    odds_opener = _CountedOpener(opener)
     stopped_reason = None
     skipped_after_stop = 0
     failures = []
@@ -1014,7 +1085,6 @@ def collect(
             sport_id=ODDSPAPI_SOCCER_SPORT_ID, status_id=0, has_odds=True,
         )
         fx_attempted_at = datetime.now(timezone.utc).isoformat()
-        requests_made += 1
         try:
             oddspapi_fixtures, fx_receipt = fetch_fixtures_window(
                 resolved_tid,
@@ -1022,7 +1092,7 @@ def collect(
                 api_key=credential,
                 from_time=win_from,
                 to_time=win_to,
-                opener=opener,
+                opener=odds_opener,
             )
             fx_receipt['target_match_ids'] = list(selected_match_ids)
             metadata['fixtures'] = fx_receipt
@@ -1076,7 +1146,7 @@ def collect(
                 'failed_events': len(selected_targets),
                 'skipped_after_service_stop': len(selected_targets) if is_stop else 0,
                 'stopped_reason': f'ODDSPAPI_HTTP_{http_status}' if is_stop else None,
-                'requests': requests_made,
+                'requests': odds_opener.attempts,
                 'failure': failure,
                 'failures': per_match_failures,
                 'snapshots': [],
@@ -1144,10 +1214,9 @@ def collect(
     collected_count = 0
     attempted_count = 0
     for idx, (match_id, fid, fx_meta) in enumerate(odds_targets):
-        if request_interval_seconds > 0 and requests_made > 0:
+        if request_interval_seconds > 0 and odds_opener.attempts > 0:
             time.sleep(request_interval_seconds)
         attempted_count += 1
-        requests_made += 1
         public_odds_url, _, _ = build_odds_url(fid, bookmakers=resolved_books)
         attempted_at = datetime.now(timezone.utc).isoformat()
         target_file = out_dir / f'oddspapi-cs-{fid}.json'
@@ -1161,7 +1230,7 @@ def collect(
                 competition=comp_norm,
                 tournament_id=resolved_tid,
                 fixture_meta=fx_meta,
-                opener=opener,
+                opener=odds_opener,
             )
             metadata['odds'].append(receipt)
             collected_count += 1
@@ -1217,7 +1286,7 @@ def collect(
         'unmatched_events': len(unmatched_targets),
         'skipped_after_service_stop': skipped_after_stop,
         'stopped_reason': stopped_reason,
-        'requests': requests_made,
+        'requests': odds_opener.attempts,
         'failures': failures,
         'unmatched_targets': [
             {

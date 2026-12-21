@@ -34,6 +34,8 @@ try:
         ODDSPAPI_HOST,
         ODDSPAPI_SOCCER_SPORT_ID,
         ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION,
+        _oddspapi_match_team_side,
+        oddspapi_sides_match,
     )
     from runtime.quote_contract import (
         API_FOOTBALL_HOST,
@@ -47,12 +49,10 @@ try:
         _resolve_espn_board_sides,
         aware,
         canonical_bookmaker,
-        cross_competition_alias_sides_conflict,
         has_proxy_time_metadata,
         normalize_host,
         public_url,
         resolve_fixture_team_identities,
-        resolve_reviewed_team_alias,
         retained_capture_time,
         safe_content,
         verify_raw_event_binding,
@@ -71,6 +71,8 @@ except ModuleNotFoundError:
         ODDSPAPI_HOST,
         ODDSPAPI_SOCCER_SPORT_ID,
         ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION,
+        _oddspapi_match_team_side,
+        oddspapi_sides_match,
     )
     from quote_contract import (
         API_FOOTBALL_HOST,
@@ -84,12 +86,10 @@ except ModuleNotFoundError:
         _resolve_espn_board_sides,
         aware,
         canonical_bookmaker,
-        cross_competition_alias_sides_conflict,
         has_proxy_time_metadata,
         normalize_host,
         public_url,
         resolve_fixture_team_identities,
-        resolve_reviewed_team_alias,
         retained_capture_time,
         safe_content,
         verify_raw_event_binding,
@@ -1182,27 +1182,6 @@ def _oddspapi_fixture_meta_from_evidence(fixture, item, retained, cutoff, loaded
     return matched
 
 
-def _oddspapi_match_team_side(target_side, raw_name, *, competition, cutoff):
-    if not isinstance(raw_name, str) or not raw_name.strip() or not isinstance(target_side, dict):
-        return False, None
-    raw_norm = raw_name.strip().casefold()
-    t_name = target_side.get('name')
-    if isinstance(t_name, str) and t_name.strip() and not t_name.strip().casefold().startswith('espn:'):
-        if t_name.strip().casefold() == raw_norm:
-            return True, None
-    for prov in ('oddspapi', None):
-        rule = resolve_reviewed_team_alias(
-            target_side,
-            raw_name,
-            competition=competition,
-            provider=prov,
-            cutoff=cutoff,
-        )
-        if rule is not None:
-            return True, rule
-    return False, None
-
-
 def _verify_oddspapi_capture(fixture, item, retained, competition, cutoff, kickoff, loaded):
     """Return ``(ok_tuple | None, failure_reason | None)`` with strict binding & clock verification."""
     if not isinstance(item, dict):
@@ -1308,14 +1287,9 @@ def _verify_oddspapi_capture(fixture, item, retained, competition, cutoff, kicko
     if not cutoff < start_dt or abs(start_dt - kickoff) > KICKOFF_TIME_TOLERANCE:
         return None, 'IDENTITY_CONFLICT'
 
-    # 3. Directional home/away team identity (exact or trusted repository reviewed alias ONLY)
+    # 3. Directional home/away team identity uses the same rules as fixture discovery.
     raw_home = event_meta.get('participant1Name')
     raw_away = event_meta.get('participant2Name')
-    if (not isinstance(raw_home, str) or not raw_home.strip()
-            or not isinstance(raw_away, str) or not raw_away.strip()
-            or raw_home.strip().casefold() == raw_away.strip().casefold()):
-        return None, 'IDENTITY_CONFLICT'
-
     board = _identity_board(fixture, item, retained, cutoff, loaded)
     target_teams = resolve_fixture_team_identities(fixture, identity_board=board, provider='the-odds-api')
     if (target_teams['home'].get('board_id_conflict') or target_teams['away'].get('board_id_conflict')
@@ -1325,9 +1299,8 @@ def _verify_oddspapi_capture(fixture, item, retained, competition, cutoff, kicko
             and (target_teams['away'].get('name') or target_teams['away'].get('id'))):
         return None, 'IDENTITY_CONFLICT'
 
-    h_ok, h_rule = _oddspapi_match_team_side(target_teams['home'], raw_home, competition=competition, cutoff=cutoff)
-    a_ok, a_rule = _oddspapi_match_team_side(target_teams['away'], raw_away, competition=competition, cutoff=cutoff)
-    if not (h_ok and a_ok) or cross_competition_alias_sides_conflict(h_rule, a_rule, raw_home, raw_away):
+    if not oddspapi_sides_match(target_teams['home'], target_teams['away'], raw_home, raw_away,
+                               competition=competition, cutoff=cutoff):
         return None, 'IDENTITY_CONFLICT'
 
     return (captured_at, url, sha, fid, response, raw_response_sha), None
