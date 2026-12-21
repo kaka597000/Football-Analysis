@@ -3464,5 +3464,67 @@
       "away_provider_name": "Casa Pia Lisbon",
       "review_method": "核对 ESPN 赛程和 OddsPapi v4 fixtures 原文的赛事、开球时刻、双方球队 ID 与主客方向。"
     }
+  },
+  {
+    "version": "club-identities-20261221-por.1-401885360",
+    "reviewed_at": "2026-12-21T14:44:43+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_portugal_primeira_liga",
+    "cohort": "por.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3822",
+        "espn_name": "Rio Ave",
+        "provider_name": "Rio Ave FC"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401885360",
+      "provider_event_id": "70331a1e2004af674f62c3517c3839c5",
+      "kickoff_at": "2026-12-22T02:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/scoreboard?dates=20261221&limit=1000",
+      "identity_sha256": "cd224e3e0f708b2e86d29d13038339c927350494ceafdde7d6159754cbd8ff97",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_portugal_primeira_liga/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "34c6b386594971053ef35160bfe9b6b2e1d9c60066f00663a71d972a7f7238a2",
+      "data_commit": "6c7833a0f2f58b3deaa8c1ce36d897c715d505ae",
+      "retention_path": "market/runs/20261221-por.1-live-0635Z/",
+      "home_espn_id": "3822",
+      "away_espn_id": "1929",
+      "opponent_name": "Benfica",
+      "opponent_provider_name": "Benfica",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261221-por.1-401885362",
+    "reviewed_at": "2026-12-21T14:44:43+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_portugal_primeira_liga",
+    "cohort": "por.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "12698",
+        "espn_name": "FC Famalicao",
+        "provider_name": "Famalicão"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401885362",
+      "provider_event_id": "31348cffd76312794d62f735906f8617",
+      "kickoff_at": "2026-12-22T04:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/scoreboard?dates=20261221&limit=1000",
+      "identity_sha256": "cd224e3e0f708b2e86d29d13038339c927350494ceafdde7d6159754cbd8ff97",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_portugal_primeira_liga/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "34c6b386594971053ef35160bfe9b6b2e1d9c60066f00663a71d972a7f7238a2",
+      "data_commit": "6c7833a0f2f58b3deaa8c1ce36d897c715d505ae",
+      "retention_path": "market/runs/20261221-por.1-live-0635Z/",
+      "home_espn_id": "12698",
+      "away_espn_id": "437",
+      "opponent_name": "FC Porto",
+      "opponent_provider_name": "FC Porto",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
   }
 ]
