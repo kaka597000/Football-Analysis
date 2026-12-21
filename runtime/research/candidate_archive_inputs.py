@@ -24,7 +24,7 @@ try:
         ODDSPAPI_SOCCER_SPORT_ID,
         ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION,
         _is_oddspapi_pregame,
-        _oddspapi_team_matches,
+        oddspapi_sides_match,
         match_oddspapi_fixtures,
     )
     from runtime.research.candidate_market_contract import (
@@ -50,7 +50,7 @@ except ModuleNotFoundError:
         ODDSPAPI_SOCCER_SPORT_ID,
         ODDSPAPI_TOURNAMENT_ID_TO_COMPETITION,
         _is_oddspapi_pregame,
-        _oddspapi_team_matches,
+        oddspapi_sides_match,
         match_oddspapi_fixtures,
     )
     from research.candidate_market_contract import (
@@ -1468,10 +1468,8 @@ def _linked_unkeyed_oddspapi_target(fixture, target):
     if any(team['identity_conflict'] for team in teams.values()):
         return False
     cutoff = fixture.get('cutoff_at')
-    return (
-        _oddspapi_team_matches(teams['home'], target.get('home_name'), competition=fx_comp, cutoff=cutoff)
-        and _oddspapi_team_matches(teams['away'], target.get('away_name'), competition=fx_comp, cutoff=cutoff)
-    )
+    return oddspapi_sides_match(teams['home'], teams['away'], target.get('home_name'), target.get('away_name'),
+                               competition=fx_comp, cutoff=cutoff)
 
 
 def fixture_attempts(fixture, index):

@@ -3304,5 +3304,165 @@
       "opponent_provider_name": "Lens",
       "review_method": "以 ESPN 赛程原件与 InferSports /v1/events 原始响应核对联赛 ID、联赛简称、开球时刻、主客队名及 ESPN ID。"
     }
+  },
+  {
+    "version": "club-identities-20261221-oddspapi-uefa.europa.conf-401915625",
+    "reviewed_at": "2026-12-21T08:56:29+08:00",
+    "provider": "oddspapi",
+    "tournament_id": 34480,
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "936",
+        "espn_name": "Sint-Truidense",
+        "provider_name": "St. Truidense VV"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915625",
+      "provider_event_id": "id1003448074173390",
+      "kickoff_at": "2026-12-18T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261217&limit=1000",
+      "identity_sha256": "d0cb026fa896d6dc30e42b6f0a91c0f020b683be405e7f515645846d80fe7d28",
+      "fixtures_source_url": "https://api.oddspapi.io/v4/fixtures?sportId=10&tournamentId=34480&from=2026-12-17T18%3A00%3A00Z&to=2026-12-17T22%3A00%3A00Z&statusId=0&hasOdds=true",
+      "fixtures_sha256": "c7f87eb77909daa9330b6b05dde5ce5da684f158fc441ddb78399dcb0a48a51d",
+      "data_commit": "caf6e8648f34210b53a1cd9d3ffcc0dcc7c60d3f",
+      "retention_path": "market/runs/20261217-uefa.europa.conf-oddspapi-cs-1217Z/",
+      "home_espn_id": "7672",
+      "away_espn_id": "936",
+      "home_provider_name": "FC Lugano",
+      "away_provider_name": "St. Truidense VV",
+      "review_method": "核对 ESPN 赛程和 OddsPapi v4 fixtures 原文的赛事、开球时刻、双方球队 ID 与主客方向。"
+    }
+  },
+  {
+    "version": "club-identities-20261221-oddspapi-uefa.europa.conf-401915613",
+    "reviewed_at": "2026-12-21T08:56:29+08:00",
+    "provider": "oddspapi",
+    "tournament_id": 34480,
+    "cohort": "uefa.europa.conf",
+    "phase": "league_phase",
+    "teams": [
+      {
+        "espn_id": "8089",
+        "espn_name": "Universitatea Craiova",
+        "provider_name": "CS Universitatea Craiova"
+      },
+      {
+        "espn_id": "909",
+        "espn_name": "F.C. København",
+        "provider_name": "FC Copenhagen"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401915613",
+      "provider_event_id": "id1003448074173418",
+      "kickoff_at": "2026-12-18T04:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/uefa.europa.conf/scoreboard?dates=20261217&limit=1000",
+      "identity_sha256": "d0cb026fa896d6dc30e42b6f0a91c0f020b683be405e7f515645846d80fe7d28",
+      "fixtures_source_url": "https://api.oddspapi.io/v4/fixtures?sportId=10&tournamentId=34480&from=2026-12-17T18%3A00%3A00Z&to=2026-12-17T22%3A00%3A00Z&statusId=0&hasOdds=true",
+      "fixtures_sha256": "c7f87eb77909daa9330b6b05dde5ce5da684f158fc441ddb78399dcb0a48a51d",
+      "data_commit": "caf6e8648f34210b53a1cd9d3ffcc0dcc7c60d3f",
+      "retention_path": "market/runs/20261217-uefa.europa.conf-oddspapi-cs-1217Z/",
+      "home_espn_id": "8089",
+      "away_espn_id": "909",
+      "home_provider_name": "CS Universitatea Craiova",
+      "away_provider_name": "FC Copenhagen",
+      "review_method": "核对 ESPN 赛程和 OddsPapi v4 fixtures 原文的赛事、开球时刻、双方球队 ID 与主客方向。"
+    }
+  },
+  {
+    "version": "club-identities-20261221-oddspapi-esp.1-401882757",
+    "reviewed_at": "2026-12-21T08:56:29+08:00",
+    "provider": "oddspapi",
+    "tournament_id": 8,
+    "cohort": "esp.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "88",
+        "espn_name": "Espanyol",
+        "provider_name": "Espanyol Barcelona"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401882757",
+      "provider_event_id": "id1000000872478804",
+      "kickoff_at": "2026-12-19T23:15:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/esp.1/scoreboard?dates=20261219&limit=1000",
+      "identity_sha256": "6c58bc4a66e322ad82597e645474f45796222fe4146cac190ed0527ec607fa80",
+      "fixtures_source_url": "https://api.oddspapi.io/v4/fixtures?sportId=10&tournamentId=8&from=2026-12-19T13%3A15%3A00Z&to=2026-12-19T17%3A15%3A00Z&statusId=0&hasOdds=true",
+      "fixtures_sha256": "4871bb1cc16a6153c8eee93b82d1f469887f2e06b18d407440746d1449e435f8",
+      "data_commit": "caf6e8648f34210b53a1cd9d3ffcc0dcc7c60d3f",
+      "retention_path": "market/runs/20261219-esp.1-oddspapi-0832Z/",
+      "home_espn_id": "94",
+      "away_espn_id": "88",
+      "home_provider_name": "Valencia CF",
+      "away_provider_name": "Espanyol Barcelona",
+      "review_method": "核对 ESPN 赛程和 OddsPapi v4 fixtures 原文的赛事、开球时刻、双方球队 ID 与主客方向。"
+    }
+  },
+  {
+    "version": "club-identities-20261221-oddspapi-por.1-401885366",
+    "reviewed_at": "2026-12-21T08:56:29+08:00",
+    "provider": "oddspapi",
+    "tournament_id": 238,
+    "cohort": "por.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3699",
+        "espn_name": "Gil Vicente",
+        "provider_name": "Gil Vicente Barcelos"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401885366",
+      "provider_event_id": "id1000023872531072",
+      "kickoff_at": "2026-12-20T02:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/scoreboard?dates=20261219&limit=1000",
+      "identity_sha256": "5ff1282959ef7ca5ee3e7464dfa708a6f327fb590063a88041837563c1ec420b",
+      "fixtures_source_url": "https://api.oddspapi.io/v4/fixtures?sportId=10&tournamentId=238&from=2026-12-19T16%3A00%3A00Z&to=2026-12-19T22%3A30%3A00Z&statusId=0&hasOdds=true",
+      "fixtures_sha256": "b2c52fcdbf82b4bd5fc59452d07a7bbc6fc2e3c2857b09e03b1838f90e1089f3",
+      "data_commit": "caf6e8648f34210b53a1cd9d3ffcc0dcc7c60d3f",
+      "retention_path": "market/runs/20261219-por.1-oddspapi-0832Z/",
+      "home_espn_id": "21613",
+      "away_espn_id": "3699",
+      "home_provider_name": "FC Alverca SAD",
+      "away_provider_name": "Gil Vicente Barcelos",
+      "review_method": "核对 ESPN 赛程和 OddsPapi v4 fixtures 原文的赛事、开球时刻、双方球队 ID 与主客方向。"
+    }
+  },
+  {
+    "version": "club-identities-20261221-oddspapi-por.1-401885364",
+    "reviewed_at": "2026-12-21T08:56:29+08:00",
+    "provider": "oddspapi",
+    "tournament_id": 238,
+    "cohort": "por.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "21581",
+        "espn_name": "Casa Pia",
+        "provider_name": "Casa Pia Lisbon"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401885364",
+      "provider_event_id": "id1000023872531076",
+      "kickoff_at": "2026-12-20T04:30:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/scoreboard?dates=20261219&limit=1000",
+      "identity_sha256": "5ff1282959ef7ca5ee3e7464dfa708a6f327fb590063a88041837563c1ec420b",
+      "fixtures_source_url": "https://api.oddspapi.io/v4/fixtures?sportId=10&tournamentId=238&from=2026-12-19T16%3A00%3A00Z&to=2026-12-19T22%3A30%3A00Z&statusId=0&hasOdds=true",
+      "fixtures_sha256": "b2c52fcdbf82b4bd5fc59452d07a7bbc6fc2e3c2857b09e03b1838f90e1089f3",
+      "data_commit": "caf6e8648f34210b53a1cd9d3ffcc0dcc7c60d3f",
+      "retention_path": "market/runs/20261219-por.1-oddspapi-0832Z/",
+      "home_espn_id": "15784",
+      "away_espn_id": "21581",
+      "home_provider_name": "FC Arouca",
+      "away_provider_name": "Casa Pia Lisbon",
+      "review_method": "核对 ESPN 赛程和 OddsPapi v4 fixtures 原文的赛事、开球时刻、双方球队 ID 与主客方向。"
+    }
   }
 ]
