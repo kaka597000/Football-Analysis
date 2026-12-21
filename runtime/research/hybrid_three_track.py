@@ -14,6 +14,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+import zlib
 from zoneinfo import ZoneInfo
 
 if __package__ in (None, ''):
@@ -24,7 +25,7 @@ from runtime.research.astra_packet_export import (
 from runtime.quote_contract import aware, check_result_fixture_identity
 from runtime.research import candidate_elo
 from runtime.research.analysis_freeze import digest, encoded, reject_credentials, verify
-from runtime.research.freeze_archive_review import certify_result
+from runtime.research.freeze_archive_review import certify_result, settle_asian_total
 from runtime.research.score_distribution_audit import canonical_score, normalize_and_validate_top3
 from runtime.sharp_consensus_kernel import resolve_total_direction
 from runtime.storage_lock import exclusive_lock
@@ -32,6 +33,7 @@ from runtime.storage_lock import exclusive_lock
 DEFAULT_ROOT = Path('forecasts/hybrid-experiments')
 WCPP, ASTRA, HYBRID = TRACKS = ('wcpp_baseline', 'astra_independent', 'hybrid_decision')
 METRICS = ('top1', 'top3', '1x2')
+TOTAL_OUTCOMES = ('win', 'half_win', 'push', 'half_loss', 'loss')
 RATINGS = ('S', 'A', 'B', 'D')
 PICKS = {'primary', 'top3', 'wdl', 'total_direction'}
 ASTRA_FIELDS = PICKS | {'recorded_at', 'blind_to_wcpp_odds', 'evidence_sources'}
@@ -86,6 +88,7 @@ def _fields(wcpp, astra, hybrid, recorded_at):
     independent = aware(astra['recorded_at'])
     eligible = (astra['blind_to_wcpp_odds'] and independent <= decision
                 and aware(wcpp['recorded_at']) <= decision <= aware(recorded_at) < kickoff
+                and (not changed or bool(evidence))
                 and all(t <= decision for t in evidence))
     return {
         **identity, WCPP: base, ASTRA: astra, HYBRID: hybrid, 'recorded_at': recorded_at,
@@ -165,23 +168,32 @@ def _score(entry, fixture, data_root):
     return f'{match.home_goals}-{match.away_goals}'
 
 
-def _settle(row, entries, fixture, data_root):
+def _settle(row, entries, wcpp, data_root):
     scores = set()
     for entry in entries:
         try:
-            scores.add(_score(entry, fixture, data_root))
-        except (ValueError, OSError, KeyError, TypeError, IndexError, EOFError):
+            scores.add(_score(entry, wcpp['fixture'], data_root))
+        except (ValueError, OSError, KeyError, TypeError, IndexError, EOFError, zlib.error):
             return None
     if len(scores) != 1 or None in scores:
         return None
     score = scores.pop()
     home, away = map(int, score.split('-'))
     wdl = 'home' if home > away else 'away' if away > home else 'draw'
+    # A missing or invalid line excludes only the total, never the verified score.
+    line = wcpp['payload']['full_win_total'].get('line')
+    totals = {}
+    if type(line) in (int, float):
+        try:
+            totals = {name: settle_asian_total(home + away, line, row[name]['total_direction'])
+                      for name in TRACKS}
+        except (ValueError, OverflowError):
+            pass
     hits = {}
     for name in TRACKS:
         picks = row[name]
         hits[name] = {'top1': picks['primary'] == score, 'top3': score in picks['top3'],
-                      '1x2': picks['wdl'] == wdl}
+                      '1x2': picks['wdl'] == wdl, 'asian_total': totals.get(name)}
     return hits
 
 
@@ -189,22 +201,36 @@ def _rate(count, n):
     return count / n if n else None
 
 
-def _summary(pairs):
-    n = len(pairs)
+def _comparison(outcomes):
+    gained, lost = outcomes.count((False, True)), outcomes.count((True, False))
+    return dict(gained=gained, lost=lost, both_hit=outcomes.count((True, True)),
+                both_miss=outcomes.count((False, False)), net_gain=gained - lost)
+
+
+def _summary(batch):
+    changes = sum(row[HYBRID]['override_applied'] for row, _ in batch)
+    promotion = {'override_count': changes, 'override_rate': _rate(changes, len(batch))}
+    pairs = [hits for _, hits in batch if hits is not None]
+    # A single shared line makes a push simultaneous across over and under.
+    totals = [hits for hits in pairs if hits[WCPP]['asian_total'] is not None]
+    non_push = [hits for hits in totals if hits[WCPP]['asian_total'] != 'push']
     tracks = {}
     for name in TRACKS:
         tracks[name] = {}
         for metric in METRICS:
-            count = sum(hits[name][metric] for _, hits in pairs)
-            tracks[name][metric] = {'hits': count, 'rate': _rate(count, n)}
-    changes = sum(row[HYBRID]['override_applied'] for row, _ in pairs)
-    promotion = {'override_count': changes, 'override_rate': _rate(changes, n)}
+            count = sum(hits[name][metric] for hits in pairs)
+            tracks[name][metric] = {'hits': count, 'rate': _rate(count, len(pairs))}
+        outcomes = [hits[name]['asian_total'] for hits in totals]
+        counts = {key: outcomes.count(key) for key in TOTAL_OUTCOMES}
+        tracks[name]['asian_total'] = dict(
+            counts, evaluated_count=len(totals), non_push_count=len(non_push),
+            strict_full_win_rate=_rate(counts['win'], len(non_push)))
     for metric in METRICS:
-        outcomes = [(hits[WCPP][metric], hits[HYBRID][metric]) for _, hits in pairs]
-        gained, lost = outcomes.count((False, True)), outcomes.count((True, False))
-        promotion[metric] = dict(gained=gained, lost=lost, both_hit=outcomes.count((True, True)),
-                                 both_miss=outcomes.count((False, False)), net_gain=gained - lost)
-    return dict(paired=n, tracks=tracks, promotion=promotion)
+        promotion[metric] = _comparison([(hits[WCPP][metric], hits[HYBRID][metric]) for hits in pairs])
+    strict = [(hits[WCPP]['asian_total'] == 'win', hits[HYBRID]['asian_total'] == 'win')
+              for hits in non_push]
+    promotion['asian_total'] = dict(_comparison(strict), paired=len(non_push))
+    return dict(total_batch=len(batch), paired=len(pairs), tracks=tracks, promotion=promotion)
 
 
 def review(root, results):
@@ -215,7 +241,7 @@ def review(root, results):
             if line.strip():
                 entry = json.loads(line)
                 entries[entry['match_id']].append(entry)
-    pairs, unsettled = [], []
+    batch, unsettled = [], []
     for folder in sorted(path for path in root.iterdir() if path.is_dir()):
         history = list(_chain(folder))
         if not history:
@@ -223,21 +249,24 @@ def review(root, results):
         row = history[0]  # Fixed first submission, never select a later revision by outcome.
         wcpp = load_wcpp((root / row['wcpp_freeze_path']).resolve(), row['wcpp_record_sha256'])
         expected = _fields(wcpp, row[ASTRA], row[HYBRID], row['recorded_at'])
+        # Earlier research freezes could mark an untimestamped override eligible.
+        # Downgrade it in memory only, without rewriting the verified chain.
+        if row[HYBRID]['override_applied'] and not row[HYBRID]['evidence_timestamps']:
+            row = dict(row, prematch_eligible=False)
         if any(row[k] != v for k, v in expected.items()):
             raise ValueError('derived fields differ from bound WCPP freeze')
         mid = row['match_id']
-        hits = _settle(row, entries[mid], wcpp['fixture'], results.parent)
+        hits = _settle(row, entries[mid], wcpp, results.parent)
+        batch.append((row, hits))
         if hits is None:
             unsettled.append(mid)
-        else:
-            pairs.append((row, hits))
     return {
-        'total_batch': len(pairs) + len(unsettled), 'unsettled': unsettled,
-        'all': _summary(pairs),
-        'prematch_eligible': _summary([p for p in pairs if p[0]['prematch_eligible']]),
-        SELECTIVE_TIER_POOL: _summary([p for p in pairs if p[0]['selective_score_tier'] == SELECTIVE_TIER_POOL]),
-        'rating': {r: _summary([p for p in pairs if p[0][HYBRID]['rating'] == r]) for r in RATINGS},
-        'disagreement_type': {d: _summary([p for p in pairs if p[0]['disagreement_type'] == d]) for d in 'ABCD'},
+        'total_batch': len(batch), 'unsettled': unsettled,
+        'all': _summary(batch),
+        'prematch_eligible': _summary([p for p in batch if p[0]['prematch_eligible']]),
+        SELECTIVE_TIER_POOL: _summary([p for p in batch if p[0]['selective_score_tier'] == SELECTIVE_TIER_POOL]),
+        'rating': {r: _summary([p for p in batch if p[0][HYBRID]['rating'] == r]) for r in RATINGS},
+        'disagreement_type': {d: _summary([p for p in batch if p[0]['disagreement_type'] == d]) for d in 'ABCD'},
     }
 
 
@@ -250,18 +279,31 @@ def markdown(report):
              f"每场取首次研究冻结。全批 {report['total_batch']} 场，"
              f"已核验配对 {report['all']['paired']} 场，未结算 {len(report['unsettled'])} 场。",
              '全批含赛后记录，晋级参考仅看赛前合格组。净增按综合决策与 WCPP 的同场命中差计算。', '',
-             '| 分组 | 配对 | 改单 | 改单率 | 指标 | WCPP | Astra | 综合 | 改对 | 改错 | 均中 | 均错 | 净增 |',
-             '|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|']
+             '改单率按组内全部首次冻结计算。大小球只用原件盘线，走盘不计入有效配对，半赢和半输均不计全赢。', '',
+             '| 分组 | 总场次 | 改单 | 改单率 | 指标 | 有效配对 | WCPP | Astra | 综合 | 改对 | 改错 | 均中 | 均错 | 净增 |',
+             '|---|---:|---:|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|']
     groups = [('全批', report['all']), ('赛前合格', report['prematch_eligible']),
               ('精选池', report[SELECTIVE_TIER_POOL])]
     groups.extend(('评级 ' + key, value) for key, value in report['rating'].items())
     groups.extend(('分歧 ' + key, value) for key, value in report['disagreement_type'].items())
     for label, group in groups:
         promo = group['promotion']
-        for metric in METRICS:
-            cells = [label, group['paired'], promo['override_count'], _percent(promo['override_rate']), metric]
-            cells.extend(_percent(group['tracks'][name][metric]['rate']) for name in TRACKS)
+        for metric in (*METRICS, 'asian_total'):
+            total = metric == 'asian_total'
+            rate = 'strict_full_win_rate' if total else 'rate'
+            cells = [label, group['total_batch'], promo['override_count'], _percent(promo['override_rate']),
+                     '大小球严格全赢' if total else metric, promo[metric].get('paired', group['paired'])]
+            cells.extend(_percent(group['tracks'][name][metric][rate]) for name in TRACKS)
             cells.extend(promo[metric][k] for k in ('gained', 'lost', 'both_hit', 'both_miss', 'net_gain'))
+            lines.append('| ' + ' | '.join(map(str, cells)) + ' |')
+    lines.extend(['', '## 大小球五档结算', '',
+                  '| 分组 | 轨道 | 有盘结算 | 全赢 | 半赢 | 走盘 | 半输 | 全输 | 非走盘 | 严格全赢率 |',
+                  '|---|---|---:|---:|---:|---:|---:|---:|---:|---:|'])
+    for label, group in groups:
+        for name, title in zip(TRACKS, ('WCPP', 'Astra', '综合')):
+            stats = group['tracks'][name]['asian_total']
+            cells = [label, title, stats['evaluated_count'], *(stats[key] for key in TOTAL_OUTCOMES),
+                     stats['non_push_count'], _percent(stats['strict_full_win_rate'])]
             lines.append('| ' + ' | '.join(map(str, cells)) + ' |')
     return '\n'.join(lines) + '\n'
 

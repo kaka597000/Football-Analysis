@@ -1,5 +1,7 @@
 """Synthetic issued records, normalized ESPN receipts and paired research outcomes."""
 import copy
+import gzip
+import zlib
 import json
 from pathlib import Path
 import tempfile
@@ -35,7 +37,7 @@ class ThreeTrackTest(unittest.TestCase):
         self.results = self.data / 'normalized-results.jsonl'
         self.path, self.record, self.entry = self.make(1)
 
-    def make(self, n, revision=1):
+    def make(self, n, revision=1, *, line=None):
         mid = f'espn:{n}'
         scope = dict(match_id=mid, stage='prematch', track=export.DEFAULT_TRACK)
         folder = digest(scope)
@@ -54,6 +56,8 @@ class ThreeTrackTest(unittest.TestCase):
                  wdl_probabilities={'home': .6, 'away': .2, 'draw': .2}, implied_means=[1.2, 1],
                  market_movement={'status': 'STABLE'}, market_quality_tier='tier1',
                  full_win_total={'selected_direction': 'under'}, candidate_arms={'arms': arms})
+        if line is not None:
+            p['full_win_total']['line'] = line
         record = dict(scope, schema='WCPP-ISSUED-FREEZE-1', revision=revision, recorded_at=EARLY,
                       freeze_id=f'{folder[:16]}-v{revision:06d}', fixture=fixture, payload=p)
         record['record_sha256'] = digest(record)
@@ -189,6 +193,32 @@ class ThreeTrackTest(unittest.TestCase):
             with self.assertRaises(ValueError):
                 hybrid.freeze(self.path, entry, self.root)
 
+    def test_missing_override_evidence_downgrades_only_changed_picks(self):
+        decision = self.entry[hybrid.HYBRID]
+        decision['evidence_timestamps'] = []
+        first = hybrid.freeze(self.path, self.entry, self.root)
+        self.assertFalse(export.read_json(first)['prematch_eligible'])
+        decision.update(BASE, override_applied=False, override_reason='')
+        second = hybrid.freeze(self.path, self.entry, self.root)
+        self.assertTrue(export.read_json(second)['prematch_eligible'])
+        write(self.results, result('espn:1', 1, 0))
+        report = hybrid.review(self.root, self.results)
+        self.assertEqual(report['all']['paired'], 1)
+        self.assertEqual(report['prematch_eligible']['total_batch'], 0)
+
+    def test_legacy_empty_evidence_is_excluded_without_rewriting_freeze(self):
+        self.entry[hybrid.HYBRID]['evidence_timestamps'] = []
+        path = hybrid.freeze(self.path, self.entry, self.root)
+        legacy = dict(export.read_json(path), prematch_eligible=True)
+        del legacy['record_sha256']
+        legacy['record_sha256'] = digest(legacy)
+        write(path, legacy)
+        write(self.results, result('espn:1', 1, 1))
+        report = hybrid.review(self.root, self.results)
+        self.assertEqual(report['all']['paired'], 1)
+        self.assertEqual(report['prematch_eligible']['paired'], 0)
+        self.assertEqual(verify(export.read_json(path)), legacy)
+
     def test_disagreement(self):
         for letter, picks in [('A', dict(BASE, top3=['1-0', '1-1', '3-1'])),
                               ('B', dict(BASE, primary='2-0')), ('C', dict(ALT, wdl='home')), ('D', ALT)]:
@@ -228,6 +258,94 @@ class ThreeTrackTest(unittest.TestCase):
                 self.assertEqual(all_rows['tracks'][name][metric], {'hits': count, 'rate': count / 5})
                 self.assertEqual(promo[metric]['net_gain'], 1)
 
+    def test_asian_total_actual_lines_five_buckets_and_non_push_gain(self):
+        rows = []
+        # Same score throughout. Only the bound line and each track's side change.
+        for n, line in enumerate([1.5, 1.5, 2.5, 2.5, 2.25, 1.75, 2], 1):
+            path, record, entry = self.make(n, line=line)
+            if n != 1:
+                entry[hybrid.ASTRA]['total_direction'] = 'over'
+            if n != 4:
+                entry[hybrid.HYBRID]['total_direction'] = 'over'
+            hybrid.freeze(path, entry, self.root)
+            rows.append(result(record['match_id'], 1, 1))
+        self.results.write_text('\n'.join(map(json.dumps, rows)), encoding='utf-8')
+        out = self.data / 'totals'
+        hybrid.main(['review', '--root', str(self.root), '--results', str(self.results), '--output-dir', str(out)])
+        report = export.read_json(out / 'review.json')
+        group = report['all']
+        self.assertEqual(group['paired'], 7)
+        for name, wins in zip(hybrid.TRACKS, (2, 1, 3)):
+            self.assertEqual(group['tracks'][name]['asian_total'], dict(
+                win=wins, half_win=1, push=1, half_loss=1, loss=4-wins, evaluated_count=7,
+                non_push_count=6, strict_full_win_rate=wins/6))
+        self.assertEqual(group['promotion']['asian_total'], dict(
+            paired=6, gained=2, lost=1, both_hit=1, both_miss=2, net_gain=1))
+        self.assertEqual(report[export.SELECTIVE_TIER_POOL]['promotion']['asian_total']['gained'], 1)
+        md = (out / 'review.md').read_text(encoding='utf-8')
+        self.assertIn('大小球严格全赢 | 6 | 33.33% | 16.67% | 50.00% | 2 | 1 | 1 | 2 | 1 |', md)
+        self.assertIn('| 全批 | 综合 | 7 | 3 | 1 | 1 | 1 | 1 | 6 | 50.00% |', md)
+
+    def test_no_default_line_or_push_in_strict_denominator(self):
+        rows = []
+        for n, line in enumerate([None, 2.1, True, '2.5', 2], 1):
+            path, record, entry = self.make(n, line=line)
+            hybrid.freeze(path, entry, self.root)
+            rows.append(result(record['match_id'], 1, 1))
+        self.results.write_text('\n'.join(map(json.dumps, rows)), encoding='utf-8')
+        group = hybrid.review(self.root, self.results)['all']
+        self.assertEqual(group['paired'], 5)
+        self.assertEqual(group['tracks'][hybrid.WCPP]['top3']['hits'], 5)
+        for name in hybrid.TRACKS:
+            totals = group['tracks'][name]['asian_total']
+            self.assertEqual((totals['evaluated_count'], totals['push'], totals['non_push_count']), (1, 1, 0))
+            self.assertIsNone(totals['strict_full_win_rate'])
+        self.assertEqual(group['promotion']['asian_total'], dict(
+            paired=0, gained=0, lost=0, both_hit=0, both_miss=0, net_gain=0))
+
+    def test_override_rate_includes_unsettled_first_records_in_every_group(self):
+        hybrid.freeze(self.path, self.entry, self.root)
+        self.entry[hybrid.HYBRID].update(BASE, override_applied=False)
+        hybrid.freeze(self.path, self.entry, self.root)
+        path, _, entry = self.make(2)
+        entry[hybrid.HYBRID].update(BASE, override_applied=False)
+        hybrid.freeze(path, entry, self.root)
+        write(self.results, result('espn:2', 1, 0))
+        report = hybrid.review(self.root, self.results)
+        for group in (report['all'], report['prematch_eligible'], report['rating']['A'],
+                      report['disagreement_type']['D']):
+            self.assertEqual((group['total_batch'], group['paired']), (2, 1))
+            self.assertEqual(group['promotion']['override_count'], 1)
+            self.assertEqual(group['promotion']['override_rate'], .5)
+            self.assertEqual(group['tracks'][hybrid.HYBRID]['top1']['rate'], 1)
+            self.assertEqual(group['promotion']['top1']['both_hit'], 1)
+        pool = report[export.SELECTIVE_TIER_POOL]
+        self.assertEqual((pool['total_batch'], pool['paired']), (1, 0))
+        self.assertEqual(pool['promotion']['override_rate'], 1)
+        self.assertIsNone(pool['tracks'][hybrid.WCPP]['top1']['rate'])
+        self.assertIn('| 精选池 | 1 | 1 | 100.00% | top1 | 0 |', hybrid.markdown(report))
+
+    def test_corrupt_deflate_stream_isolated_to_one_fixture(self):
+        (self.data / 'raw').mkdir()
+        capture = summary(event(1, KICKOFF, 11, 12, (1, 0)), '2099-01-02T21:00:00Z')
+        ref = archive_entry(self.data, capture)['raw']
+        path = self.data / ref['path']
+        # Valid gzip header followed by an invalid DEFLATE block type.
+        path.write_bytes(path.read_bytes()[:10] + b'\x07' + bytes(8))
+        with self.assertRaises(zlib.error):
+            gzip.decompress(path.read_bytes())
+        broken = dict(match_id='espn:1', home='espn:11', away='espn:12', competition='eng.1',
+                      kickoff_at=KICKOFF, source_url=ref['source_url'], raw_reference=ref,
+                      home_goals=1, away_goals=0, score_basis='regulation_90')
+        hybrid.freeze(self.path, self.entry, self.root)
+        other, _, entry = self.make(2, line=1.5)
+        hybrid.freeze(other, entry, self.root)
+        self.results.write_text(json.dumps(broken) + '\n' + json.dumps(result('espn:2', 1, 0)), encoding='utf-8')
+        report = hybrid.review(self.root, self.results)
+        self.assertEqual(report['unsettled'], ['espn:1'])
+        self.assertEqual(report['all']['paired'], 1)
+        self.assertEqual(report['all']['tracks'][hybrid.WCPP]['asian_total']['win'], 1)
+
     def test_unsettled_excluded_not_counted_as_misses(self):
         hybrid.freeze(self.path, self.entry, self.root)
         good = result('espn:1', 1, 0)
@@ -237,7 +355,8 @@ class ThreeTrackTest(unittest.TestCase):
             report = hybrid.review(self.root, self.results)
             self.assertEqual(report['unsettled'], ['espn:1'])
             self.assertEqual(report['all']['paired'], 0)
-            self.assertIsNone(report['all']['promotion']['override_rate'])
+            self.assertEqual(report['all']['promotion']['override_rate'], 1)
+            self.assertIsNone(report['rating']['S']['promotion']['override_rate'])
 
     def test_collector_receipt_reverified_and_no_backdating(self):
         (self.data / 'raw').mkdir()
