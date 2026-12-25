@@ -28,6 +28,8 @@ from runtime.research.score_selectivity import (
     SELECTIVE_MAX_ENTROPY,
     SELECTIVE_MAX_TOTAL_GOALS_STD,
     SELECTIVE_MIN_TOP3_CUMULATIVE_PROB,
+    SELECTIVE_SUBTIER_A,
+    SELECTIVE_SUBTIER_S,
     SELECTIVE_TIER_HIGH_ENTROPY_SKIP,
     SELECTIVE_TIER_POOL,
     SELECTIVE_TIER_STANDARD,
@@ -214,6 +216,81 @@ class ScoreSelectivityMetricsTests(unittest.TestCase):
         self.assertEqual(bad_bool['status'], 'UNAVAILABLE')
 
 
+class SelectiveSubtierTests(unittest.TestCase):
+    def setUp(self):
+        self.prediction = {
+            'market_quality_tier': 'tier1_sharp_consensus',
+            'matrix': _matrix_from_cells({(1, 0): .5, (1, 1): .3, (0, 0): .2}).tolist(),
+            'primary': '1-0',
+        }
+
+    def test_pool_subtier_precedence_and_reasons(self):
+        directional = 'non_1_1_directional_primary'
+        preferred = 'low_variance_preferred_league'
+        for league, primary, expected, reasons in (
+            (' GER.1 ', '1-0', SELECTIVE_SUBTIER_A, ['high_variance_league_ger1']),
+            ('ger.1', '1-1', SELECTIVE_SUBTIER_A, ['high_variance_league_ger1']),
+            ('esp.1', '1-1', SELECTIVE_SUBTIER_S, [preferred]),
+            (' ITA.1 ', '1-1', SELECTIVE_SUBTIER_S, [preferred]),
+            ('ita.1', '2-1', SELECTIVE_SUBTIER_S, [directional, preferred]),
+            ('eng.1', '1-0', SELECTIVE_SUBTIER_S, [directional]),
+            ('eng.1', '1-1', SELECTIVE_SUBTIER_A, ['draw_heavy_1_1_primary']),
+            ('eng.1', ' 1 : 1 ', SELECTIVE_SUBTIER_A, ['draw_heavy_1_1_primary']),
+        ):
+            with self.subTest(league=league, primary=primary):
+                pred = dict(self.prediction, primary=primary, competition=league)
+                before = deepcopy(pred)
+                result = evaluate_score_selectivity(pred)
+                self.assertEqual(result['selective_score_tier'], SELECTIVE_TIER_POOL)
+                self.assertEqual(result['selective_score_subtier'], expected)
+                self.assertEqual(result['subtier_reasons'], reasons)
+                self.assertEqual(pred, before)
+
+    def test_primary_falls_back_to_supplied_matrix_maximum_not_top3_order(self):
+        pred = dict(self.prediction, top3=['1-0', '1-1', '0-0'])
+        del pred['primary']
+        matrix = _matrix_from_cells({(1, 1): .6, (1, 0): .4})
+        observation = evaluate_score_selectivity(pred, matrix=matrix)
+        self.assertEqual(observation['selective_score_subtier'], SELECTIVE_SUBTIER_A)
+        self.assertEqual(observation['subtier_reasons'], ['draw_heavy_1_1_primary'])
+        self.assertEqual(evaluate_score_selectivity(pred)['selective_score_subtier'], SELECTIVE_SUBTIER_S)
+
+    def test_non_pool_and_legacy_non_pool_have_no_subtier(self):
+        for tier, changes in (
+            (SELECTIVE_TIER_STANDARD, {'market_quality_tier': 'tier2_standard'}),
+            (SELECTIVE_TIER_HIGH_ENTROPY_SKIP, {'matrix': _poisson_matrix(2.3, 1.9)}),
+            (SELECTIVE_TIER_UNAVAILABLE, {'status': 'ABSTAIN'}),
+        ):
+            with self.subTest(tier=tier):
+                frozen = evaluate_score_selectivity(dict(self.prediction, competition='esp.1', **changes))
+                self.assertEqual(frozen['selective_score_tier'], tier)
+                legacy = dict(frozen)
+                self.assertIsNone(legacy.pop('selective_score_subtier'))
+                self.assertEqual(legacy.pop('subtier_reasons'), [])
+                payload = dict(self.prediction, match_alerts={'score_selectivity': legacy})
+                self.assertEqual(resolve_score_selectivity(payload), frozen)
+
+    def test_legacy_pool_backfills_only_missing_fields_in_memory(self):
+        frozen = evaluate_score_selectivity(self.prediction)
+        legacy = dict(frozen)
+        del legacy['selective_score_subtier'], legacy['subtier_reasons']
+        # No market tier to recompute eligibility from. The frozen parent must prevail.
+        payload = {'primary': '1-1', 'match_alerts': {'score_selectivity': legacy}}
+        before = deepcopy(payload)
+        resolved = resolve_score_selectivity(payload, fixture={'competition': ' esp.1 '})
+        self.assertEqual(resolved, dict(legacy, selective_score_subtier=SELECTIVE_SUBTIER_S,
+                                        subtier_reasons=['low_variance_preferred_league']))
+        self.assertEqual(payload, before)
+        del payload['primary']
+        missing = resolve_score_selectivity(payload)
+        self.assertEqual(missing['selective_score_subtier'], SELECTIVE_SUBTIER_A)
+        self.assertEqual(missing['subtier_reasons'], ['primary_unavailable'])
+        payload['model'] = {'matrix': self.prediction['matrix']}
+        self.assertEqual(resolve_score_selectivity(payload), frozen)
+        payload['match_alerts']['score_selectivity'] = frozen
+        self.assertEqual(resolve_score_selectivity(payload, fixture={'competition': 'ger.1'}), frozen)
+
+
 class ScoreErrorTaxonomyTests(unittest.TestCase):
     def test_all_error_categories_and_extreme_tail_flag(self):
         mat = _poisson_matrix(1.3, 1.0)
@@ -375,6 +452,40 @@ class MatchAlertsAndLegacyReviewIntegrationTests(unittest.TestCase):
             resolved = resolve_score_selectivity(p1, fixture=fx1)
             self.assertEqual(resolved['selective_score_tier'], SELECTIVE_TIER_POOL)
             self.assertEqual(p1, before_p1)
+
+    def test_review_partitions_only_pool_rows_without_changing_freezes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results = {}
+            for i, league in enumerate(('eng.1', 'ger.1', 'esp.1')):
+                mid = f'espn:99021{i}'
+                fixture = _make_fixture(mid, league, 'Home', 'Away')
+                payload = _make_payload(comp=league, primary='1-0', top3=('1-0', '1-1', '0-0'))
+                payload['matrix'] = _poisson_matrix(1.05, 0.85).tolist()
+                if i == 2:
+                    payload['market_quality_tier'] = 'tier2_standard'
+                frozen = evaluate_score_selectivity(payload)
+                if i == 1:
+                    del frozen['selective_score_subtier'], frozen['subtier_reasons']
+                payload['match_alerts']['score_selectivity'] = frozen
+                analysis_freeze.save(payload, fixture, root=root, stage='prematch', track='sharp-consensus-kernel')
+                results[mid] = _ft(mid, 1, i, competition=league, home='Home', away='Away')
+
+            before = {path: path.read_bytes() for path in root.rglob('*.json')}
+            report = freeze_archive_review.evaluate_freezes(root, results)
+            self.assertEqual(len(before), 3)
+            self.assertEqual(before, {path: path.read_bytes() for path in root.rglob('*.json')})
+            pool = report['buckets']['selective_score_tier'][SELECTIVE_TIER_POOL]
+            groups = report['buckets']['selective_score_subtier']
+            self.assertEqual(set(groups), {'TIER_S_CORE_POOL', 'TIER_A_STANDARD_POOL'})
+            self.assertEqual(pool['total_batch_count'], 2)
+            self.assertEqual(groups[SELECTIVE_SUBTIER_S]['top1_hits'], 1)
+            self.assertEqual(groups[SELECTIVE_SUBTIER_A]['top1_hits'], 0)
+            for key in ('total_batch_count', 'eligible_settled_count', 'top1_hits', 'top3_hits', 'wdl_hits'):
+                self.assertEqual(sum(group[key] for group in groups.values()), pool[key])
+            md = freeze_archive_review.render_markdown(report)
+            for key in groups:
+                self.assertIn(f'`{key}`', md)
 
     def test_top3_selection_reads_frozen_model_matrix_for_extreme_tail_when_model_output_omits_matrix(self):
         from datetime import datetime, timezone

@@ -53,6 +53,8 @@ try:
     from runtime.research.review_market_diagnostics import market_diagnostics_markdown, review_market_diagnostics
     from runtime.research.score_selectivity import (
         ERROR_CATEGORIES,
+        SELECTIVE_SUBTIER_S,
+        SELECTIVE_SUBTIER_A,
         SELECTIVE_TIER_POOL,
         classify_score_error,
         resolve_score_selectivity,
@@ -84,6 +86,8 @@ except ModuleNotFoundError:
     from research.review_market_diagnostics import market_diagnostics_markdown, review_market_diagnostics
     from research.score_selectivity import (
         ERROR_CATEGORIES,
+        SELECTIVE_SUBTIER_S,
+        SELECTIVE_SUBTIER_A,
         SELECTIVE_TIER_POOL,
         classify_score_error,
         resolve_score_selectivity,
@@ -1761,6 +1765,8 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         for key in (
             'status',
             'selective_score_tier',
+            'selective_score_subtier',
+            'subtier_reasons',
             'matrix_shannon_entropy',
             'top3_cumulative_prob',
             'total_goals_std',
@@ -1825,6 +1831,7 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         'predicted_wdl_probability': pred_wdl_prob,
         'wdl_confidence_tier': wdl_conf_tier,
         'selective_score_tier': selectivity_summary['selective_score_tier'] or 'UNAVAILABLE',
+        'selective_score_subtier': selectivity_summary['selective_score_subtier'],
         'score_selectivity': selectivity_summary,
         'predicted_total_line': total_line,
         'predicted_total_direction': total_dir,
@@ -2089,6 +2096,7 @@ def _evaluate_review(
     ]
     formal_kpis = _formal_review(models, displays, review, verified)
     informal_rows = [r for r in rows if r['kpi_bucket'] == 'informal_research']
+    pool_rows = [r for r in rows if r['selective_score_tier'] == SELECTIVE_TIER_POOL]
     eligibility_buckets = {}
     for bucket_name, req_formal in (
         ('formal_kpi', True),
@@ -2127,12 +2135,14 @@ def _evaluate_review(
             'upset_alert': _bucket_breakdown(rows, lambda r: r['upset_alert_level']),
             'wdl_confidence_tier': _bucket_breakdown(rows, lambda r: r['wdl_confidence_tier']),
             'selective_score_tier': _bucket_breakdown(rows, lambda r: r['selective_score_tier']),
+            'selective_score_subtier': {
+                subtier: _summarize_rows([r for r in pool_rows if r['selective_score_subtier'] == subtier])
+                for subtier in (SELECTIVE_SUBTIER_S, SELECTIVE_SUBTIER_A)
+            },
         },
         'score_error_taxonomy': {
             'full_batch': summarize_score_errors(rows),
-            'selective_score_pool': summarize_score_errors(
-                [r for r in rows if r.get('selective_score_tier') == SELECTIVE_TIER_POOL]
-            ),
+            'selective_score_pool': summarize_score_errors(pool_rows),
         },
         'matches': rows,
     }
@@ -2279,6 +2289,7 @@ def render_markdown(report):
         ('upset_alert', '冷门预警 (`upset_alert`)'),
         ('wdl_confidence_tier', '胜平负置信度×冷门预警分层 (`wdl_confidence_tier`)'),
         ('selective_score_tier', '比分精选池分桶 (`selective_score_tier`)'),
+        ('selective_score_subtier', '比分精选池子分层（仅池内） (`selective_score_subtier`)'),
     ]
     for key, title in bucket_titles:
         lines.extend([
