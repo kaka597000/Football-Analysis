@@ -32,6 +32,11 @@ VALID_SELECTIVE_TIERS = frozenset({
     SELECTIVE_TIER_UNAVAILABLE,
 })
 
+SELECTIVE_SUBTIER_S = 'TIER_S_CORE_POOL'
+SELECTIVE_SUBTIER_A = 'TIER_A_STANDARD_POOL'
+PREFERRED_SCORE_LEAGUES = frozenset({'esp.1', 'ita.1'})
+EXCLUDED_CORE_SCORE_LEAGUES = frozenset({'ger.1'})
+
 # Default concentration thresholds (retained alongside full continuous values for cross-season calibration).
 SELECTIVE_MAX_ENTROPY = 2.95
 SELECTIVE_MIN_TOP3_CUMULATIVE_PROB = 0.30
@@ -251,6 +256,51 @@ def compute_matrix_selectivity_metrics(matrix, top3=None):
     }
 
 
+def _competition(prediction, fixture):
+    model = prediction.get('model') if isinstance(prediction.get('model'), dict) else {}
+    source_fixture = fixture if isinstance(fixture, dict) else (
+        prediction.get('input') if isinstance(prediction.get('input'), dict) else {}
+    )
+    return (
+        prediction.get('competition')
+        or model.get('competition')
+        or source_fixture.get('competition')
+        or ''
+    )
+
+
+def _subtier_fields(tier, primary, competition, matrix):
+    if tier != SELECTIVE_TIER_POOL:
+        return {'selective_score_subtier': None, 'subtier_reasons': []}
+
+    league = _normalize_competition(competition)
+    if league in EXCLUDED_CORE_SCORE_LEAGUES:
+        return {
+            'selective_score_subtier': SELECTIVE_SUBTIER_A,
+            'subtier_reasons': ['high_variance_league_ger1'],
+        }
+
+    if isinstance(primary, str):
+        primary = re.sub(r'\s*[-:]\s*', '-', primary.strip())
+    try:
+        score = parse_score(primary)
+    except ValueError:
+        arr = _validate_matrix(matrix)
+        score = divmod(int(arr.argmax()), arr.shape[1]) if arr is not None else None
+
+    reasons = []
+    if score is not None and score != (1, 1):
+        reasons.append('non_1_1_directional_primary')
+    if league in PREFERRED_SCORE_LEAGUES:
+        reasons.append('low_variance_preferred_league')
+    if reasons:
+        return {'selective_score_subtier': SELECTIVE_SUBTIER_S, 'subtier_reasons': reasons}
+
+    # A legacy pool observation may lack both primary and a usable matrix.
+    reason = 'draw_heavy_1_1_primary' if score is not None else 'primary_unavailable'
+    return {'selective_score_subtier': SELECTIVE_SUBTIER_A, 'subtier_reasons': [reason]}
+
+
 def unavailable_score_selectivity(reason='MODEL_ABSTAIN'):
     """Build a standardized UNAVAILABLE read-only selectivity payload."""
     code = str(reason or 'UNAVAILABLE')
@@ -261,6 +311,8 @@ def unavailable_score_selectivity(reason='MODEL_ABSTAIN'):
         'prediction_modified': False,
         'reason': code,
         'selective_score_tier': SELECTIVE_TIER_UNAVAILABLE,
+        'selective_score_subtier': None,
+        'subtier_reasons': [],
         'matrix_shannon_entropy': None,
         'top3_cumulative_prob': None,
         'total_goals_std': None,
@@ -300,15 +352,7 @@ def evaluate_score_selectivity(
 
     metrics = compute_matrix_selectivity_metrics(arr, top3=coords)
 
-    source_fixture = fixture if isinstance(fixture, dict) else (
-        prediction.get('input') if isinstance(prediction.get('input'), dict) else {}
-    )
-    competition = (
-        prediction.get('competition')
-        or model.get('competition')
-        or source_fixture.get('competition')
-        or ''
-    )
+    competition = _competition(prediction, fixture)
     market_tier = (
         prediction.get('market_quality_tier')
         or model.get('market_quality_tier')
@@ -375,10 +419,26 @@ def evaluate_score_selectivity(
         'observation_role': OBSERVATION_ROLE,
         'prediction_modified': False,
         'selective_score_tier': tier,
+        **_subtier_fields(tier, prediction.get('primary'), competition, arr),
         **metrics,
         'reasons': reasons,
         'thresholds': _thresholds_snapshot(),
     }
+
+
+def _resolve_frozen_subtier(frozen, payload, fixture):
+    """Preserve signed observations and backfill only the new fields on a copy."""
+    tier = frozen['selective_score_tier']
+    if (tier == SELECTIVE_TIER_POOL
+            and frozen.get('selective_score_subtier') in (SELECTIVE_SUBTIER_S, SELECTIVE_SUBTIER_A)
+            and isinstance(frozen.get('subtier_reasons'), list)):
+        return dict(frozen)
+
+    matrix = payload.get('matrix')
+    if matrix is None and isinstance(payload.get('model'), dict):
+        matrix = payload['model'].get('matrix')
+    fields = _subtier_fields(tier, payload.get('primary'), _competition(payload, fixture), matrix)
+    return {**frozen, **fields}
 
 
 def resolve_score_selectivity(payload, fixture=None):
@@ -393,7 +453,7 @@ def resolve_score_selectivity(payload, fixture=None):
                 and frozen.get('selective_score_tier') in VALID_SELECTIVE_TIERS
                 and isinstance(frozen.get('reasons'), list)):
             if frozen.get('status') == 'UNAVAILABLE' and frozen.get('selective_score_tier') == SELECTIVE_TIER_UNAVAILABLE:
-                return dict(frozen)
+                return _resolve_frozen_subtier(frozen, payload, fixture)
             numeric_keys = (
                 'matrix_shannon_entropy',
                 'top3_cumulative_prob',
@@ -405,7 +465,7 @@ def resolve_score_selectivity(payload, fixture=None):
             if (frozen.get('status') == 'AVAILABLE'
                     and frozen.get('selective_score_tier') != SELECTIVE_TIER_UNAVAILABLE
                     and all(type(frozen.get(k)) in (int, float) and math.isfinite(frozen[k]) for k in numeric_keys)):
-                return dict(frozen)
+                return _resolve_frozen_subtier(frozen, payload, fixture)
     hs_alert = alerts.get('high_scoring_alert') if isinstance(alerts, dict) else None
     return evaluate_score_selectivity(payload, fixture=fixture, high_scoring_alert=hs_alert)
 
