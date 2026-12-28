@@ -3526,5 +3526,67 @@
       "opponent_provider_name": "FC Porto",
       "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
     }
+  },
+  {
+    "version": "club-identities-20261228-por.1-401885354",
+    "reviewed_at": "2026-12-28T21:43:30+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_portugal_primeira_liga",
+    "cohort": "por.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "552",
+        "espn_name": "Maritimo",
+        "provider_name": "CS Maritimo"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401885354",
+      "provider_event_id": "85f79b3f855635cf843b25a46139b0d8",
+      "kickoff_at": "2026-12-29T02:00:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/scoreboard?dates=20261228&limit=1000",
+      "identity_sha256": "9d39853a5acca2d3a010d9520c17b63b5f1cb995b6a3490632991a7e283001b6",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_portugal_primeira_liga/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "2cb986a09bbaec49be57ac85fcc4db257c33e57ae2150c8766976a479c302dbd",
+      "data_commit": "716d6d82a8f54d6cc6988dc88c8e3fd88441faa4",
+      "retention_path": "market/runs/20261228-por.1-live-1336Z/",
+      "home_espn_id": "552",
+      "away_espn_id": "2994",
+      "opponent_name": "Braga",
+      "opponent_provider_name": "Braga",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
+  },
+  {
+    "version": "club-identities-20261228-por.1-401885352",
+    "reviewed_at": "2026-12-28T21:43:30+08:00",
+    "provider": "the-odds-api",
+    "sport_key": "soccer_portugal_primeira_liga",
+    "cohort": "por.1",
+    "phase": "regular",
+    "teams": [
+      {
+        "espn_id": "3472",
+        "espn_name": "C.D. Nacional",
+        "provider_name": "Nacional"
+      }
+    ],
+    "evidence": {
+      "source_event_id": "401885352",
+      "provider_event_id": "fdb2a62776da25e9c6cfea171b08cec0",
+      "kickoff_at": "2026-12-29T04:45:00+08:00",
+      "identity_source_url": "https://site.api.espn.com/apis/site/v2/sports/soccer/por.1/scoreboard?dates=20261228&limit=1000",
+      "identity_sha256": "9d39853a5acca2d3a010d9520c17b63b5f1cb995b6a3490632991a7e283001b6",
+      "odds_source_url": "https://api.the-odds-api.com/v4/sports/soccer_portugal_primeira_liga/odds/?regions=eu%2Cuk&markets=h2h%2Ctotals&oddsFormat=decimal",
+      "raw_odds_sha256": "2cb986a09bbaec49be57ac85fcc4db257c33e57ae2150c8766976a479c302dbd",
+      "data_commit": "716d6d82a8f54d6cc6988dc88c8e3fd88441faa4",
+      "retention_path": "market/runs/20261228-por.1-live-1336Z/",
+      "home_espn_id": "437",
+      "away_espn_id": "3472",
+      "opponent_name": "FC Porto",
+      "opponent_provider_name": "FC Porto",
+      "review_method": "以两份原始响应核对赛事、开球时刻、主客队名及 ESPN ID。"
+    }
   }
 ]
