@@ -1562,6 +1562,37 @@ def _wdl_confidence_tier(status, predicted_wdl_prob, upset_alert_level):
     return 'low_conf_tossup'
 
 
+def _total_line_type(line):
+    """Classify the frozen goals line without rounding unsupported increments."""
+    if type(line) not in (int, float) or not math.isfinite(line):
+        return 'unknown'
+    return {0: 'whole', 0.25: 'quarter', 0.5: 'half', 0.75: 'quarter'}.get(line % 1, 'unknown')
+
+
+def _strict_full_win_probability(status, full_win_total):
+    """Read the strict side's win mass, independently of the selected settlement side."""
+    direction = full_win_total.get('strict_full_win_direction')
+    settlements = full_win_total.get('settlements')
+    if status != 'AVAILABLE' or direction not in ('over', 'under') or not isinstance(settlements, dict):
+        return None
+    side = settlements.get(direction)
+    prob = side.get('win') if isinstance(side, dict) else None
+    return prob if type(prob) in (int, float) and 0 <= prob <= 1 else None
+
+
+def _total_confidence_tier(status, line_type, strict_full_win_prob):
+    """Read-only confidence label, never a filter on the original total pick."""
+    if (status != 'AVAILABLE' or line_type not in ('half', 'quarter', 'whole')
+            or type(strict_full_win_prob) not in (int, float) or not 0 <= strict_full_win_prob <= 1):
+        return 'unknown'
+    if line_type == 'half':
+        if strict_full_win_prob >= 0.55:
+            return 'high_conf_half_line'
+        if strict_full_win_prob >= 0.50:
+            return 'medium_conf_half_line'
+    return 'low_conf_quarter_or_whole'
+
+
 def _extract_favorite_side(payload, upset):
     fav = upset.get('favorite_side')
     if fav in ('home', 'away'):
@@ -1740,6 +1771,8 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
     fwt = picks.get('full_win_total') or {}
     raw_line = fwt.get('line')
     total_line = None if _is_abstain_value(raw_line) else raw_line
+    line_type = _total_line_type(total_line)
+    strict_prob = _strict_full_win_probability(status, fwt)
     raw_total_dir = fwt['selected_direction'] if 'selected_direction' in fwt else fwt.get('strict_full_win_direction')
     total_dir = (
         None if _is_abstain_value(raw_total_dir)
@@ -1835,6 +1868,9 @@ def _score_record(rec, results_by_match_id, *, track, batch_formal_kpi_eligible=
         'score_selectivity': selectivity_summary,
         'predicted_total_line': total_line,
         'predicted_total_direction': total_dir,
+        'total_line_type': line_type,
+        'strict_full_win_prob': strict_prob,
+        'total_confidence_tier': _total_confidence_tier(status, line_type, strict_prob),
         'settled': False,
         'result_status': result_status,
         'result_reasons': result_reasons,
@@ -2139,6 +2175,8 @@ def _evaluate_review(
                 subtier: _summarize_rows([r for r in pool_rows if r['selective_score_subtier'] == subtier])
                 for subtier in (SELECTIVE_SUBTIER_S, SELECTIVE_SUBTIER_A)
             },
+            'total_line_type': _bucket_breakdown(rows, lambda r: r['total_line_type']),
+            'total_confidence_tier': _bucket_breakdown(rows, lambda r: r['total_confidence_tier']),
         },
         'score_error_taxonomy': {
             'full_batch': summarize_score_errors(rows),
@@ -2290,6 +2328,8 @@ def render_markdown(report):
         ('wdl_confidence_tier', '胜平负置信度×冷门预警分层 (`wdl_confidence_tier`)'),
         ('selective_score_tier', '比分精选池分桶 (`selective_score_tier`)'),
         ('selective_score_subtier', '比分精选池子分层（仅池内） (`selective_score_subtier`)'),
+        ('total_line_type', '大小球盘口类型 (`total_line_type`)'),
+        ('total_confidence_tier', '大小球全赢置信度分层 (`total_confidence_tier`)'),
     ]
     for key, title in bucket_titles:
         lines.extend([
