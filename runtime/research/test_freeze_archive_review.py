@@ -1495,6 +1495,104 @@ class FreezeArchiveAndReviewTests(unittest.TestCase):
             self.assertEqual(flip_diag['all']['strict']['win'], 0)
             self.assertEqual(flip_diag['all']['legacy']['win'], 2)
 
+    def test_total_line_types_and_strict_probability_boundaries(self):
+        for line, expected in ((0, 'whole'), (3.0, 'whole'), (2.25, 'quarter'),
+                               (2.5, 'half'), (3.75, 'quarter'), (2.50001, 'unknown')):
+            with self.subTest(line=line):
+                self.assertEqual(far._total_line_type(line), expected)
+        for bad in (None, '2.5', True, False, float('nan'), float('inf'), float('-inf')):
+            with self.subTest(bad=bad):
+                self.assertEqual(far._total_line_type(bad), 'unknown')
+                self.assertEqual(far._total_confidence_tier('AVAILABLE', 'half', bad), 'unknown')
+
+        for line_type, prob, tier in (
+            ('half', 0.55, 'high_conf_half_line'),
+            ('half', 0.549999, 'medium_conf_half_line'),
+            ('half', 0.50, 'medium_conf_half_line'),
+            ('half', 0.499999, 'low_conf_quarter_or_whole'),
+            ('whole', 0.70, 'low_conf_quarter_or_whole'),
+            ('quarter', 0.70, 'low_conf_quarter_or_whole'),
+            ('unknown', 0.70, 'unknown'),
+        ):
+            with self.subTest(line_type=line_type, prob=prob):
+                self.assertEqual(far._total_confidence_tier('AVAILABLE', line_type, prob), tier)
+        self.assertEqual(far._total_confidence_tier('ABSTAIN', 'half', 0.70), 'unknown')
+
+    def test_strict_total_probability_requires_frozen_side_and_valid_win_mass(self):
+        total = {'selected_direction': 'over', 'settlements': {'over': {'win': 0.6}}}
+        self.assertIsNone(far._strict_full_win_probability('AVAILABLE', total))
+        total['strict_full_win_direction'] = 'under'
+        self.assertIsNone(far._strict_full_win_probability('AVAILABLE', total))
+        for bad in (None, '0.60', True, -0.01, 1.01, float('nan'), float('inf')):
+            with self.subTest(bad=bad):
+                total['settlements']['under'] = {'win': bad}
+                self.assertIsNone(far._strict_full_win_probability('AVAILABLE', total))
+        total['settlements']['under'] = {'win': 0.0, 'half_win': 0.6}
+        self.assertEqual(far._strict_full_win_probability('AVAILABLE', total), 0.0)
+        self.assertIsNone(far._strict_full_win_probability('ABSTAIN', total))
+
+    def test_total_buckets_preserve_picks_settlement_and_existing_buckets(self):
+        cases = (
+            # Strict probability describes under, but the actual selected pick is over.
+            (2.5, 0.55, 'half', 'high_conf_half_line', 'win'),
+            (2.5, 0.50, 'half', 'medium_conf_half_line', 'win'),
+            (2.75, 0.60, 'quarter', 'low_conf_quarter_or_whole', 'half_win'),
+            (3, 0.60, 'whole', 'low_conf_quarter_or_whole', 'push'),
+            (2.5, None, 'half', 'unknown', 'win'),  # legacy, no settlements
+            (None, None, 'unknown', 'unknown', None),  # abstained
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            results, originals = [], {}
+            for i, (line, prob, *_) in enumerate(cases):
+                mid = f'espn:{8900 + i}'
+                fixture = _make_fixture(mid, 'ita.1', 'Inter', 'Roma', line=line)
+                payload = _make_payload(status='AVAILABLE' if line is not None else 'ABSTAIN', total_line=line)
+                if prob is not None:
+                    payload['full_win_total'].update(
+                        selected_direction='over', strict_full_win_direction='under',
+                        settlements={'under': {'win': prob}, 'over': {'win': 0.40}},
+                    )
+                receipt = af.save(payload, fixture, stage='prematch', track='sharp-consensus-kernel', root=root)
+                path = Path(receipt['path'])
+                originals[path] = path.read_bytes()
+                results.append(_ft(mid, 2, 1))
+
+            certified = far.collect_certified_results(results)
+            report = far.evaluate_freezes(root, certified)
+            by_id = {row['match_id']: row for row in report['matches']}
+            for i, (line, prob, kind, tier, result) in enumerate(cases):
+                row = by_id[f'espn:{8900 + i}']
+                self.assertEqual(row['total_line_type'], kind)
+                self.assertEqual(row['strict_full_win_prob'], prob)
+                self.assertEqual(row['total_confidence_tier'], tier)
+                self.assertEqual(row['predicted_total_line'], line)
+                self.assertEqual(row['predicted_total_direction'], 'over' if line is not None else None)
+                self.assertEqual(row['asian_total_outcome'], result)
+
+            buckets = report['buckets']
+            types = buckets['total_line_type']
+            tiers = buckets['total_confidence_tier']
+            self.assertEqual({k: v['total_batch_count'] for k, v in types.items()},
+                             {'half': 3, 'quarter': 1, 'whole': 1, 'unknown': 1})
+            self.assertEqual(tiers['high_conf_half_line']['asian_total']['strict_full_win_rate'], 1.0)
+            low = tiers['low_conf_quarter_or_whole']['asian_total']
+            self.assertEqual((low['half_win'], low['push'], low['non_push_count'], low['strict_full_win']), (1, 1, 1, 0))
+            self.assertEqual(tiers['unknown']['abstained_count'], 1)
+            self.assertEqual(tiers['unknown']['total_batch_count'], 2)
+            md = far.render_markdown(report)
+            for key, groups in [('total_line_type', types), ('total_confidence_tier', tiers)]:
+                table = md.split(f'(`{key}`)', 1)[1].split('\n#', 1)[0]
+                for name in groups:
+                    self.assertIn(f'| `{name}` |', table)
+
+            with patch.object(far, '_strict_full_win_probability', return_value=None):
+                without_probs = far.evaluate_freezes(root, certified)
+            self.assertEqual(report['overall'], without_probs['overall'])
+            for key in buckets.keys() - {'total_confidence_tier'}:
+                self.assertEqual(buckets[key], without_probs['buckets'][key], key)
+            self.assertEqual(originals, {path: path.read_bytes() for path in originals})
+
     def test_wdl_confidence_tier_buckets_boundaries_and_markdown_rendering(self):
         # Unit boundary checks for non-finite / malformed probabilities and exact 0.55 threshold.
         for bad in (None, float('nan'), float('inf'), float('-inf'), '0.60', True, False, -0.01, 1.01):
