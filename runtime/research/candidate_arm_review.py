@@ -15,7 +15,7 @@ from .candidate_elo import validate_frozen_elo_evidence
 from .candidate_market_features import market_features
 from .score_distribution_audit import parse_score
 from .score_market_features import score_market_features
-from .top1_rerank import rerank_top1_candidates
+from .top1_rerank import APPROVED_RERANK_PARAM_PROFILES, rerank_top1_candidates
 from .top3_matrix_expansion import expand_top3_matrix
 
 try:
@@ -169,6 +169,10 @@ def _bound_picks(name, data, picks, baseline, context):
             and all(picks[key] == baseline[key] for key in ('primary', 'top3', 'total_direction'))
         )
     if name == TOP1_RERANK_ARM:
+        profile = (data.get('signal_weight'), data.get('min_rerank_log_margin'), data.get('signal_tilt_cap'))
+        # Validate the entire profile, excluding JSON booleans (True == 1, False == 0).
+        if not all(type(v) in (int, float) for v in profile) or profile not in APPROVED_RERANK_PARAM_PROFILES:
+            return False
         settlements = data.get('total_settlements')
         expected_settlements = context['total_settlements']
         if not (
@@ -194,6 +198,7 @@ def _bound_picks(name, data, picks, baseline, context):
         try:
             replayed = rerank_top1_candidates(
                 context['matrix'], baseline['top3'], context['score_market_features'],
+                signal_weight=profile[0], min_rerank_log_margin=profile[1], signal_tilt_cap=profile[2],
             )
         except (KeyError, TypeError, ValueError, OverflowError):
             return False

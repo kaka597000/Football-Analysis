@@ -30,8 +30,15 @@ from .score_market_features import sharp_bookmaker_family
 TOP1_RERANK_ARM = 'F_top1_rerank'
 MIN_BOOKMAKER_COUNT = 2
 SIGNAL_TILT_CAP = 0.25
+# G_top3_matrix_expansion imports SIGNAL_WEIGHT directly. Keep its matrix weight frozen.
 SIGNAL_WEIGHT = 0.50
-MIN_RERANK_LOG_MARGIN = 0.05
+RERANK_SIGNAL_WEIGHT = 1.00
+MIN_RERANK_LOG_MARGIN = 0.00
+# (signal_weight, min_rerank_log_margin, signal_tilt_cap) for deterministic F replay.
+APPROVED_RERANK_PARAM_PROFILES = frozenset({
+    (0.50, 0.05, 0.25),
+    (1.00, 0.00, 0.25),
+})
 CORRECT_SCORE_MAX_DISPERSION = 0.35
 PROBABILITY_FLOOR = 1e-12
 MARGIN_TOLERANCE = 1e-12
@@ -131,7 +138,7 @@ def _score_market_evidence_summary(score_features, *, skipped_signals=None, sign
     return json.loads(json.dumps(summary, allow_nan=False))
 
 
-def _evaluate_btts_signal(matrix, coords, top3_parsed, btts):
+def _evaluate_btts_signal(matrix, coords, top3_parsed, btts, *, signal_tilt_cap):
     """Return ``(tilts_by_score | None, skip_reason | None, detail_dict | None)``."""
     if not isinstance(btts, dict):
         return None, 'NOT_REQUESTED', None
@@ -182,7 +189,7 @@ def _evaluate_btts_signal(matrix, coords, top3_parsed, btts):
     for score_str, (h, a) in top3_parsed:
         is_btts = h >= 1 and a >= 1
         ratio = (p_mkt_yes / p_c1_yes) if is_btts else (p_mkt_no / p_c1_no)
-        tilts[score_str] = _clip(math.log(ratio))
+        tilts[score_str] = _clip(math.log(ratio), cap=signal_tilt_cap)
     detail = {
         'bookmaker_count': len(by_family),
         'bookmaker_family_count': len(by_family),
@@ -193,7 +200,7 @@ def _evaluate_btts_signal(matrix, coords, top3_parsed, btts):
     return tilts, None, detail
 
 
-def _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, alt):
+def _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, alt, *, signal_tilt_cap):
     """Return ``(tilts_by_score | None, skip_reason | None, detail_dict | None)``."""
     if not isinstance(alt, dict):
         return None, 'NOT_REQUESTED', None
@@ -316,7 +323,7 @@ def _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, alt):
             else:
                 contribs.append(0.0)
         mean_val = sum(contribs) / len(contribs)
-        tilts[score_str] = _clip(mean_val)
+        tilts[score_str] = _clip(mean_val, cap=signal_tilt_cap)
 
     detail = {
         'bookmaker_count': len(market_families),
@@ -329,7 +336,7 @@ def _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, alt):
     return tilts, None, detail
 
 
-def _evaluate_correct_score_signal(matrix, top3_parsed, cs):
+def _evaluate_correct_score_signal(matrix, top3_parsed, cs, *, signal_tilt_cap):
     """Return ``(tilts_by_score | None, skip_reason | None, detail_dict | None)``."""
     if not isinstance(cs, dict):
         return None, 'NOT_REQUESTED', None
@@ -413,7 +420,7 @@ def _evaluate_correct_score_signal(matrix, top3_parsed, cs):
             continue
 
         med = float(statistics.median(family_deltas))
-        tilts[sk_str] = _clip(med)
+        tilts[sk_str] = _clip(med, cap=signal_tilt_cap)
         used_any = True
         per_candidate[sk_str] = {
             'status': 'USED',
@@ -462,7 +469,10 @@ def _select_fallback_reason(skipped_signals):
     return 'NO_ELIGIBLE_SCORE_MARKET_SIGNALS'
 
 
-def rerank_top1_candidates(matrix, top3, score_features):
+def rerank_top1_candidates(
+    matrix, top3, score_features, *, signal_weight=RERANK_SIGNAL_WEIGHT,
+    min_rerank_log_margin=MIN_RERANK_LOG_MARGIN, signal_tilt_cap=SIGNAL_TILT_CAP,
+):
     """Deterministically evaluate orthogonal score-market signals to rerank Top1 within D1 top3."""
     if not isinstance(matrix, np.ndarray) or matrix.ndim != 2:
         raise ValueError('INVALID_C1_MATRIX')
@@ -479,12 +489,12 @@ def rerank_top1_candidates(matrix, top3, score_features):
     skipped_signals = {}
     signal_details = {}
 
-    for sig_name, evaluator, section in (
-        ('btts', lambda: _evaluate_btts_signal(matrix, coords, top3_parsed, sf.get('btts')), sf.get('btts')),
-        ('alternate_totals', lambda: _evaluate_alternate_totals_signal(matrix, coords, top3_parsed, sf.get('alternate_totals')), sf.get('alternate_totals')),
-        ('correct_score', lambda: _evaluate_correct_score_signal(matrix, top3_parsed, sf.get('correct_score')), sf.get('correct_score')),
+    for sig_name, evaluator, args in (
+        ('btts', _evaluate_btts_signal, (matrix, coords, top3_parsed)),
+        ('alternate_totals', _evaluate_alternate_totals_signal, (matrix, coords, top3_parsed)),
+        ('correct_score', _evaluate_correct_score_signal, (matrix, top3_parsed)),
     ):
-        tilts, skip_reason, detail = evaluator()
+        tilts, skip_reason, detail = evaluator(*args, sf.get(sig_name), signal_tilt_cap=signal_tilt_cap)
         if tilts is not None:
             tilts_by_signal[sig_name] = tilts
             if detail is not None:
@@ -513,7 +523,7 @@ def rerank_top1_candidates(matrix, top3, score_features):
         c1_prob = float(matrix[h, a])
         base_log = math.log(c1_prob)
         sig_tilts = {sig: float(tilts_by_signal[sig][score_str]) for sig in signals_used}
-        weighted_adj = sum(SIGNAL_WEIGHT * val for val in sig_tilts.values())
+        weighted_adj = sum(signal_weight * val for val in sig_tilts.values())
         final_score = base_log + weighted_adj
         score_map[score_str] = final_score
         scored.append((orig_idx, score_str, c1_prob, base_log, sig_tilts, weighted_adj, final_score))
@@ -538,7 +548,7 @@ def rerank_top1_candidates(matrix, top3, score_features):
     best_alt_score_str = best_alt[1]
     best_alt_margin = best_alt[6] - s0_final
 
-    if best_alt_margin >= MIN_RERANK_LOG_MARGIN - MARGIN_TOLERANCE:
+    if best_alt_margin >= min_rerank_log_margin - MARGIN_TOLERANCE:
         new_top3 = [best_alt_score_str] + [s for s in top3 if s != best_alt_score_str]
         rerank_applied = True
         changed_primary = True
@@ -578,7 +588,7 @@ def build_top1_rerank_arm(baseline, matrix, score_features, *, fallback_fn):
     arm['rerank_applied'] = res['rerank_applied']
     arm['changed_primary'] = res['changed_primary']
     arm['min_rerank_log_margin'] = MIN_RERANK_LOG_MARGIN
-    arm['signal_weight'] = SIGNAL_WEIGHT
+    arm['signal_weight'] = RERANK_SIGNAL_WEIGHT
     arm['signal_tilt_cap'] = SIGNAL_TILT_CAP
     arm['candidate_scores'] = res['candidate_scores']
     arm['signals_used'] = res['signals_used']
