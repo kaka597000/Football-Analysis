@@ -14,11 +14,11 @@ from runtime.research.candidate_arms import (
 )
 from runtime.research.test_candidate_arm_review import _fixture as _live_certified_fixture
 from runtime.research.top1_rerank import (
+    APPROVED_RERANK_PARAM_PROFILES,
     CORRECT_SCORE_MAX_DISPERSION,
     MIN_BOOKMAKER_COUNT,
     MIN_RERANK_LOG_MARGIN,
     SIGNAL_TILT_CAP,
-    SIGNAL_WEIGHT,
     _bookmaker_family,
     rerank_top1_candidates,
 )
@@ -64,7 +64,7 @@ class Top1RerankUnitTests(unittest.TestCase):
         matrix = _synthetic_matrix()
         top3 = ['1-0', '2-1', '1-1']
         # Strong high-scoring + BTTS=Yes dual-book market vs low-scoring C1 matrix:
-        # 2-1 gets +0.25 (btts) + +0.25 (alt_totals) -> +0.25 weighted; 1-0 gets -0.25 - 0.25 -> -0.25 weighted.
+        # Each signal contributes at most 0.25 in either direction.
         score_features = {
             'btts': {
                 'status': 'AVAILABLE',
@@ -119,11 +119,10 @@ class Top1RerankUnitTests(unittest.TestCase):
                 self.assertGreaterEqual(tilt, -SIGNAL_TILT_CAP - 1e-9)
                 self.assertLessEqual(tilt, SIGNAL_TILT_CAP + 1e-9)
 
-    def test_margin_below_threshold_preserves_original_order(self):
+    def test_mild_signal_promotes_under_new_defaults_but_not_legacy_profile(self):
         matrix = _synthetic_matrix()
         top3 = ['1-0', '2-1', '1-1']
-        # Compute exact C1 BTTS Yes prob so market slightly favors BTTS=Yes,
-        # giving 2-1 an uplift smaller than MIN_RERANK_LOG_MARGIN (0.05) over 1-0.
+        # Three percentage points of BTTS support narrowly overcome the C1 gap.
         h, a = np.indices(matrix.shape)
         c1_yes = float(np.sum(matrix[(h >= 1) & (a >= 1)]))
         mild_yes = min(0.95, c1_yes + 0.03)
@@ -144,13 +143,29 @@ class Top1RerankUnitTests(unittest.TestCase):
             'alternate_totals': {'status': 'UNAVAILABLE', 'reason': 'NOT_REQUESTED'},
             'correct_score': {'status': 'UNAVAILABLE', 'reason': 'NOT_REQUESTED'},
         }
-        res = rerank_top1_candidates(matrix, top3, score_features)
-        self.assertTrue(res['eligible'])
-        self.assertFalse(res['rerank_applied'])
-        self.assertFalse(res['changed_primary'])
-        self.assertEqual(res['primary'], '1-0')
-        self.assertEqual(res['top3'], ['1-0', '2-1', '1-1'])
-        self.assertLess(res['best_alternative_margin'], MIN_RERANK_LOG_MARGIN)
+        self.assertEqual(APPROVED_RERANK_PARAM_PROFILES, {(0.50, 0.05, 0.25), (1.00, 0.00, 0.25)})
+        current = rerank_top1_candidates(matrix, top3, score_features)
+        self.assertEqual(current, rerank_top1_candidates(
+            matrix, top3, score_features, signal_weight=1.00, min_rerank_log_margin=0.00, signal_tilt_cap=0.25,
+        ))
+        self.assertTrue(current['rerank_applied'])
+        self.assertEqual(current['top3'], ['2-1', '1-0', '1-1'])
+        self.assertGreater(current['best_alternative_margin'], 0.0)
+        self.assertLess(current['best_alternative_margin'], 0.05)
+
+        legacy = rerank_top1_candidates(
+            matrix, top3, score_features, signal_weight=0.50, min_rerank_log_margin=0.05, signal_tilt_cap=0.25,
+        )
+        self.assertTrue(legacy['eligible'])
+        self.assertFalse(legacy['rerank_applied'])
+        self.assertFalse(legacy['changed_primary'])
+        self.assertEqual(legacy['primary'], '1-0')
+        self.assertEqual(legacy['top3'], ['1-0', '2-1', '1-1'])
+        self.assertLess(legacy['best_alternative_margin'], 0.05)
+        self.assertFalse(rerank_top1_candidates(matrix, top3, score_features, min_rerank_log_margin=0.05)['rerank_applied'])
+        capped = rerank_top1_candidates(matrix, top3, score_features, signal_tilt_cap=0.01)
+        self.assertEqual(capped['candidate_scores'][1]['signal_tilts']['btts'], 0.01)
+        self.assertFalse(capped['rerank_applied'])
 
     def test_single_bookmaker_stale_over_60m_and_monotonicity_violation_fallback(self):
         matrix = _synthetic_matrix()
@@ -200,7 +215,6 @@ class Top1RerankUnitTests(unittest.TestCase):
     def test_correct_score_relative_median_promotes_and_high_dispersion_skips(self):
         matrix = _synthetic_matrix()
         # Narrow gap: P(2-1) = 0.96 * P(1-0) -> base_log diff = -0.0408.
-        # With SIGNAL_WEIGHT = 0.50 and tilt = +0.25 -> weighted +0.125 -> margin +0.0842 >= 0.05 -> promotes 2-1!
         matrix[2, 1] = matrix[1, 0] * 0.96
         matrix /= matrix.sum()
         top3 = ['1-0', '2-1', '1-1']
@@ -339,6 +353,9 @@ class Top1RerankUnitTests(unittest.TestCase):
         f_arm = out_enriched['candidate_arms']['arms'][TOP1_RERANK_ARM]
         a_arm = out_enriched['candidate_arms']['arms'][BASELINE_ARM]
         self.assertEqual(f_arm['status'], 'AVAILABLE')
+        self.assertEqual((f_arm['signal_weight'], f_arm['min_rerank_log_margin'], f_arm['signal_tilt_cap']),
+                         (1.00, 0.00, 0.25))
+        self.assertEqual(out_enriched['candidate_arms']['arms'][TOP3_EXPANSION_ARM]['signal_weight'], 0.50)
         self.assertEqual(f_arm['matrix_basis'], 'C1')
         self.assertEqual(f_arm['matrix_sha256'], a_arm['matrix_sha256'])
         self.assertEqual(f_arm['direction_matrix_sha256'], a_arm['direction_matrix_sha256'])

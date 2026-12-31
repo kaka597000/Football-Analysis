@@ -18,6 +18,8 @@ from runtime.research.candidate_arms import (
     ARM_IDS, BASELINE_ARM, DRAW_AWARE_ARM, RETIRED_SHADOW_ARMS, TOP1_RERANK_ARM,
     TOP3_EXPANSION_ARM, VERSION, build_candidate_arms,
 )
+from runtime.research.score_market_features import score_market_features
+from runtime.research.top1_rerank import rerank_top1_candidates
 from runtime.research.test_candidate_elo import event, scoreboard
 from runtime.research.test_candidate_market_features import _book, _capture, _market, _team_outcomes
 from runtime.research.test_first_display_evidence import make_display_receipts
@@ -637,7 +639,7 @@ class CandidateArmReviewTests(unittest.TestCase):
         p2 = _prediction(fx2)
         self.assertTrue(_arm(p2, TOP1_RERANK_ARM)['changed_primary'])
 
-        # Match 3: market matches C1 closely -> AVAILABLE with changed_primary=False
+        # Match 3: a historical F freeze. Replaying with today's defaults would change its primary.
         c1_mat = np.array(probe_out['model']['matrix'])
         h_idx, a_idx = np.indices(c1_mat.shape)
         c1_yes = float(np.sum(c1_mat[(h_idx >= 1) & (a_idx >= 1)]))
@@ -650,6 +652,14 @@ class CandidateArmReviewTests(unittest.TestCase):
         p3 = _prediction(fx3)
         f3_arm = _arm(p3, TOP1_RERANK_ARM)
         self.assertEqual(f3_arm['status'], 'AVAILABLE')
+        self.assertTrue(f3_arm['changed_primary'])
+        legacy_params = dict(signal_weight=0.50, min_rerank_log_margin=0.05, signal_tilt_cap=0.25)
+        legacy = rerank_top1_candidates(
+            np.array(p3['model']['matrix']), p3['top3'], score_market_features(fx3), **legacy_params,
+        )
+        f3_arm.update(legacy_params)
+        for key in ('primary', 'top3', 'rerank_applied', 'changed_primary', 'candidate_scores'):
+            f3_arm[key] = legacy[key]
         self.assertFalse(f3_arm['changed_primary'])
 
         # Match 4: pre-PR-E legacy 7-arm freeze without F_top1_rerank
@@ -672,6 +682,10 @@ class CandidateArmReviewTests(unittest.TestCase):
         report = freeze_archive_review.evaluate_freezes(self.root, results)
         section = report['market_diagnostics']['candidate_arms']
         by_id = {row['match_id']: row for row in section['matches']}
+
+        historical = by_id['espn:7303']['arms'][TOP1_RERANK_ARM]
+        self.assertEqual(historical['status'], 'AVAILABLE')
+        self.assertEqual(historical['picks']['top3'], p3['top3'])
 
         # Legacy freeze gracefully marks F_top1_rerank MISSING while preserving A-E
         self.assertEqual(by_id['espn:7304']['status'], 'AVAILABLE')
@@ -702,6 +716,15 @@ class CandidateArmReviewTests(unittest.TestCase):
 
         # Tamper rejection on frozen F_top1_rerank
         tamper_cases = (
+            ('unapproved_weight', lambda d: _arm(d, TOP1_RERANK_ARM).update(signal_weight=9.9)),
+            ('negative_margin', lambda d: _arm(d, TOP1_RERANK_ARM).update(min_rerank_log_margin=-0.5)),
+            ('mixed_profile', lambda d: _arm(d, TOP1_RERANK_ARM).update(min_rerank_log_margin=0.05)),
+            ('wrong_cap', lambda d: _arm(d, TOP1_RERANK_ARM).update(signal_tilt_cap=0.24)),
+            ('missing_cap', lambda d: _arm(d, TOP1_RERANK_ARM).pop('signal_tilt_cap')),
+            ('bool_weight', lambda d: _arm(d, TOP1_RERANK_ARM).update(signal_weight=True)),
+            ('bool_margin', lambda d: _arm(d, TOP1_RERANK_ARM).update(min_rerank_log_margin=False)),
+            ('malformed_cap', lambda d: _arm(d, TOP1_RERANK_ARM).update(signal_tilt_cap=[])),
+            ('relabelled_as_legacy', lambda d: _arm(d, TOP1_RERANK_ARM).update(legacy_params)),
             ('altered_top3_set', lambda d: _arm(d, TOP1_RERANK_ARM).update(top3=[f1_arm['primary'], '4-4', '3-3'])),
             ('altered_wdl', lambda d: _arm(d, TOP1_RERANK_ARM).update(wdl='away' if f1_arm['wdl'] != 'away' else 'home')),
             ('altered_total_dir', lambda d: _arm(d, TOP1_RERANK_ARM).update(
