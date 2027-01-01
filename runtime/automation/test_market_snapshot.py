@@ -313,7 +313,7 @@ class MarketSnapshotTests(unittest.TestCase):
         self.assertEqual(review_sha(alias_registry('bra.1')),
                          'd1ed04b608f8942cd4f1f08900a3274806f57f527b43f0e5acb15a38637870ef')
         self.assertEqual({r['cohort'] for r in ADDITIONAL_ALIAS_REVIEWS}, {
-            'bra.1', 'eng.1', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'ned.1', 'nor.1',
+            'bra.1', 'eng.1', 'eng.2', 'esp.1', 'ger.1', 'ita.1', 'fra.1', 'ned.1', 'nor.1',
             'jpn.1', 'usa.1', 'aus.1', 'por.1', 'ger.dfb_pokal', 'ita.coppa_italia',
             'uefa.champions', 'uefa.europa', 'uefa.europa.conf',
         })
