@@ -1,6 +1,6 @@
 """Offline synthetic-contract tests; these fixtures are never production freezes."""
 from copy import deepcopy
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 from pathlib import Path
@@ -576,14 +576,27 @@ class InferSnapshotTests(unittest.TestCase):
             r for r in odds_api_adapter.ADDITIONAL_ALIAS_REVIEWS
             if r.get('provider') == 'infersports'
         ]
+        af_reviewed_pairs = {
+            (r['cohort'], str(t['espn_id']), t['provider_name'])
+            for r in odds_api_adapter.ADDITIONAL_ALIAS_REVIEWS
+            if r.get('provider') == 'api-football'
+            for t in r.get('teams') or ()
+        }
+        odds_api_reviewed_pairs = {
+            (r['cohort'], str(t['espn_id']), t['provider_name'])
+            for r in odds_api_adapter.ADDITIONAL_ALIAS_REVIEWS
+            if r.get('provider', 'the-odds-api') == 'the-odds-api'
+            for t in r.get('teams') or ()
+        }
         self.assertGreaterEqual(len(reviews), 13)
         for review in reviews:
             cohort = review['cohort']
             at_review = review['reviewed_at']
-            before_review = '2026-12-12T10:00:00+08:00'
+            before_review = (datetime.fromisoformat(at_review) - timedelta(seconds=1)).isoformat()
             for team in review['teams']:
                 espn_team = {'id': team['espn_id'], 'displayName': team['espn_name']}
                 qc_team = {'id': team['espn_id'], 'name': team['espn_name']}
+                key = (cohort, str(team['espn_id']), team['provider_name'])
                 with self.subTest(cohort=cohort, team=team['espn_name']):
                     # Match at >= reviewed_at in both collector and quote_contract
                     self.assertTrue(adapter.team_identity(espn_team, team['provider_name'], at_review, cohort))
@@ -608,15 +621,35 @@ class InferSnapshotTests(unittest.TestCase):
                     self.assertFalse(quote_contract.team_identity_matches(
                         qc_team, team['provider_name'], competition=other_comp, provider='infersports', cutoff=at_review,
                     ))
-                    # Provider isolation: infersports aliases never leak into api-football
-                    self.assertFalse(quote_contract.team_identity_matches(
-                        qc_team, team['provider_name'], competition=cohort, provider='api-football', cutoff=at_review,
-                    ))
+                    # Provider isolation: infersports aliases never leak into providers without an independent review
+                    if key not in af_reviewed_pairs:
+                        self.assertFalse(quote_contract.team_identity_matches(
+                            qc_team, team['provider_name'], competition=cohort, provider='api-football', cutoff=at_review,
+                        ))
+                    if key not in odds_api_reviewed_pairs:
+                        self.assertFalse(quote_contract.team_identity_matches(
+                            qc_team, team['provider_name'], competition=cohort, provider='the-odds-api', cutoff=at_review,
+                        ))
                     # Also never appear in the-odds-api alias_registry
                     self.assertNotIn(
                         review['version'],
                         {r['version'] for r in odds_api_adapter.alias_registry(cohort)['reviews']},
                     )
+        # Explicit eng.2 provider-specific divergence: WBA (infersports) vs West Brom (api-football)
+        wba = {'id': '383', 'name': 'West Bromwich Albion'}
+        eng2_cutoff = '2027-01-02T01:00:00+08:00'
+        self.assertTrue(quote_contract.team_identity_matches(
+            wba, 'WBA', competition='eng.2', provider='infersports', cutoff=eng2_cutoff,
+        ))
+        self.assertFalse(quote_contract.team_identity_matches(
+            wba, 'WBA', competition='eng.2', provider='api-football', cutoff=eng2_cutoff,
+        ))
+        self.assertTrue(quote_contract.team_identity_matches(
+            wba, 'West Brom', competition='eng.2', provider='api-football', cutoff=eng2_cutoff,
+        ))
+        self.assertFalse(quote_contract.team_identity_matches(
+            wba, 'West Brom', competition='eng.2', provider='infersports', cutoff=eng2_cutoff,
+        ))
 
     def test_quote_contract_rejects_mismatched_infer_league_id_and_non_scheduled_status(self):
         now = datetime(2026, 12, 12, 22, 15, tzinfo=timezone.utc)
